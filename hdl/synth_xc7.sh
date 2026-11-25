@@ -8,7 +8,7 @@
 #       sh hdl/synth_xc7.sh noblit CAP_BLIT=00       (vectors in hex)
 #
 # Generics not given keep the MiSTer build's values: VRAM_BITS 17, EXT_VRAM
-# true, CAP_SPR 128, CAP_SPRLINE 32, CAP_FEAT 1F, CAP_BLIT 1F. Each build
+# true, CAP_SPR 128, CAP_SPRLINE 32, CAP_FEAT 1F, CAP_BLIT 1F, CAP_FEAT2 60. Each build
 # works in build/yosys/NAME, so several can run at once.
 #
 # Needs GHDL 6 and Yosys from MSYS2 UCRT64 (mingw-w64-ucrt-x86_64-ghdl-llvm,
@@ -23,15 +23,15 @@
 set -e
 name=${1:-full}
 [ $# -gt 0 ] && shift
-VRAM_BITS=17 EXT_VRAM=true CAP_SPR=128 CAP_SPRLINE=32 CAP_FEAT=1F CAP_BLIT=1F
+VRAM_BITS=17 EXT_VRAM=true CAP_SPR=128 CAP_SPRLINE=32 CAP_FEAT=1F CAP_BLIT=1F CAP_FEAT2=60
 case $name in
     full)  ;;
-    nodma) CAP_FEAT=07 CAP_BLIT=00 ;;
-    nospr) CAP_SPR=0 CAP_SPRLINE=0 CAP_FEAT=03 CAP_BLIT=00 ;;
+    nodma) CAP_FEAT=07 CAP_BLIT=00 CAP_FEAT2=00 ;;
+    nospr) CAP_SPR=0 CAP_SPRLINE=0 CAP_FEAT=03 CAP_BLIT=00 CAP_FEAT2=00 ;;
 esac
 for a in "$@"; do
     case $a in
-        VRAM_BITS=*|EXT_VRAM=*|CAP_SPR=*|CAP_SPRLINE=*|CAP_FEAT=*|CAP_BLIT=*)
+        VRAM_BITS=*|EXT_VRAM=*|CAP_SPR=*|CAP_SPRLINE=*|CAP_FEAT=*|CAP_BLIT=*|CAP_FEAT2=*)
             eval "$a" ;;
         *) echo "unknown generic: $a" >&2; exit 2 ;;
     esac
@@ -45,7 +45,7 @@ ghdl -a --std=08 --workdir=. "$here/vicx_layer.vhd" "$here/vicx_sprites.vhd" "$h
 ghdl --synth --std=08 --workdir=. --out=verilog \
     "-gVRAM_BITS=$VRAM_BITS" "-gEXT_VRAM=$EXT_VRAM" "-gCAP_SPR=$CAP_SPR" \
     "-gCAP_SPRLINE=$CAP_SPRLINE" "-gCAP_FEAT=x\"$CAP_FEAT\"" \
-    "-gCAP_BLIT=x\"$CAP_BLIT\"" vicx > vicx.v 2> ghdl.log
+    "-gCAP_BLIT=x\"$CAP_BLIT\"" "-gCAP_FEAT2=x\"$CAP_FEAT2\"" vicx > vicx.v 2> ghdl.log
 yosys -q -l yosys.log -p "read_verilog vicx.v; synth_xilinx -family xc7 -top vicx -abc9; tee -o stat.txt stat" > /dev/null
 awk '
     /^=== / && $2 != "design" { m = $2; sub(/_Brtl.*/, "", m); if (!(m in seen)) { seen[m] = 1; ord[++n] = m } }

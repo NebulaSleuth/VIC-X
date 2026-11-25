@@ -14,7 +14,7 @@ VICX_KEY2       = $58           ; 'X'
 VICX_KEY3       = $21           ; '!'
 VICX_RELOCK     = $00
 
-; --- Direct registers ($D040-$D05F) -------------------------------------
+; --- Direct registers ($D040-$D06A) -------------------------------------
 VICX_ID0        = $D040         ; R  $56
 VICX_ID1        = $D041         ; R  $58
 VICX_VERSION    = $D042         ; R  spec version, major in high nibble
@@ -48,6 +48,29 @@ VICX_W1_PAGEH   = $D058
 VICX_W1_SLOT    = $D059
 VICX_DMA_CMD    = $D05A         ; W start descriptor 0-3; R bit 7 busy
 VICX_CAP_BLIT   = $D05B         ; R optional blitter operations (VICX_BLIT_*)
+;
+; v2 (spec 0.2 draft).  Present only when CAP_FEAT bit 7 (VICX_FEAT_FEAT2)
+; is set; on v1 these read $FF.  Each feature has its CAP_FEAT2 bit.
+VICX_CAP_FEAT2  = $D05C         ; R  v2 feature bits (VICX_FEAT2_*)
+VICX_P0_OFS     = $D05D         ; RW port 0 offset, 0-255 (X7)
+VICX_P0_ODATA   = $D05E         ; RW read/write at port 0 address + offset; nothing steps
+VICX_P1_OFS     = $D05F         ; RW port 1 offset (X7)
+VICX_P1_ODATA   = $D060         ; RW as P0_ODATA, for port 1
+VICX_MATH_A     = $D061         ; RW operand A, 16 bits, low byte first (X6)
+VICX_MATH_AL    = $D061
+VICX_MATH_AH    = $D062
+VICX_MATH_B     = $D063         ; RW operand B, 16 bits
+VICX_MATH_BL    = $D063
+VICX_MATH_BH    = $D064
+VICX_MATH_OP    = $D065         ; W  start an operation (VICX_MATH_*); R bit 7 busy, bit 0 divide by zero
+VICX_MATH_R     = $D066         ; R  product (32 bits), or quotient $D066-67 and remainder $D068-69
+VICX_MATH_R0    = $D066
+VICX_MATH_R1    = $D067
+VICX_MATH_R2    = $D068
+VICX_MATH_R3    = $D069
+VICX_MATH_QUOT  = $D066
+VICX_MATH_REM   = $D068
+VICX_STATUS2    = $D06A         ; R  bit 0: the last BASIC install succeeded
 
 ; --- CTRL bits ----------------------------------------------------------
 VICX_CTRL_L0     = $01          ; layer 0 on
@@ -62,6 +85,27 @@ VICX_FEAT_BITMAP  = $02
 VICX_FEAT_SPRITES = $04
 VICX_FEAT_BLITTER = $08
 VICX_FEAT_WINDOWS = $10
+VICX_FEAT_BASIC   = $20         ; v2: BASIC image present in XRAM
+VICX_FEAT_KAWARI  = $40         ; v2: Kawari front-end present
+VICX_FEAT_FEAT2   = $80         ; v2: CAP_FEAT2 ($D05C) is valid
+
+; --- CAP_FEAT2 bits (v2) ------------------------------------------------
+VICX_FEAT2_HIRES   = $01        ; X1 hires (640-pixel) layers
+VICX_FEAT2_BITMAP2 = $02        ; X2 2-bit bitmap layers
+VICX_FEAT2_TEXT    = $04        ; X3 text layers
+VICX_FEAT2_OPAQUE0 = $08        ; X4 opaque colour 0
+VICX_FEAT2_PIXBLIT = $10        ; X5 pixel blitter
+VICX_FEAT2_MATH    = $20        ; X6 maths unit
+VICX_FEAT2_PORTOFS = $40        ; X7 port offsets
+VICX_FEAT2_NOBADL  = $80        ; X8 no-badlines bit
+
+; --- MATH_OP codes (v2, X6) ---------------------------------------------
+VICX_MATH_MULU  = 0             ; unsigned 16x16 -> 32
+VICX_MATH_MULS  = 1             ; signed 16x16 -> 32
+VICX_MATH_DIVU  = 2             ; unsigned 16/16: quotient, remainder
+VICX_MATH_DIVS  = 3             ; signed, truncated toward zero; remainder has A's sign
+VICX_MATH_BUSY  = $80           ; MATH_OP read
+VICX_MATH_DIV0  = $01           ; MATH_OP read: the last divide was by zero
 
 ; --- IRQ bits -----------------------------------------------------------
 VICX_IRQ_SPRCOL = $01

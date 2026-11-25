@@ -298,15 +298,20 @@ begin
         unlock;
         expect(16#D040#, 16#56#, "t04 ID");
         expect(16#D041#, 16#58#, "t04 ID");
-        expect(16#D042#, 16#01#, "t04 VERSION");
+        expect(16#D042#, 16#02#, "t04 VERSION");
         expect(16#D043#, 16#10#, "t04 CAP_VRAM");
         expect(16#D044#, 16#02#, "t04 CAP_XRAM");
         expect(16#D045#, 0, "t04 CAP_SPR");
         expect(16#D046#, 0, "t04 CAP_SPRLINE");
-        expect(16#D047#, 0, "t04 CAP_FEAT");
+        expect(16#D047#, 16#80#, "t04 CAP_FEAT (bit 7: CAP_FEAT2 valid)");
         expect(16#D05B#, 16#00#, "t04 CAP_BLIT (none in this build)");
-        for a in 16#D05C# to 16#D06F# loop
-            expect(a, 16#FF#, "t04 reserved");
+        expect(16#D05C#, 16#00#, "t04 CAP_FEAT2 (no v2 features in this build)");
+        for a in 16#D05D# to 16#D06F# loop
+            if a = 16#D06A# then
+                expect(a, 16#00#, "t04 STATUS2");
+            else
+                expect(a, 16#FF#, "t04 reserved, or a v2 feature this build leaves out");
+            end if;
         end loop;
         rd(16#D140#, v, o);
         if o = '1' then fail("t04 mirror $D140 claimed"); end if;

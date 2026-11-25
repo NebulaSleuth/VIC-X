@@ -1,4 +1,4 @@
--- VIC-X: graphics and memory extension for the C64 (spec 0.1, draft)
+-- VIC-X: graphics and memory extension for the C64 (spec 0.2, v2 draft)
 --
 -- Steps 1 and 2 of the FPGA block: the unlock, the ID and capability
 -- registers, the two data ports with their auto-increment, VRAM, the
@@ -101,6 +101,21 @@
 --   entry's bytes 0-27 come through the read cache into a fifth descriptor
 --   slot (4) as its turn comes, and it runs from there.
 --
+-- v2 (CAP_FEAT bit 7, CAP_FEAT2 generic, read at $D05C)
+--   CAP_FEAT2 bit 6, port offsets (X7): P0_OFS/P1_OFS ($D05D/$D05F) and
+--   P0_ODATA/P1_ODATA ($D05E/$D060) read and write at the port's address
+--   plus its offset, and nothing steps.  With external VRAM each port then
+--   keeps a second block copy, for address + offset, fetched ahead like the
+--   first (views 2 and 3 below; with offset 0 one fetch fills both).
+--   CAP_FEAT2 bit 5, the maths unit (X6): MATH_A/MATH_B ($D061-$D064), a
+--   write to MATH_OP ($D065) starts 0 unsigned multiply, 1 signed multiply,
+--   2 unsigned divide or 3 signed divide; the result is in MATH_R
+--   ($D066-$D069).  A multiply takes 2 clocks, a divide 18; MATH_OP bit 7
+--   reads 1 meanwhile, and bit 0 is the last divide's divide-by-zero
+--   (quotient $FFFF, remainder A).  STATUS2 ($D06A) reads 0 until the BASIC
+--   install exists.  Features this build leaves out read $FF, as reserved
+--   registers do.
+--
 -- Reset
 --   reset locks VIC-X, clears CTRL, IRQ, the ports and the layer setup, and restores the
 --   stock palette.  The register space is then cleared by a sweep of about
@@ -130,6 +145,9 @@ entity vicx is
         -- optional blitter operations (CAP_BLIT, $D05B); so far bit 0,
         -- expand and masked expand
         CAP_BLIT     : std_logic_vector(7 downto 0) := x"00";
+        -- v2 features (CAP_FEAT2, $D05C); so far bit 5 maths unit (X6) and
+        -- bit 6 port offsets (X7)
+        CAP_FEAT2    : std_logic_vector(7 downto 0) := x"00";
         EXT_VRAM     : boolean := false;        -- VRAM through the vx_* port
         -- where the vx_* port finds each space (SDRAM byte addresses)
         VRAM_BASE    : natural := 16#0100000#;
@@ -189,7 +207,7 @@ end entity;
 
 architecture rtl of vicx is
 
-    constant VERSION      : std_logic_vector(7 downto 0) := x"01";
+    constant VERSION      : std_logic_vector(7 downto 0) := x"02";   -- spec 0.2 (v2)
     constant VRAM_SIZE    : natural := 2 ** VRAM_BITS;
     constant REGSPACE_SZ  : natural := 16#0A00#;           -- $20000-$209FF
     constant PAL_LO_SZ    : natural := 16#40#;             -- entries 0-15, in registers
@@ -216,6 +234,27 @@ architecture rtl of vicx is
     signal win        : byte_array(0 to 5) := (others => (others => '0'));
     signal port_addr  : addr_array := (others => (others => '0'));
     signal port_step  : step_array := (others => (others => '0'));
+    type ofs_array is array (0 to 1) of unsigned(7 downto 0);
+    signal port_ofs   : ofs_array := (others => (others => '0'));    -- v2 (X7)
+
+    -- v2 maths unit (X6): operands from the CPU, the rest in `maths'
+    signal math_a     : std_logic_vector(15 downto 0) := (others => '0');
+    signal math_b     : std_logic_vector(15 downto 0) := (others => '0');
+    signal math_go    : std_logic := '0';                  -- a write to MATH_OP, codes 0-3
+    signal math_op    : std_logic_vector(1 downto 0) := "00";
+    signal math_r     : std_logic_vector(31 downto 0) := (others => '0');
+    signal math_busy  : std_logic := '0';
+    signal math_dz    : std_logic := '0';
+    type mt_state_t is (MT_IDLE, MT_MUL, MT_DIV, MT_SIGN);
+    signal mt_st      : mt_state_t := MT_IDLE;
+    signal mt_ua, mt_ub : unsigned(15 downto 0) := (others => '0');
+    signal mt_sa, mt_sb : signed(15 downto 0) := (others => '0');
+    signal mt_signed  : std_logic := '0';
+    signal mt_num     : unsigned(15 downto 0) := (others => '0');   -- dividend, then quotient
+    signal mt_den     : unsigned(15 downto 0) := (others => '0');
+    signal mt_rem     : unsigned(16 downto 0) := (others => '0');
+    signal mt_k       : natural range 0 to 15 := 0;
+    signal mt_qneg, mt_rneg : std_logic := '0';
 
     -- palette entries 0-15 (R, G, B, spare each); until the first access
     -- after a reset they follow the core's stock palette
@@ -274,8 +313,10 @@ architecture rtl of vicx is
 
     -- external VRAM: each port's copy of its 8-byte block, the write queue
     -- and the request engine
-    type blk_data_t is array (0 to 1) of std_logic_vector(63 downto 0);
-    type blk_addr_t is array (0 to 1) of unsigned(13 downto 0);
+    -- block copies: 0 and 1 for the ports' addresses, 2 and 3 (v2, X7) for
+    -- address + offset
+    type blk_data_t is array (0 to 3) of std_logic_vector(63 downto 0);
+    type blk_addr_t is array (0 to 3) of unsigned(13 downto 0);
     -- the write queue: 16 entries of byte enables (34-33), data (32-17)
     -- and VRAM address (16-0), in LUT RAM: one write a clock (the CPU's or
     -- the DMA's), stored a clock after it is queued
@@ -286,7 +327,7 @@ architecture rtl of vicx is
     type rqk_t      is (K_PORT, K_LINE, K_DMA);
     signal blk_data   : blk_data_t := (others => (others => '0'));
     signal blk_addr   : blk_addr_t := (others => (others => '0'));
-    signal blk_valid  : std_logic_vector(1 downto 0) := "00";
+    signal blk_valid  : std_logic_vector(3 downto 0) := "0000";
     signal wq_mem     : wq_mem_t;
     signal wq_we      : std_logic := '0';
     signal wq_wa      : unsigned(3 downto 0) := (others => '0');
@@ -308,7 +349,7 @@ architecture rtl of vicx is
     signal rd_ext2    : std_logic_vector(7 downto 0) := (others => '0');
 
     -- the port's block is in its copy
-    function has_blk(bv : std_logic_vector(1 downto 0); ba : blk_addr_t;
+    function has_blk(bv : std_logic_vector(3 downto 0); ba : blk_addr_t;
                      q : natural; a : unsigned(17 downto 0)) return boolean is
     begin
         return bv(q) = '1' and ba(q) = a(16 downto 3);
@@ -316,6 +357,20 @@ architecture rtl of vicx is
 
     -- DMA engine
     constant HAS_DMA  : boolean := EXT_VRAM and CAP_FEAT(3) = '1';
+    constant HAS_MATH : boolean := CAP_FEAT2(5) = '1';     -- v2 (X6)
+    constant HAS_OFS  : boolean := CAP_FEAT2(6) = '1';     -- v2 (X7)
+
+    -- the address each block copy follows: a port's, or (v2) a port's plus
+    -- its offset.  Without offsets, views 2 and 3 follow views 0 and 1.
+    function view_addr(pa : addr_array; po : ofs_array; q : natural) return unsigned is
+    begin
+        if q < 2 then
+            return pa(q);
+        elsif HAS_OFS then
+            return pa(q - 2) + resize(po(q - 2), 18);
+        end if;
+        return pa(q - 2);
+    end function;
     constant HAS_EXPAND : boolean := HAS_DMA and CAP_BLIT(0) = '1';
     constant HAS_REMAP  : boolean := HAS_DMA and CAP_BLIT(1) = '1';
     constant HAS_DIR    : boolean := HAS_DMA and CAP_BLIT(3) = '1';
@@ -894,7 +949,9 @@ begin
 
     -- palette entries 0-15 (see pal_pend): the RAM, and what each reader sees
     pl_cpa <= port_addr(0)(5 downto 0) when cpu_addr(7 downto 0) = x"4F" else
-              port_addr(1)(5 downto 0);
+              port_addr(1)(5 downto 0) when cpu_addr(7 downto 0) = x"53" or not HAS_OFS else
+              view_addr(port_addr, port_ofs, 2)(5 downto 0) when cpu_addr(7 downto 0) = x"5E" else
+              view_addr(port_addr, port_ofs, 3)(5 downto 0);
 
     pl_lanes : for l in 0 to 3 generate
         signal lane : pl_mem_t;
@@ -957,9 +1014,110 @@ begin
     ---------------------------------------------------------------------------
     -- registers, unlock and ports
 
+    -- v2 maths unit (X6).  A multiply goes through one registered multiplier
+    -- (a DSP block): operands in on the first clock, the product out on the
+    -- second.  A divide is a restoring divider on magnitudes, one quotient
+    -- bit a clock, then the signs.  Divide by zero: quotient $FFFF,
+    -- remainder A, math_dz set.  Signed divide truncates toward zero and the
+    -- remainder takes A's sign; $8000 / $FFFF gives $8000 remainder 0.
+    maths : process (clk)
+        variable rem_v  : unsigned(16 downto 0);
+        variable q_v    : unsigned(15 downto 0);
+    begin
+        if rising_edge(clk) then
+            if HAS_MATH then
+                case mt_st is
+                    when MT_IDLE =>
+                        null;
+                    when MT_MUL =>
+                        if mt_signed = '1' then
+                            math_r <= std_logic_vector(mt_sa * mt_sb);
+                        else
+                            math_r <= std_logic_vector(mt_ua * mt_ub);
+                        end if;
+                        math_busy <= '0';
+                        mt_st <= MT_IDLE;
+                    when MT_DIV =>
+                        -- one step: shift in the next dividend bit, try to subtract
+                        rem_v := mt_rem(15 downto 0) & mt_num(15);
+                        q_v   := mt_num(14 downto 0) & '0';
+                        if rem_v >= ('0' & mt_den) then
+                            rem_v := rem_v - ('0' & mt_den);
+                            q_v(0) := '1';
+                        end if;
+                        mt_rem <= rem_v;
+                        mt_num <= q_v;                  -- the quotient shifts in behind the dividend
+                        if mt_k = 15 then
+                            mt_st <= MT_SIGN;
+                        else
+                            mt_k <= mt_k + 1;
+                        end if;
+                    when MT_SIGN =>
+                        if mt_qneg = '1' then
+                            math_r(15 downto 0) <= std_logic_vector(0 - mt_num);
+                        else
+                            math_r(15 downto 0) <= std_logic_vector(mt_num);
+                        end if;
+                        if mt_rneg = '1' then
+                            math_r(31 downto 16) <= std_logic_vector(0 - mt_rem(15 downto 0));
+                        else
+                            math_r(31 downto 16) <= std_logic_vector(mt_rem(15 downto 0));
+                        end if;
+                        math_busy <= '0';
+                        mt_st <= MT_IDLE;
+                end case;
+
+                if math_go = '1' then
+                    math_busy <= '1';
+                    mt_ua <= unsigned(math_a);
+                    mt_ub <= unsigned(math_b);
+                    mt_sa <= signed(math_a);
+                    mt_sb <= signed(math_b);
+                    mt_signed <= math_op(0);
+                    if math_op(1) = '0' then
+                        mt_st <= MT_MUL;
+                    elsif math_b = x"0000" then
+                        math_r    <= math_a & x"FFFF";
+                        math_dz   <= '1';
+                        math_busy <= '0';
+                        mt_st     <= MT_IDLE;
+                    else
+                        math_dz <= '0';
+                        -- magnitudes, and the result signs
+                        if math_op(0) = '1' and math_a(15) = '1' then
+                            mt_num <= unsigned(0 - signed(math_a));
+                        else
+                            mt_num <= unsigned(math_a);
+                        end if;
+                        if math_op(0) = '1' and math_b(15) = '1' then
+                            mt_den <= unsigned(0 - signed(math_b));
+                        else
+                            mt_den <= unsigned(math_b);
+                        end if;
+                        mt_qneg <= math_op(0) and (math_a(15) xor math_b(15));
+                        mt_rneg <= math_op(0) and math_a(15);
+                        mt_rem  <= (others => '0');
+                        mt_k    <= 0;
+                        mt_st   <= MT_DIV;
+                    end if;
+                    if math_op(1) = '0' then
+                        math_dz <= '0';
+                    end if;
+                end if;
+            end if;
+            if reset = '1' then
+                mt_st     <= MT_IDLE;
+                math_busy <= '0';
+                math_dz   <= '0';
+                math_r    <= (others => '0');
+            end if;
+        end if;
+    end process;
+
     main : process (clk)
         variable off     : natural range 0 to 255;
         variable p       : natural range 0 to 1;
+        variable vq      : natural range 0 to 3;   -- block copy a port read uses
         variable a       : unsigned(17 downto 0);
         variable rgn     : region_t;
         variable pi      : natural range 0 to PAL_LO_SZ - 1;
@@ -970,7 +1128,7 @@ begin
         variable pc_go   : boolean;                -- the stock copy starts
         variable v       : std_logic_vector(7 downto 0);
         variable bd      : blk_data_t;
-        variable bv      : std_logic_vector(1 downto 0);
+        variable bv      : std_logic_vector(3 downto 0);
         variable ba      : blk_addr_t;
         variable stale_v : std_logic;
         variable wqc     : natural range 0 to 16;
@@ -1151,6 +1309,7 @@ begin
             rbusy   := vic_cs = '1' and cpu_wr = '1';
             sn_v    := false;
             wq_we   <= '0';
+            math_go <= '0';
             dmok    := false;
 
             bd := blk_data;
@@ -1176,9 +1335,9 @@ begin
                             u_data <= vx_rdata;
                         when K_PORT =>
                             if stale_v = '0' then
-                                for q in 0 to 1 loop
-                                    if region_of(port_addr(q)) = REG_VRAM and
-                                       port_addr(q)(16 downto 3) = f_blk then
+                                for q in 0 to 3 loop
+                                    if region_of(view_addr(port_addr, port_ofs, q)) = REG_VRAM and
+                                       view_addr(port_addr, port_ofs, q)(16 downto 3) = f_blk then
                                         bd(q) := vx_rdata;
                                         bv(q) := '1';
                                         ba(q) := f_blk;
@@ -1317,10 +1476,17 @@ begin
                                             port_addr(p)(17 downto 16) <= unsigned(cpu_din(1 downto 0));
                                             port_step(p) <= cpu_din(7 downto 3) & "000";
                                     end case;
-                                when 16#4F# | 16#53# =>
-                                    if off = 16#4F# then p := 0; else p := 1; end if;
+                                when 16#4F# | 16#53# | 16#5E# | 16#60# =>
+                                    -- Px_DATA, and (v2) Px_ODATA at address + offset
+                                    if off = 16#4F# or off = 16#5E# then p := 0; else p := 1; end if;
                                     a := port_addr(p);
+                                    if off >= 16#5E# then
+                                        a := view_addr(port_addr, port_ofs, p + 2);
+                                    end if;
                                     rgn := region_of(a);
+                                    if off >= 16#5E# and not HAS_OFS then
+                                        rgn := REG_UNMAPPED;    -- not in this build: reserved
+                                    end if;
                                     case rgn is
                                         when REG_VRAM =>
                                             if EXT_VRAM then
@@ -1337,7 +1503,7 @@ begin
                                                     wqc := wqc + 1;
                                                 end if;
                                                 bi := to_integer(a(2 downto 0));
-                                                for q in 0 to 1 loop
+                                                for q in 0 to 3 loop
                                                     if has_blk(bv, ba, q, a) then
                                                         bd(q)(8 * bi + 7 downto 8 * bi) := cpu_din;
                                                     end if;
@@ -1368,7 +1534,24 @@ begin
                                     end case;
                                     mem_waddr <= a;
                                     mem_wdata <= cpu_din;
-                                    port_addr(p) <= stepped(a, port_step(p));
+                                    if off < 16#5E# then
+                                        port_addr(p) <= stepped(a, port_step(p));
+                                    end if;
+                                when 16#5D# | 16#5F# =>
+                                    if HAS_OFS then
+                                        if off = 16#5D# then p := 0; else p := 1; end if;
+                                        port_ofs(p) <= unsigned(cpu_din);
+                                    end if;
+                                when 16#61# => if HAS_MATH then math_a(7 downto 0)  <= cpu_din; end if;
+                                when 16#62# => if HAS_MATH then math_a(15 downto 8) <= cpu_din; end if;
+                                when 16#63# => if HAS_MATH then math_b(7 downto 0)  <= cpu_din; end if;
+                                when 16#64# => if HAS_MATH then math_b(15 downto 8) <= cpu_din; end if;
+                                when 16#65# =>
+                                    -- codes 4-255 are reserved: no effect
+                                    if HAS_MATH and cpu_din(7 downto 2) = "000000" then
+                                        math_go <= '1';
+                                        math_op <= cpu_din(1 downto 0);
+                                    end if;
                                 when 16#54# | 16#57# => win(off - 16#54#) <= cpu_din;
                                 when 16#55# | 16#58# => win(off - 16#54#) <= "00000" & cpu_din(2 downto 0);
                                 when 16#56# | 16#59# => win(off - 16#54#) <= cpu_din(7) & "0000" & cpu_din(2 downto 0);
@@ -1415,7 +1598,7 @@ begin
                     when 16#44# => v := xram_mb;
                     when 16#45# => v := std_logic_vector(to_unsigned(CAP_SPR, 8));
                     when 16#46# => v := std_logic_vector(to_unsigned(CAP_SPRLINE, 8));
-                    when 16#47# => v := CAP_FEAT;
+                    when 16#47# => v := '1' & CAP_FEAT(6 downto 0);   -- bit 7: CAP_FEAT2 valid
                     when 16#48# => v := "000" & ctrl;
                     when 16#49# => v := "00000" & irq_en;
                     when 16#4A# => v := "00000" & irq_stat;
@@ -1429,10 +1612,17 @@ begin
                                 v := port_step(p)(7 downto 3) & "0" &
                                      std_logic_vector(port_addr(p)(17 downto 16));
                         end case;
-                    when 16#4F# | 16#53# =>
-                        if off = 16#4F# then p := 0; else p := 1; end if;
+                    when 16#4F# | 16#53# | 16#5E# | 16#60# =>
+                        -- Px_DATA, and (v2) Px_ODATA at address + offset
+                        if off = 16#4F# or off = 16#5E# then p := 0; else p := 1; end if;
                         a := port_addr(p);
+                        if off >= 16#5E# then
+                            a := view_addr(port_addr, port_ofs, p + 2);
+                        end if;
                         rgn := region_of(a);
+                        if off >= 16#5E# and not HAS_OFS then
+                            rgn := REG_UNMAPPED;        -- not in this build: reads $FF
+                        end if;
                         if rgn = REG_PALLO and pend_v = '1' then
                             pend_v := '0';
                             pc_go  := true;
@@ -1447,20 +1637,44 @@ begin
                         end if;
                         rd_kind   <= RD_PORT;
                         rd_region <= rgn;
+                        if off >= 16#5E# then
+                            vq := p + 2;
+                        else
+                            vq := p;
+                        end if;
                         if EXT_VRAM and rgn = REG_VRAM then
                             bi := to_integer(a(2 downto 0));
-                            if has_blk(bv, ba, p, a) then
-                                rd_ext <= bd(p)(8 * bi + 7 downto 8 * bi);
+                            if has_blk(bv, ba, vq, a) then
+                                rd_ext <= bd(vq)(8 * bi + 7 downto 8 * bi);
                             else
                                 rd_ext <= x"FF";
                                 miss_r <= '1';
                             end if;
                         end if;
                         mem_raddr <= a;
-                        port_addr(p) <= stepped(a, port_step(p));
+                        if off < 16#5E# then
+                            port_addr(p) <= stepped(a, port_step(p));
+                        end if;
                     when 16#54# to 16#59# => v := win(off - 16#54#);
                     when 16#5A# => v := dm_busy & "0000000";   -- DMA_CMD: bit 7 busy
                     when 16#5B# => v := blit_caps;              -- CAP_BLIT
+                    -- v2
+                    when 16#5C# => v := CAP_FEAT2;
+                    when 16#5D# | 16#5F# =>
+                        if HAS_OFS then
+                            if off = 16#5D# then p := 0; else p := 1; end if;
+                            v := std_logic_vector(port_ofs(p));
+                        end if;
+                    when 16#61# => if HAS_MATH then v := math_a(7 downto 0);  end if;
+                    when 16#62# => if HAS_MATH then v := math_a(15 downto 8); end if;
+                    when 16#63# => if HAS_MATH then v := math_b(7 downto 0);  end if;
+                    when 16#64# => if HAS_MATH then v := math_b(15 downto 8); end if;
+                    when 16#65# => if HAS_MATH then v := (math_busy or math_go) & "000000" & math_dz; end if;
+                    when 16#66# => if HAS_MATH then v := math_r(7 downto 0);   end if;
+                    when 16#67# => if HAS_MATH then v := math_r(15 downto 8);  end if;
+                    when 16#68# => if HAS_MATH then v := math_r(23 downto 16); end if;
+                    when 16#69# => if HAS_MATH then v := math_r(31 downto 24); end if;
+                    when 16#6A# => v := x"00";          -- STATUS2: no BASIC install yet
                     when others => v := x"FF";          -- reserved, and $D06F
                 end case;
                 rd_val <= v;
@@ -1763,7 +1977,7 @@ begin
                                 for ln in 0 to 1 loop
                                     if dm_wbe(ln) = '1' then
                                         bi := to_integer(a(2 downto 1) & to_unsigned(ln, 1));
-                                        for q in 0 to 1 loop
+                                        for q in 0 to 3 loop
                                             if has_blk(bv, ba, q, a) then
                                                 bd(q)(8 * bi + 7 downto 8 * bi) := dm_wd(8 * ln + 7 downto 8 * ln);
                                             end if;
@@ -2034,8 +2248,9 @@ begin
             -- flight; layer and sprite reads may follow one another (two in
             -- flight), unless a write or a port fetch is waiting.
             needp := false;
-            for q in 0 to 1 loop
-                if region_of(port_addr(q)) = REG_VRAM and not has_blk(bv, ba, q, port_addr(q)) then
+            for q in 0 to 3 loop
+                if region_of(view_addr(port_addr, port_ofs, q)) = REG_VRAM and
+                   not has_blk(bv, ba, q, view_addr(port_addr, port_ofs, q)) then
                     needp := true;
                 end if;
             end loop;
@@ -2054,15 +2269,15 @@ begin
                     eng   <= E_WREQ;
                 else
                     issued := needp and rqn > 0;    -- a port fetch waits: nothing else goes
-                    for q in 0 to 1 loop
-                        if rqn = 0 and region_of(port_addr(q)) = REG_VRAM and
-                           not has_blk(bv, ba, q, port_addr(q)) then
-                            f_blk   <= port_addr(q)(16 downto 3);
+                    for q in 0 to 3 loop
+                        if rqn = 0 and region_of(view_addr(port_addr, port_ofs, q)) = REG_VRAM and
+                           not has_blk(bv, ba, q, view_addr(port_addr, port_ofs, q)) then
+                            f_blk   <= view_addr(port_addr, port_ofs, q)(16 downto 3);
                             cur_k   <= K_PORT;
                             pf_busy <= '1';
                             stale_v := '0';
                             addr_r  <= std_logic_vector(to_unsigned(VRAM_BASE, 25) +
-                                       resize(port_addr(q)(16 downto 3) & "000", 25));
+                                       resize(view_addr(port_addr, port_ofs, q)(16 downto 3) & "000", 25));
                             we_r    <= '0';
                             req_r   <= '1';
                             eng     <= E_RREQ;
@@ -2160,6 +2375,10 @@ begin
                 win       <= (others => (others => '0'));
                 port_addr <= (others => (others => '0'));
                 port_step <= (others => (others => '0'));
+                port_ofs  <= (others => (others => '0'));
+                math_a    <= (others => '0');
+                math_b    <= (others => '0');
+                math_go   <= '0';
                 pal_pend  <= '1';
                 pl_cp     <= '0';
                 sweeping  <= '1';
@@ -2195,7 +2414,7 @@ begin
                 dsc_ds    <= (others => '0');
                 -- the copies go; a fetch in flight is thrown away when it
                 -- lands; queued writes still go out
-                blk_valid <= "00";
+                blk_valid <= "0000";
                 if pf_busy = '1' then
                     f_stale <= '1';
                 end if;

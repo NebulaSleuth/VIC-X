@@ -534,8 +534,8 @@ begin
 
         -- CAP_FEAT
         rd(16#D047#, v);
-        if v /= FEAT then
-            report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(FEAT) severity error;
+        if v /= (FEAT or x"80") then      -- v2: bit 7, CAP_FEAT2 valid
+            report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(FEAT or x"80") severity error;
             errors := errors + 1;
         end if;
 

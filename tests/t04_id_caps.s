@@ -1,9 +1,9 @@
 ; t04_id_caps - ID, VERSION, capability registers, CTRL, IRQ_EN, reserved
 ; registers and the frame counter.
 ;
-; Values in the VICE model: VERSION $01 (spec 0.1 draft), CAP_VRAM $10
-; (128 KB), CAP_SPR $80 and CAP_SPRLINE $20 (the target limits), CAP_FEAT $1F
-; (all features since step 5), CAP_BLIT $1F (all the optional blitter operations).  CAP_XRAM is the REU size in MB: 0 here,
+; Values in the VICE model: VERSION $02 (spec 0.2 draft, v2), CAP_VRAM $10
+; (128 KB), CAP_SPR $80 and CAP_SPRLINE $20 (the target limits), CAP_FEAT $9F
+; (the v1 features, plus bit 7: CAP_FEAT2 is valid, see t36), CAP_BLIT $1F (all the optional blitter operations).  CAP_XRAM is the REU size in MB: 0 here,
 ; since this run has no REU (t27 checks it with one).
 ;
 ; RUN: -vicx
@@ -15,12 +15,12 @@ main:
         VICX_UNLOCK_SEQ
         EXPECT VICX_ID0,         $56, 2
         EXPECT VICX_ID1,         $58, 3
-        EXPECT VICX_VERSION,     $01, 4
+        EXPECT VICX_VERSION,     $02, 4
         EXPECT VICX_CAP_VRAM,    $10, 5
         EXPECT VICX_CAP_XRAM,    $00, 6
         EXPECT VICX_CAP_SPR,     $80, 7
         EXPECT VICX_CAP_SPRLINE, $20, 8
-        EXPECT VICX_CAP_FEAT,    VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS, 9
+        EXPECT VICX_CAP_FEAT,    VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS | VICX_FEAT_FEAT2, 9
 
         ; ID and capabilities are read-only
         lda #$12
@@ -28,7 +28,7 @@ main:
         sta VICX_VERSION
         sta VICX_CAP_VRAM
         EXPECT VICX_ID0,      $56, 10
-        EXPECT VICX_VERSION,  $01, 11
+        EXPECT VICX_VERSION,  $02, 11
         EXPECT VICX_CAP_VRAM, $10, 12
 
         ; CTRL: reset value 0, bits 0-4 read back, bits 5-7 read 0
@@ -62,8 +62,9 @@ main:
         and #$E0
         EXPECT_A $00, 22
 
-        ; reserved $D05C-$D06E read $FF and ignore writes
-        ldx #$5C
+        ; reserved $D06B-$D06E read $FF and ignore writes ($D05C-$D06A are
+        ; the v2 registers, checked in t36-t38)
+        ldx #$6B
 @res:   lda #$00
         sta $D000,x
         lda $D000,x

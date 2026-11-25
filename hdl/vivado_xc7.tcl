@@ -7,7 +7,8 @@
 # folder, build/vivado/NAME (util.txt, util_hier.txt, timing.txt,
 # summary.txt). PART e.g. xc7a50tfgg484-1 or xc7a100tfgg484-1. Generics not
 # given keep the MiSTer build's values (VRAM_BITS 17, EXT_VRAM true,
-# CAP_SPR 128, CAP_SPRLINE 32, CAP_FEAT 1F, CAP_BLIT 1F); vectors in hex,
+# CAP_SPR 128, CAP_SPRLINE 32, CAP_FEAT 1F, CAP_BLIT 1F,
+# CAP_FEAT2 60); vectors in hex,
 # e.g. CAP_FEAT=07. On Windows write CAP_FEAT:07 instead: vivado.bat splits
 # its arguments at '='.
 #
@@ -23,7 +24,7 @@ set here [file dirname [file normalize [info script]]]
 set out  [file join $here build vivado $name]
 file mkdir $out
 
-array set g {VRAM_BITS 17 EXT_VRAM true CAP_SPR 128 CAP_SPRLINE 32 CAP_FEAT 1F CAP_BLIT 1F}
+array set g {VRAM_BITS 17 EXT_VRAM true CAP_SPR 128 CAP_SPRLINE 32 CAP_FEAT 1F CAP_BLIT 1F CAP_FEAT2 60}
 foreach a [lrange $argv 3 end] {
     # NAME=VALUE, or NAME:VALUE when run through vivado.bat, which splits
     # its arguments at '='
@@ -36,7 +37,7 @@ foreach a [lrange $argv 3 end] {
 set gl {}
 foreach k {VRAM_BITS CAP_SPR CAP_SPRLINE} { lappend gl "$k=$g($k)" }
 lappend gl "EXT_VRAM=$g(EXT_VRAM)"
-foreach k {CAP_FEAT CAP_BLIT} { lappend gl "$k=8'h$g($k)" }
+foreach k {CAP_FEAT CAP_BLIT CAP_FEAT2} { lappend gl "$k=8'h$g($k)" }
 
 create_project -in_memory -part $part
 read_vhdl -vhdl2008 [list [file join $here vicx_layer.vhd] \

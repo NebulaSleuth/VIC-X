@@ -1,6 +1,7 @@
 # VIC-X v2: plan and register allocations
 
-Draft 1, 2026-11-25. Branches: `v2` here (spec notes, tests, the HDL in
+Draft 2, 2026-11-25. Register map approved 2026-11-25; steps 1-3 are in
+VICE and the HDL (section 5). Branches: `v2` here (spec notes, tests, the HDL in
 `hdl/`), `vicx-v2` in `vice-vicx` (the emulator) and `vicx-v2` in
 `C64X_MiSTer` (the core's integration; the VIC-X HDL itself comes from
 `../VIC-X/hdl`). All three start from the published v1.
@@ -12,8 +13,8 @@ install from XRAM (section 11), and later the Kawari front-end
 small builds are unaffected. The software parts (VIC-X BASIC, VX80, the
 cartridge) are not hardware and are not in this plan.
 
-**Nothing below is final until the register map in section 1 is agreed.**
-Once programs use these addresses, they are hard to change.
+The register map in section 1 was approved on 2026-11-25. Once programs
+use these addresses, they are hard to change.
 
 ## 1. Register allocations (proposed)
 
@@ -46,12 +47,23 @@ Notes:
   the spec's sake and for slow implementations.
 - MATH_A and MATH_B keep their values, so repeated operations by the same
   operand only need one new operand.
+- Divide by zero: quotient `$FFFF`, remainder A, MATH_OP bit 0 set. The
+  next operation clears the bit.
+- Signed divide truncates toward zero, and the remainder takes A's sign
+  (as C does). `$8000 / $FFFF` gives quotient `$8000`, remainder 0.
+- Codes 4-255 written to MATH_OP are reserved and do nothing.
+- MATH_OP bit 7 (busy): VICE finishes at once. The HDL takes 2 clocks for
+  a multiply and 18 for a divide, well under one 6510 cycle at 32 MHz.
+  Programs should still test bit 7 before reading MATH_R.
+- Px_OFS and the maths registers are cleared by a reset, not by a relock.
+- A build without a v2 feature reads `$FF` at that feature's registers, as
+  reserved registers do. CAP_FEAT2 and STATUS2 exist in every v2 build.
 
 ### 1.2 Existing registers, new bits
 
 | Register | Bit | Meaning |
 |----------|-----|---------|
-| VERSION `$D042` | | `$02` for the v2 spec (major 0, minor 2, as v1 is `$01` for 0.1). **[decide]** or `$20` |
+| VERSION `$D042` | | `$02` for the v2 spec (major 0, minor 2, as v1 is `$01` for 0.1) |
 | CAP_FEAT `$D047` | 5 | BASIC image present in XRAM (section 1.4) |
 | CAP_FEAT `$D047` | 6 | Kawari front-end present |
 | CAP_FEAT `$D047` | 7 | CAP_FEAT2 is valid. v1 builds read 0 here, so programs check this bit before reading `$D05C`, which reads `$FF` on v1 |
@@ -157,11 +169,21 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 
 ## 4. Open decisions
 
-1. The register map in section 1. In particular: maths as direct registers
-   at `$D061-$D069`; port offsets with their own data registers;
-   CAP_FEAT bit 7 as "CAP_FEAT2 valid".
-2. VERSION `$02` or `$20`.
+1. (Decided 2026-11-25: the register map in section 1, VERSION `$02`.)
+2. (Decided, see 1.)
 3. The attribute byte copied from Kawari's layout (it makes the Kawari
    front-end a straight mapping), or a VIC-X layout of its own?
 4. Should the 1-bit text layer also exist as a 1-bit bitmap mode? It costs
    little once the text layer exists. Extended mode 11 is free for it.
+
+## 5. Progress
+
+| Step | VICE (`vicx-v2`) | HDL (`v2`, `hdl/`) | MiSTer (`vicx-v2`) |
+|------|------------------|--------------------|--------------------|
+| 1 caps | done; t04 updated, t36 | done; tb_vicx_step1 updated, tb_vicx_v2 | `CAP_FEAT2 => x"60"`; build and hardware run pending |
+| 2 X7 | done; t37 | done: each port has a second block copy for address + offset | as above |
+| 3 X6 | done; t38 | done: a `maths` process, a DSP multiply and a 16-step divider | as above |
+
+The stock-compatibility suite (`tests/stock-compat.py`) was not run for
+steps 1-3: it needs the VICE testprogs, which are not on this machine. The
+v2 registers decode only while unlocked, and t36 checks the locked mirror.
