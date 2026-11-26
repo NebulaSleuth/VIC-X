@@ -163,7 +163,8 @@ VICX_LMODE_BITMAP4 = $02
 VICX_LMODE_BITMAP8 = $03
 VICX_LMODE_TILE16  = $04        ; 16x16 tiles
 VICX_LMODE_DOUBLE  = $08        ; double-width pixels (160 across)
-VICX_LMODE_OPAQUE0 = $10        ; v2 (X4): colour 0 drawn, not transparent; bits 5-7 reserved, write 0
+VICX_LMODE_OPAQUE0 = $10        ; v2 (X4): colour 0 drawn, not transparent; bits 5-6 reserved, write 0
+VICX_LMODE_HIRES   = $80        ; v2 (X1): 640 across, two pixels per C64 pixel; 4-bit bitmaps and 4-bit 16x16 tiles only (8-bit and 8x8 tiles: reserved)
 
 ; Map size (+1): bits 0-1 width, bits 2-3 height, in tiles
 VICX_MAP_W32    = $00

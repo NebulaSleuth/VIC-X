@@ -13,7 +13,9 @@
 -- stay the same) runs through every checked frame, so the layer's fetch
 -- competes with the DMA engine for the slots.
 -- With OPQ the block has v2 opaque colour 0 (X4); two frames set layer mode
--- bit 4, which a build without it must ignore.
+-- bit 4, which a build without it must ignore.  With HIRES it has hires
+-- layers (X1): every pixel is checked in both halves (the second two
+-- clocks after the first), and three frames set mode bit 7.
 -- Run with hdl/run_sim.sh; prints PASS or the failures and exits 1.
 
 library ieee;
@@ -29,7 +31,8 @@ entity tb_vicx_step2 is
         DMA  : boolean := false;    -- the DMA engine copies VRAM onto itself
                                     -- all through each checked frame (EXT only)
         WX   : natural := 120;      -- first window pixel in the line
-        OPQ  : boolean := false     -- v2 opaque colour 0 (X4, CAP_FEAT2 bit 3)
+        OPQ  : boolean := false;    -- v2 opaque colour 0 (X4, CAP_FEAT2 bit 3)
+        HIRES : boolean := false    -- v2 hires layers (X1, CAP_FEAT2 bit 0)
     );
 end entity;
 
@@ -41,9 +44,12 @@ architecture sim of tb_vicx_step2 is
         if d then return x"0A"; else return x"02"; end if;
     end function;
     constant FEAT      : std_logic_vector(7 downto 0) := feat_of(DMA and EXT);
-    function feat2_of(o : boolean) return std_logic_vector is
+    function feat2_of(o, h : boolean) return std_logic_vector is
+        variable v : std_logic_vector(7 downto 0) := x"00";
     begin
-        if o then return x"08"; else return x"00"; end if;
+        if o then v(3) := '1'; end if;
+        if h then v(0) := '1'; end if;
+        return v;
     end function;
     constant LINE_PIX  : natural := LINE_CLK / 4;
     constant LINES     : natural := 312;
@@ -166,7 +172,7 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => FEAT,
-                     CAP_FEAT2 => feat2_of(OPQ), EXT_VRAM => EXT)
+                     CAP_FEAT2 => feat2_of(OPQ, HIRES), EXT_VRAM => EXT)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
@@ -247,6 +253,12 @@ begin
         variable ctl        : std_logic_vector(7 downto 0) := (others => '0');
         variable st         : set_t := (others => (others => '0'));
         variable exp        : std_logic_vector(23 downto 0);
+        variable exp2       : std_logic_vector(23 downto 0);   -- the pixel's second half
+        variable vexp       : std_logic_vector(23 downto 0);
+        type exp_pair_t is array (0 to 1) of std_logic_vector(23 downto 0);
+        variable expv       : exp_pair_t;
+        variable c2         : natural := 0;     -- clocks to the second half's check
+        variable hr         : boolean;
         variable exp_ok     : boolean := false;
         variable exp_lay    : boolean := false;
         variable exp_x      : integer;
@@ -286,6 +298,20 @@ begin
             end if;
         end if;
         exp_ok := false;
+        -- the second half of the pixel (v2, X1): taken two clocks later
+        if c2 > 0 then
+            c2 := c2 - 1;
+            if c2 = 0 and checking then
+                cmp_n := cmp_n + 1;
+                if rgb_out /= exp2 then
+                    err_n := err_n + 1;
+                    if err_n <= 10 then
+                        report "FAIL: line " & integer'image(exp_ln) & " x " & integer'image(exp_x) &
+                               " (second half): got $" & hex(rgb_out) & ", want $" & hex(exp2) severity error;
+                    end if;
+                end if;
+            end if;
+        end if;
 
         if line_st = '1' then
             ctl := ref_ctrl;        -- latched with the block
@@ -295,14 +321,23 @@ begin
         if pix_ce = '1' then
             idx := to_integer(unsigned(vic_idx));
             if ctl(3) = '1' then
-                exp := ref_pal(idx);
+                vexp := ref_pal(idx);
             else
-                exp := stock_of(idx);
+                vexp := stock_of(idx);
             end if;
             exp_lay := false;
-            if vic_win = '1' and ctl(0) = '1' and st(0)(1) = '1' then
+            -- v2 hires (X1): with mode bit 7 a 4-bit layer has a pixel per
+            -- half; with an 8-bit mode it draws nothing (reserved)
+            hr := HIRES and st(0)(7) = '1';
+            for h in 0 to 1 loop
+            expv(h) := vexp;
+            if vic_win = '1' and ctl(0) = '1' and st(0)(1) = '1' and not (hr and st(0)(0) = '1') then
                 y      := to_integer(unsigned(raster_y)) - 51;
-                lx     := px - WX;
+                if hr then
+                    lx := 2 * (px - WX) + h;
+                else
+                    lx := px - WX;
+                end if;
                 if st(0)(3) = '1' then lx := lx / 2; end if;
                 base   := to_integer(unsigned(st(4)(0 downto 0)) & unsigned(st(3)) & unsigned(st(2)));
                 stride := to_integer(unsigned(st(13)(2 downto 0)) & unsigned(st(12)));
@@ -323,10 +358,14 @@ begin
                     end if;
                 end if;
                 if (li /= 0 or (OPQ and st(0)(4) = '1')) and ctl(4) = '1' and vic_bg = '1' then
-                    exp := ref_pal(li);
-                    exp_lay := true;
+                    expv(h) := ref_pal(li);
+                    if h = 0 then exp_lay := true; end if;
                 end if;
             end if;
+            end loop;
+            exp    := expv(0);
+            exp2   := expv(1);
+            c2     := 3;
             exp_ok := true;
             exp_x  := px - WX;
             exp_ln := to_integer(unsigned(raster_y));
@@ -547,8 +586,8 @@ begin
         end if;
         -- v2: CAP_FEAT2 has X4 only in the OPQ build
         rd(16#D05C#, v);
-        if v /= feat2_of(OPQ) then
-            report "FAIL: CAP_FEAT2 $" & hex(v) & ", want $" & hex(feat2_of(OPQ)) severity error;
+        if v /= feat2_of(OPQ, HIRES) then
+            report "FAIL: CAP_FEAT2 $" & hex(v) & ", want $" & hex(feat2_of(OPQ, HIRES)) severity error;
             errors := errors + 1;
         end if;
 
@@ -620,6 +659,14 @@ begin
         frame_check("8-bit, mode bit 4");
         set_layer(16#12#, 16#0FFFD#, 160, 5);
         frame_check("4-bit bank 5, mode bit 4");
+
+        -- mode bit 7: hires (v2, X1) with HIRES, ignored without
+        set_layer(16#82#, 16#0FFFD#, 320, 5);
+        frame_check("4-bit hires bank 5, stride 320");
+        set_layer(16#8A#, 16#1E001#, 16#FFFF#, 16#FA#);
+        frame_check("4-bit hires double width bank 10");
+        set_layer(16#83#, 16#00123#, 320, 0);
+        frame_check("8-bit hires: reserved, nothing with HIRES");
 
         -- stride 0 (the same row on every line), colour remapping on
         set_layer(16#03#, 16#04567#, 0, 0);

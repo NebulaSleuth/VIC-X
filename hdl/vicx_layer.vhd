@@ -18,6 +18,14 @@
 --
 -- v2 opaque colour 0 (X4, HAS_OPQ, mode bit 4): every pixel the layer
 -- shows is opaque; a 4-bit colour 0 is its bank's entry 0.
+--
+-- v2 hires (X1, HAS_HIRES, mode bit 7): x counts half C64 pixels (window
+-- pixel * 2 + the half), and a hires layer has a pixel for each, so a
+-- line has up to 768 of them; a lores layer shows the same pixel for both
+-- halves.  Hires is for 4-bit bitmaps and 4-bit 16x16 tiles; with an 8-bit
+-- mode or 8x8 tiles the layer draws nothing (reserved: 8x8 tiles would need
+-- a VRAM block per tile, more than external VRAM gives in time).  The line buffer is 128 words with hires, 64
+-- without.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -27,7 +35,8 @@ entity vicx_layer is
     generic (
         HAS_TILES : boolean := true;
         HAS_BMP   : boolean := true;
-        HAS_OPQ   : boolean := false      -- v2 (X4): opaque colour 0
+        HAS_OPQ   : boolean := false;     -- v2 (X4): opaque colour 0
+        HAS_HIRES : boolean := false      -- v2 (X1): hires layers
     );
     port (
         clk        : in  std_logic;
@@ -47,7 +56,7 @@ entity vicx_layer is
         f_data     : in  std_logic_vector(63 downto 0);
         f_busy     : out std_logic;                        -- fetching this line's blocks
 
-        x          : in  unsigned(8 downto 0);
+        x          : in  unsigned(9 downto 0);             -- window pixel * 2 + half
         q_idx      : out std_logic_vector(7 downto 0);
         q_ok       : out std_logic;
         q_late     : out std_logic
@@ -58,7 +67,9 @@ architecture rtl of vicx_layer is
 
     type st_t is (S_IDLE, S_BMP, S_ENTRY, S_ROW, S_WRITE, S_DONE);
     type row_t is array (0 to 15) of std_logic_vector(7 downto 0);
-    type pbuf_t is array (0 to 63) of std_logic_vector(63 downto 0);
+    -- line buffer words: 768 hires pixels need 96 (+1 for the offset)
+    constant NW      : natural := 64 + 64 * boolean'pos(HAS_HIRES);
+    type pbuf_t is array (0 to NW - 1) of std_logic_vector(63 downto 0);
 
     function sbyte(s : std_logic_vector(119 downto 0); n : natural) return std_logic_vector is
         variable r : std_logic_vector(7 downto 0);
@@ -79,10 +90,11 @@ architecture rtl of vicx_layer is
     signal l_m8      : std_logic := '0';
     signal l_big     : std_logic := '0';   -- 16x16 tiles
     signal l_dw      : std_logic := '0';
+    signal l_hr      : std_logic := '0';   -- v2 (X1): hires
     signal l_bank    : std_logic_vector(3 downto 0) := (others => '0');
     signal l_opq     : std_logic := '0';   -- v2 (X4): colour 0 is opaque
     signal l_off     : unsigned(4 downto 0) := (others => '0');    -- display offset
-    signal l_n       : natural range 0 to 64 := 0;     -- blocks (bitmap) or tiles
+    signal l_n       : natural range 0 to 128 := 0;    -- blocks (bitmap) or tiles
     signal l_blk0    : unsigned(13 downto 0) := (others => '0');
     signal l_mrow    : unsigned(16 downto 0) := (others => '0');    -- map row start
     signal l_tx0     : unsigned(7 downto 0) := (others => '0');
@@ -90,10 +102,10 @@ architecture rtl of vicx_layer is
     signal l_tbase   : unsigned(16 downto 0) := (others => '0');
     signal l_py      : unsigned(3 downto 0) := (others => '0');     -- row in the tile
 
-    signal k         : natural range 0 to 64 := 0;     -- block or tile in hand
-    signal words     : natural range 0 to 64 := 0;     -- words in the buffer
-    signal words_d   : natural range 0 to 64 := 0;
-    signal words_dd  : natural range 0 to 64 := 0;
+    signal k         : natural range 0 to 128 := 0;    -- block or tile in hand
+    signal words     : natural range 0 to 128 := 0;    -- words in the buffer
+    signal words_d   : natural range 0 to 128 := 0;
+    signal words_dd  : natural range 0 to 128 := 0;
 
     -- tiles
     signal mc_valid  : std_logic := '0';               -- map cache
@@ -110,15 +122,15 @@ architecture rtl of vicx_layer is
     signal pbuf      : pbuf_t := (others => (others => '0'));
     signal pb_wdx    : std_logic_vector(63 downto 0);  -- the word written
     signal pb_we     : std_logic := '0';
-    signal pb_wa     : unsigned(5 downto 0) := (others => '0');
+    signal pb_wa     : unsigned(6 downto 0) := (others => '0');
     signal pb_wd     : std_logic_vector(63 downto 0) := (others => '0');
     signal pb_we2    : std_logic := '0';               -- second word of a 16-wide row
     signal pb_wd2    : std_logic_vector(63 downto 0) := (others => '0');
-    signal pb_ra     : unsigned(5 downto 0);
+    signal pb_ra     : unsigned(6 downto 0);
     signal pb_q      : std_logic_vector(63 downto 0) := (others => '0');
 
     -- display
-    signal pos       : unsigned(9 downto 0);
+    signal pos       : unsigned(10 downto 0);
     signal a_sel     : unsigned(2 downto 0) := (others => '0');
     signal a_ok      : std_logic := '0';
     signal a_late    : std_logic := '0';
@@ -150,9 +162,9 @@ begin
     begin
         if rising_edge(clk) then
             if pb_we = '1' or pb_we2 = '1' then
-                pbuf(to_integer(pb_wa)) <= pb_wdx;
+                pbuf(to_integer(pb_wa) mod NW) <= pb_wdx;
             end if;
-            pb_q <= pbuf(to_integer(pb_ra));
+            pb_q <= pbuf(to_integer(pb_ra) mod NW);
         end if;
     end process;
 
@@ -163,8 +175,8 @@ begin
         variable rb      : row_t;
         variable px      : row_t;
         variable o       : integer range -32 to 32;
-        variable nb, w   : natural range 0 to 512;
-        variable wpx     : natural range 0 to 511;
+        variable nb, w   : natural range 0 to 1023;
+        variable wpx     : natural range 0 to 1023;
         variable ly      : unsigned(11 downto 0);
         variable lx0     : unsigned(11 downto 0);
         variable tsz     : natural range 8 to 16;
@@ -178,7 +190,7 @@ begin
         variable sx, sy  : unsigned(11 downto 0);
         variable got     : boolean;
         variable dat     : std_logic_vector(63 downto 0);
-        variable wd      : natural range 0 to 64;
+        variable wd      : natural range 0 to 128;
     begin
         if rising_edge(clk) then
             pb_we  <= '0';
@@ -221,7 +233,7 @@ begin
                     if got then
                         if l_m8 = '1' then
                             pb_we <= '1';
-                            pb_wa <= to_unsigned(k, 6);
+                            pb_wa <= to_unsigned(k, 7);
                             pb_wd <= dat;
                             wd    := wd + 1;
                         else
@@ -237,7 +249,7 @@ begin
                                 end if;
                             end loop;
                             pb_we  <= '1';
-                            pb_wa  <= to_unsigned(2 * k, 6);
+                            pb_wa  <= to_unsigned(2 * k, 7);
                             pb_wd  <= wv;
                             pb_wd2 <= wv2;
                             wd     := wd + 1;
@@ -354,10 +366,10 @@ begin
                             pb_wd2 <= wv2;
                             wd    := wd + 1;
                             if l_big = '1' then
-                                pb_wa <= to_unsigned(2 * k, 6);
+                                pb_wa <= to_unsigned(2 * k, 7);
                                 st    <= S_WRITE;
                             else
-                                pb_wa <= to_unsigned(k, 6);
+                                pb_wa <= to_unsigned(k, 7);
                                 if k + 1 = l_n then
                                     st <= S_DONE;
                                 else
@@ -384,12 +396,16 @@ begin
                 sy := unsigned(sbyte(setup, 11)(3 downto 0)) & unsigned(sbyte(setup, 10));
                 l_m8   <= mode(0);
                 l_dw   <= mode(3);
+                if HAS_HIRES then
+                    l_hr <= mode(7);
+                end if;
                 l_big  <= mode(2);
                 l_bank <= sbyte(setup, 14)(3 downto 0);
                 if HAS_OPQ then
                     l_opq <= mode(4);
                 end if;
                 wpx := to_integer(width);
+                if HAS_HIRES and mode(7) = '1' then wpx := 2 * wpx; end if;   -- hires (X1)
                 if mode(3) = '1' then wpx := (wpx + 1) / 2; end if;   -- layer pixels
                 if mode(0) = '1' then w := wpx; else w := (wpx + 1) / 2; end if;   -- bitmap bytes
                 k        <= 0;
@@ -407,7 +423,12 @@ begin
                 if f_gnt = '1' then
                     waiting <= '1';
                 end if;
-                if enable = '1' and in_win = '1' and mode(1) = '1' and HAS_BMP then
+                if HAS_HIRES and mode(7) = '1' and
+                   (mode(0) = '1' or (mode(1) = '0' and mode(2) = '0')) then
+                    -- hires with an 8-bit mode or 8x8 tiles: reserved, nothing shown
+                    l_on <= '0';
+                    st   <= S_IDLE;
+                elsif enable = '1' and in_win = '1' and mode(1) = '1' and HAS_BMP then
                     -- bitmap: base + y * stride
                     row := resize(unsigned(sbyte(setup, 4)(0 downto 0)) & unsigned(sbyte(setup, 3)) &
                                   unsigned(sbyte(setup, 2)), 19) +
@@ -473,17 +494,22 @@ begin
         end if;
     end process;
 
-    -- display: word and byte of window pixel x
-    disp_pos : process (x, l_dw, l_off)
-        variable lx : unsigned(8 downto 0);
+    -- display: word and byte of the layer pixel at x (half C64 pixels):
+    -- x / 2 for a lores layer, x for a hires one, halved again with
+    -- double width
+    disp_pos : process (x, l_dw, l_hr, l_off)
+        variable lx : unsigned(9 downto 0);
     begin
         lx := x;
-        if l_dw = '1' then
-            lx := '0' & x(8 downto 1);
+        if l_hr = '0' then
+            lx := '0' & lx(9 downto 1);
         end if;
-        pos <= resize(lx, 10) + resize(l_off, 10);
+        if l_dw = '1' then
+            lx := '0' & lx(9 downto 1);
+        end if;
+        pos <= resize(lx, 11) + resize(l_off, 11);
     end process;
-    pb_ra <= pos(8 downto 3);
+    pb_ra <= pos(9 downto 3);
 
     disp : process (clk)
     begin
@@ -492,7 +518,7 @@ begin
             a_ok   <= '0';
             a_late <= '0';
             if l_on = '1' then
-                if to_integer(pos(9 downto 3)) < words_dd then
+                if to_integer(pos(10 downto 3)) < words_dd then
                     a_ok <= '1';
                 else
                     a_late <= '1';

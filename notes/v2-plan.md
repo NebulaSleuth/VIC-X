@@ -1,7 +1,7 @@
 # VIC-X v2: plan and register allocations
 
 Draft 2, 2026-11-25. Register map approved 2026-11-25; steps 1-4 are in
-VICE and the HDL (section 5); the X1 design from step 5 is in section 6. Branches: `v2` here (spec notes, tests, the HDL in
+VICE and the HDL, steps 5-6 (X1) too (section 5); the X1 design is in section 6. Branches: `v2` here (spec notes, tests, the HDL in
 `hdl/`), `vicx-v2` in `vice-vicx` (the emulator) and `vicx-v2` in
 `C64X_MiSTer` (the core's integration; the VIC-X HDL itself comes from
 `../VIC-X/hdl`). All three start from the published v1.
@@ -80,7 +80,7 @@ v1 programs write bit 4 as 0 too, so they see no change.
 |------|------|---------|
 | +0 | 4 | Opaque colour 0 (X4): colour 0 is drawn as palette entry 0 (or the bank's entry 0) instead of being transparent |
 | +0 | 5-6 | Extended mode (X2, X3): 00 the mode in bits 0-1, as in v1; 01 2-bit bitmap; 10 text; 11 reserved |
-| +0 | 7 | Hires (X1): 640 pixels across the 320-pixel window, two per lores pixel. With double width (bit 3) it cancels out to 320. Only with 1-, 2- and 4-bit modes: hires with an 8-bit mode (01, 11) is reserved and draws nothing (decided 2026-11-26) |
+| +0 | 7 | Hires (X1): 640 pixels across the 320-pixel window, two per lores pixel. With double width (bit 3) it cancels out to 320. Only with 4-bit bitmaps, 4-bit 16x16 tiles and (later) the 1- and 2-bit modes: hires with an 8-bit mode (01, 11) or with 8x8 tiles is reserved and draws nothing (decided 2026-11-26) |
 | +14 | 4-5 | 2-bit bitmap: which group of four inside the palette bank (bits 0-3). Pixel value p is entry bank * 16 + group * 4 + p |
 | +15 | | Text: background colour index for cells, 0 = transparent unless bit 4 of +0 is set |
 | +16-+18 | | Text: attribute base in VRAM, one byte per cell |
@@ -160,7 +160,7 @@ New conformance tests in `tests/`, in the existing style (`; RUN:` and
 | `t37_port_offset` | P0/P1 offsets: read and write at address + offset, address and offset unchanged, wrap at 18 bits, both ports independent |
 | `t38_maths` | Multiply and divide, signed and unsigned, edge values ($0000, $FFFF, $8000), divide by zero, operands kept |
 | `t39_opaque0` | A bitmap with colour 0 shows palette entry 0 with the bit set, the VIC-II background without it; tiles and 4-bit banks |
-| `t40_hires` | 640-pixel bitmap: alignment, every second pixel, stride, with double width |
+| `t40_hires` | Hires 4-bit bitmap (every hires pixel its own), with double width, 16x16 hires tiles scrolled by one pixel, the reserved 8-bit and 8x8-tile cases, hires colour 0 over a lores layer |
 | `t41_bitmap2` | 2-bit bitmap, groups inside a bank, transparency |
 | `t42_text` | Text layer: characters, attributes, the second set, cursor, blink timing, stride 80 |
 | `t43_pixblit` | PIXCOPY/PIXFILL at every depth and starting pixel, each raster operation, transparency |
@@ -186,6 +186,7 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 3 X6 | done; t38 | done: a `maths` process, one 17x17 DSP multiply and a 16-step divider | as above |
 | 4 X4 | done; t39, t36 updated (CAP_FEAT2 $68) | done: `vicx_layer` latches mode bit 4 per line (HAS_OPQ); tb_vicx_step2/3 check it with and without X4 | `CAP_FEAT2 => x"68"`; fits (87% ALMs, 478/553 RAM blocks), timing met (worst setup slack 0.427 ns on HDMI; 3.005 ns on clk_sys, where VIC-X runs); t36 and t39 pass on hardware |
 | 5 spikes | design in section 6: a double-width canvas while VIC-X is on | design in section 6: layers at 2x inside VIC-X | design in section 6: `ce_pix` at 2x all the time, `LINE_LENGTH` 1024 |
+| 6 X1 | done; t40, t36 updated (CAP_FEAT2 $69); 768-wide canvas with VIC-X on, 1x2 double size; `run-tests.py` doubles PIXEL x, `HPIXEL:` for hires x | done: `vicx_layer` at half-pixel x, 128-word line buffer with X1; the video process takes each layer pixel at `pix_ce` and two clocks later; tb_vicx_step2/3 check both halves of every pixel | `ce_pix` 2x, `LINE_LENGTH` 1024, CAP_FEAT2 `$69`; fits (87% ALMs, 478 RAM blocks), timing met (0.502 ns HDMI, 0.886 ns clk64, 2.504 ns clk_sys); t36, t39, t40 pass on hardware, screenshots 764x270 |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
 of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2
@@ -294,6 +295,24 @@ slack in the core (1.436 ns), and the new `ce_pix` logic sits there.
 3. (Decided 2026-11-26: 8-bit hires reserved: no known user, the bandwidth
    limit, and 125 KB a screen. It can come later under its own capability
    bit, since hires with an 8-bit mode draws nothing until then.)
+4. (Decided 2026-11-26, in step 6: hires 8x8 tiles reserved too.  A 4-bit
+   8x8 tile row is 4 bytes but costs a whole 8-byte VRAM fetch, about 122
+   fetches a line at 640 across.  GHDL with the SDRAM slot model: one hires
+   8x8 tile layer alone keeps up, but not with the REU holding its slot
+   (60,423 wrong pixels a frame) or next to a second layer (about 33,900);
+   hires bitmaps and 16x16 tiles, even two layers with the REU, have none.)
+5. (Decided 2026-11-26: VICE screenshots stay 768x272, the raw canvas; the
+   double-size window doubles the lines only, a new `PAL_NTSC_1X2` render
+   mode, 768x544.)
+
+Found in step 6, older than v2: tb_vicx_step3 with the REU holding its
+slot (`-gREU=true`, never in `run_sim.sh`) has late pixels in two lores
+frames, 8-bit 8x8 tiles at an unaligned tile address (two VRAM blocks a
+tile) beside a bitmap layer: about 66,000 wrong pixels a frame, with or
+without X1.  A v1 limit to document or improve; not part of X1.
+
+The text layer (X3) has the same small-fetch problem: a font byte per
+character per line. It will need a font cache in the layer.
 
 To check when step 6 starts: with `ce_pix` at 2x, MiSTer screenshots are
 probably about 808 wide, so `tests/hw/run_mister.py` needs the same x

@@ -363,9 +363,12 @@ architecture rtl of vicx is
     constant HAS_OFS  : boolean := CAP_FEAT2(6) = '1';     -- v2 (X7)
     constant HAS_OPQ  : boolean := CAP_FEAT2(3) = '1'      -- v2 (X4), only
         and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
+    constant HAS_HIRES : boolean := CAP_FEAT2(0) = '1'     -- v2 (X1), only
+        and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
     -- CAP_FEAT2 as read: only the features this build has
     constant FEAT2_CAPS : std_logic_vector(7 downto 0) :=
-        (3 => CAP_FEAT2(3) and (CAP_FEAT(0) or CAP_FEAT(1)), 5 => CAP_FEAT2(5), 6 => CAP_FEAT2(6), others => '0');
+        (0 => CAP_FEAT2(0) and (CAP_FEAT(0) or CAP_FEAT(1)),
+         3 => CAP_FEAT2(3) and (CAP_FEAT(0) or CAP_FEAT(1)), 5 => CAP_FEAT2(5), 6 => CAP_FEAT2(6), others => '0');
     -- block copies in use: one per port, and with offsets one more per port
     constant NVIEW    : natural := 2 + 2 * boolean'pos(HAS_OFS);
 
@@ -600,6 +603,13 @@ architecture rtl of vicx is
     signal cur_vf     : std_logic := '0';
     signal cur_rgb    : std_logic_vector(23 downto 0) := (others => '0');
     signal late_r     : std_logic := '0';
+    -- v2 hires (X1): the layers' x counts half pixels; the second half of
+    -- each pixel starts two clocks after pix_ce (pix_h)
+    signal lay_x      : unsigned(9 downto 0);
+    signal half       : std_logic := '0';
+    signal pix_d1     : std_logic := '0';
+    signal pix_h      : std_logic := '0';
+    signal win_h      : std_logic := '0';   -- the pixel's in_wwin, for its second half
 
     function in_regs(off : natural) return boolean is
     begin
@@ -808,18 +818,20 @@ begin
     in_win    <= '1' when unsigned(raster_y) >= win_first and unsigned(raster_y) <= win_last else '0';
     in_wwin   <= '1' when line_in = '1' and (vic_win = '1' or (hx + l_left >= wx0 and hx < wx0 + 320 + l_right)) else '0';
 
-    -- the two layers
+    -- the two layers, at half-pixel x (both halves the same without X1)
+    lay_x <= vx_x & half when HAS_HIRES else vx_x & '0';
 
     gen_layers : for n in 0 to 1 generate
         lay : entity work.vicx_layer
-            generic map (HAS_TILES => HAS_TILES, HAS_BMP => HAS_BMP, HAS_OPQ => HAS_OPQ)
+            generic map (HAS_TILES => HAS_TILES, HAS_BMP => HAS_BMP, HAS_OPQ => HAS_OPQ,
+                         HAS_HIRES => HAS_HIRES)
             port map (
                 clk => clk, reset => reset,
                 line_start => line_start, enable => ctrl(n),
                 win_y => win_y, in_win => in_win, width => win_w, setup => l_set(n),
                 f_req => u_req(n), f_addr => u_addr(n), f_gnt => u_gnt(n),
                 f_valid => u_valid(n), f_data => u_data, f_busy => u_busy(n),
-                x => vx_x, q_idx => q_idx(n), q_ok => q_ok(n), q_late => q_late(n));
+                x => lay_x, q_idx => q_idx(n), q_ok => q_ok(n), q_late => q_late(n));
     end generate;
 
     -- the frontmost opaque source other than the VIC-II (the VIC-II's
@@ -2475,6 +2487,16 @@ begin
                 hx <= hx + 1;
             end if;
 
+            -- v2 hires (X1): the second half of the pixel, two clocks on
+            pix_d1 <= pix_ce;
+            pix_h  <= pix_d1 and not pix_ce;
+            if pix_ce = '1' then
+                half  <= '0';
+                win_h <= in_wwin;
+            elsif pix_h = '1' then
+                half <= '1';
+            end if;
+
             -- the layer pixel for the VIC-II pixel now coming in
             late_r <= '0';
             if pix_ce = '1' then
@@ -2482,6 +2504,19 @@ begin
                     sh_ok  := b_ok;
                     late_r <= b_late;
                     vx_x   <= vx_x + 1;
+                else
+                    sh_ok  := '0';
+                end if;
+                sh_vf   := b_vf;
+                sh_rgb  := lay_rgb;
+                cur_ok  <= sh_ok;
+                cur_vf  <= sh_vf;
+                cur_rgb <= sh_rgb;
+            elsif HAS_HIRES and pix_h = '1' and pix_d1 = '0' then
+                -- the layer pixel for the second half (x * 2 + 1)
+                if win_h = '1' then
+                    sh_ok  := b_ok;
+                    late_r <= b_late;
                 else
                     sh_ok  := '0';
                 end if;
