@@ -137,7 +137,7 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"0A", CAP_BLIT => x"1F",
-                     EXT_VRAM => true)
+                     CAP_FEAT2 => x"60", EXT_VRAM => true)    -- as on the MiSTer: DMA and port offsets
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
@@ -636,7 +636,26 @@ begin
 
         -- spaces: 0 C64, 1 VRAM, 2 XRAM; +1 = src + 4 * dst, +16 2D, +32 IRQ
         desc(0, 1, 1 * 4, 0, 16#01000#, 1000, fill => 16#5A#);
+        -- the port offset copies (v2) follow DMA writes: fetch blocks the
+        -- fill will cover into views 2 and 3 first
+        port_set(0, 16#01000#, 0);
+        wr(16#D05D#, 16#18#);
+        rd(16#D05E#, v);
+        port_set(1, 16#01100#, 0);
+        wr(16#D05F#, 16#F0#);
+        rd(16#D060#, v);
+        idle(100);
         run(0, "fill VRAM");
+        rd(16#D05E#, v);
+        if v /= x"5A" then
+            fail("DMA fill: port 0 offset copy is $" & hex(v) & ", want $5A");
+        end if;
+        rd(16#D060#, v);
+        if v /= x"5A" then
+            fail("DMA fill: port 1 offset copy is $" & hex(v) & ", want $5A");
+        end if;
+        wr(16#D05D#, 0);
+        wr(16#D05F#, 0);
 
         desc(0, 0, 2 + 1 * 4, 16#012345#, 16#00FF3#, 3001);
         run(0, "copy XRAM to VRAM, unaligned");

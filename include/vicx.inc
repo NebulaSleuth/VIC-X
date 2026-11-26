@@ -63,6 +63,8 @@ VICX_MATH_B     = $D063         ; RW operand B, 16 bits
 VICX_MATH_BL    = $D063
 VICX_MATH_BH    = $D064
 VICX_MATH_OP    = $D065         ; W  start an operation (VICX_MATH_*); R bit 7 busy, bit 0 divide by zero
+;                                  Check VICX_FEAT2_MATH before waiting on bit 7: without
+;                                  the maths unit (or on v1) $D065 reads $FF, busy forever.
 VICX_MATH_R     = $D066         ; R  product (32 bits), or quotient $D066-67 and remainder $D068-69
 VICX_MATH_R0    = $D066
 VICX_MATH_R1    = $D067
@@ -105,7 +107,7 @@ VICX_MATH_MULS  = 1             ; signed 16x16 -> 32
 VICX_MATH_DIVU  = 2             ; unsigned 16/16: quotient, remainder
 VICX_MATH_DIVS  = 3             ; signed, truncated toward zero; remainder has A's sign
 VICX_MATH_BUSY  = $80           ; MATH_OP read
-VICX_MATH_DIV0  = $01           ; MATH_OP read: the last divide was by zero
+VICX_MATH_DIV0  = $01           ; MATH_OP read: the last operation was a divide by zero
 
 ; --- IRQ bits -----------------------------------------------------------
 VICX_IRQ_SPRCOL = $01

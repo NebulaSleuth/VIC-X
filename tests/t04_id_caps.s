@@ -4,7 +4,9 @@
 ; Values in the VICE model: VERSION $02 (spec 0.2 draft, v2), CAP_VRAM $10
 ; (128 KB), CAP_SPR $80 and CAP_SPRLINE $20 (the target limits), CAP_FEAT $9F
 ; (the v1 features, plus bit 7: CAP_FEAT2 is valid, see t36), CAP_BLIT $1F (all the optional blitter operations).  CAP_XRAM is the REU size in MB: 0 here,
-; since this run has no REU (t27 checks it with one).
+; since this run has no REU (t27 checks it with one).  On hardware
+; (HW_RESULT) the REU is whatever the core's menu says, so any valid size
+; passes: 0 (none, or 512 KB), 2 or 16.
 ;
 ; RUN: -vicx
 
@@ -17,7 +19,18 @@ main:
         EXPECT VICX_ID1,         $58, 3
         EXPECT VICX_VERSION,     $02, 4
         EXPECT VICX_CAP_VRAM,    $10, 5
+  .ifdef HW_RESULT
+        lda VICX_CAP_XRAM
+        beq @xram_ok
+        cmp #2
+        beq @xram_ok
+        cmp #16
+        beq @xram_ok
+        FAIL 6
+@xram_ok:
+  .else
         EXPECT VICX_CAP_XRAM,    $00, 6
+  .endif
         EXPECT VICX_CAP_SPR,     $80, 7
         EXPECT VICX_CAP_SPRLINE, $20, 8
         EXPECT VICX_CAP_FEAT,    VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS | VICX_FEAT_FEAT2, 9

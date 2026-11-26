@@ -180,9 +180,18 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 
 | Step | VICE (`vicx-v2`) | HDL (`v2`, `hdl/`) | MiSTer (`vicx-v2`) |
 |------|------------------|--------------------|--------------------|
-| 1 caps | done; t04 updated, t36 | done; tb_vicx_step1 updated, tb_vicx_v2 | `CAP_FEAT2 => x"60"`; build and hardware run pending |
-| 2 X7 | done; t37 | done: each port has a second block copy for address + offset | as above |
-| 3 X6 | done; t38 | done: a `maths` process, a DSP multiply and a 16-step divider | as above |
+| 1 caps | done; t04 updated, t36 | done; tb_vicx_step1 updated, tb_vicx_v2 | `CAP_FEAT2 => x"60"`; built, t36-t38 pass on hardware |
+| 2 X7 | done; t37 | done: each port has a second block copy for address + offset (only in builds with X7); tb_vicx_dma runs with offsets on | as above |
+| 3 X6 | done; t38 | done: a `maths` process, one 17x17 DSP multiply and a 16-step divider | as above |
+
+Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
+of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2
+reads only the bits built, one multiplier instead of two (one DSP fewer),
+`vivado_xc7.sh` small builds without v2, t03 writes a still-reserved
+register, comments on the divide-by-zero flag and on checking
+`VICX_FEAT2_MATH` before waiting on busy, and tests for DMA writes into
+the offset copies, undefined reads, a reserved code keeping the flag and
+the maths state surviving a relock.
 
 The stock-compatibility suite (`tests/stock-compat.py`) was not run for
 steps 1-3: it needs the VICE testprogs, which are not on this machine. The

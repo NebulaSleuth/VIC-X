@@ -111,8 +111,8 @@
 --   write to MATH_OP ($D065) starts 0 unsigned multiply, 1 signed multiply,
 --   2 unsigned divide or 3 signed divide; the result is in MATH_R
 --   ($D066-$D069).  A multiply takes 2 clocks, a divide 18; MATH_OP bit 7
---   reads 1 meanwhile, and bit 0 is the last divide's divide-by-zero
---   (quotient $FFFF, remainder A).  STATUS2 ($D06A) reads 0 until the BASIC
+--   reads 1 meanwhile.  Bit 0 is set by a divide by zero (quotient $FFFF,
+--   remainder A) and cleared by the next operation of any kind.  STATUS2 ($D06A) reads 0 until the BASIC
 --   install exists.  Features this build leaves out read $FF, as reserved
 --   registers do.
 --
@@ -247,9 +247,7 @@ architecture rtl of vicx is
     signal math_dz    : std_logic := '0';
     type mt_state_t is (MT_IDLE, MT_MUL, MT_DIV, MT_SIGN);
     signal mt_st      : mt_state_t := MT_IDLE;
-    signal mt_ua, mt_ub : unsigned(15 downto 0) := (others => '0');
-    signal mt_sa, mt_sb : signed(15 downto 0) := (others => '0');
-    signal mt_signed  : std_logic := '0';
+    signal mt_ma, mt_mb : signed(16 downto 0) := (others => '0');   -- sign- or zero-extended
     signal mt_num     : unsigned(15 downto 0) := (others => '0');   -- dividend, then quotient
     signal mt_den     : unsigned(15 downto 0) := (others => '0');
     signal mt_rem     : unsigned(16 downto 0) := (others => '0');
@@ -359,9 +357,14 @@ architecture rtl of vicx is
     constant HAS_DMA  : boolean := EXT_VRAM and CAP_FEAT(3) = '1';
     constant HAS_MATH : boolean := CAP_FEAT2(5) = '1';     -- v2 (X6)
     constant HAS_OFS  : boolean := CAP_FEAT2(6) = '1';     -- v2 (X7)
+    -- CAP_FEAT2 as read: only the features this build has
+    constant FEAT2_CAPS : std_logic_vector(7 downto 0) :=
+        (5 => CAP_FEAT2(5), 6 => CAP_FEAT2(6), others => '0');
+    -- block copies in use: one per port, and with offsets one more per port
+    constant NVIEW    : natural := 2 + 2 * boolean'pos(HAS_OFS);
 
     -- the address each block copy follows: a port's, or (v2) a port's plus
-    -- its offset.  Without offsets, views 2 and 3 follow views 0 and 1.
+    -- its offset.  Without offsets only views 0 and 1 are used (NVIEW).
     function view_addr(pa : addr_array; po : ofs_array; q : natural) return unsigned is
     begin
         if q < 2 then
@@ -1014,15 +1017,17 @@ begin
     ---------------------------------------------------------------------------
     -- registers, unlock and ports
 
-    -- v2 maths unit (X6).  A multiply goes through one registered multiplier
-    -- (a DSP block): operands in on the first clock, the product out on the
-    -- second.  A divide is a restoring divider on magnitudes, one quotient
+    -- v2 maths unit (X6).  A multiply goes through one registered 17x17
+    -- signed multiplier (one DSP block), the operands sign-extended for a
+    -- signed multiply and zero-extended for an unsigned one: operands in on
+    -- the first clock, the product out on the second.  A divide is a restoring divider on magnitudes, one quotient
     -- bit a clock, then the signs.  Divide by zero: quotient $FFFF,
     -- remainder A, math_dz set.  Signed divide truncates toward zero and the
     -- remainder takes A's sign; $8000 / $FFFF gives $8000 remainder 0.
     maths : process (clk)
         variable rem_v  : unsigned(16 downto 0);
         variable q_v    : unsigned(15 downto 0);
+        variable prod   : signed(33 downto 0);
     begin
         if rising_edge(clk) then
             if HAS_MATH then
@@ -1030,11 +1035,8 @@ begin
                     when MT_IDLE =>
                         null;
                     when MT_MUL =>
-                        if mt_signed = '1' then
-                            math_r <= std_logic_vector(mt_sa * mt_sb);
-                        else
-                            math_r <= std_logic_vector(mt_ua * mt_ub);
-                        end if;
+                        prod := mt_ma * mt_mb;
+                        math_r <= std_logic_vector(prod(31 downto 0));
                         math_busy <= '0';
                         mt_st <= MT_IDLE;
                     when MT_DIV =>
@@ -1069,11 +1071,8 @@ begin
 
                 if math_go = '1' then
                     math_busy <= '1';
-                    mt_ua <= unsigned(math_a);
-                    mt_ub <= unsigned(math_b);
-                    mt_sa <= signed(math_a);
-                    mt_sb <= signed(math_b);
-                    mt_signed <= math_op(0);
+                    mt_ma <= signed((math_op(0) and math_a(15)) & math_a);
+                    mt_mb <= signed((math_op(0) and math_b(15)) & math_b);
                     if math_op(1) = '0' then
                         mt_st <= MT_MUL;
                     elsif math_b = x"0000" then
@@ -1335,7 +1334,7 @@ begin
                             u_data <= vx_rdata;
                         when K_PORT =>
                             if stale_v = '0' then
-                                for q in 0 to 3 loop
+                                for q in 0 to NVIEW - 1 loop
                                     if region_of(view_addr(port_addr, port_ofs, q)) = REG_VRAM and
                                        view_addr(port_addr, port_ofs, q)(16 downto 3) = f_blk then
                                         bd(q) := vx_rdata;
@@ -1503,7 +1502,7 @@ begin
                                                     wqc := wqc + 1;
                                                 end if;
                                                 bi := to_integer(a(2 downto 0));
-                                                for q in 0 to 3 loop
+                                                for q in 0 to NVIEW - 1 loop
                                                     if has_blk(bv, ba, q, a) then
                                                         bd(q)(8 * bi + 7 downto 8 * bi) := cpu_din;
                                                     end if;
@@ -1659,7 +1658,7 @@ begin
                     when 16#5A# => v := dm_busy & "0000000";   -- DMA_CMD: bit 7 busy
                     when 16#5B# => v := blit_caps;              -- CAP_BLIT
                     -- v2
-                    when 16#5C# => v := CAP_FEAT2;
+                    when 16#5C# => v := FEAT2_CAPS;
                     when 16#5D# | 16#5F# =>
                         if HAS_OFS then
                             if off = 16#5D# then p := 0; else p := 1; end if;
@@ -1977,7 +1976,7 @@ begin
                                 for ln in 0 to 1 loop
                                     if dm_wbe(ln) = '1' then
                                         bi := to_integer(a(2 downto 1) & to_unsigned(ln, 1));
-                                        for q in 0 to 3 loop
+                                        for q in 0 to NVIEW - 1 loop
                                             if has_blk(bv, ba, q, a) then
                                                 bd(q)(8 * bi + 7 downto 8 * bi) := dm_wd(8 * ln + 7 downto 8 * ln);
                                             end if;
@@ -2248,7 +2247,7 @@ begin
             -- flight; layer and sprite reads may follow one another (two in
             -- flight), unless a write or a port fetch is waiting.
             needp := false;
-            for q in 0 to 3 loop
+            for q in 0 to NVIEW - 1 loop
                 if region_of(view_addr(port_addr, port_ofs, q)) = REG_VRAM and
                    not has_blk(bv, ba, q, view_addr(port_addr, port_ofs, q)) then
                     needp := true;
@@ -2269,7 +2268,7 @@ begin
                     eng   <= E_WREQ;
                 else
                     issued := needp and rqn > 0;    -- a port fetch waits: nothing else goes
-                    for q in 0 to 3 loop
+                    for q in 0 to NVIEW - 1 loop
                         if rqn = 0 and region_of(view_addr(port_addr, port_ofs, q)) = REG_VRAM and
                            not has_blk(bv, ba, q, view_addr(port_addr, port_ofs, q)) then
                             f_blk   <= view_addr(port_addr, port_ofs, q)(16 downto 3);

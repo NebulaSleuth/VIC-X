@@ -12,6 +12,7 @@ main:
         sta $D001
         lda #$03
         sta $D020
+        sta $D02B
 
         VICX_UNLOCK_SEQ
         EXPECT VICX_ID0, $56, 2
@@ -19,8 +20,8 @@ main:
 
         ; unlocked registers must not reach the VIC-II mirror
         lda #$0E
-        sta $D060                       ; reserved VIC-X register, would be $D020
-        lda $D020
+        sta $D06B                       ; reserved VIC-X register, would be $D02B
+        lda $D02B
         and #$0F
         EXPECT_A $03, 4
         lda #$1F

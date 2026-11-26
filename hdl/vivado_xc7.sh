@@ -38,8 +38,8 @@ for n in $all; do
         full50)  build $n $A50 & ;;
         full100) build $n $A100 & ;;
         full64)  build $n $A50 CAP_SPR:64 CAP_SPRLINE:16 & ;;
-        nodma64) build $n $A50 CAP_SPR:64 CAP_SPRLINE:16 CAP_FEAT:07 CAP_BLIT:00 & ;;
-        layers)  build $n $A50 CAP_SPR:0 CAP_SPRLINE:0 CAP_FEAT:03 CAP_BLIT:00 & ;;
+        nodma64) build $n $A50 CAP_SPR:64 CAP_SPRLINE:16 CAP_FEAT:07 CAP_BLIT:00 CAP_FEAT2:00 & ;;
+        layers)  build $n $A50 CAP_SPR:0 CAP_SPRLINE:0 CAP_FEAT:03 CAP_BLIT:00 CAP_FEAT2:00 & ;;
         *) echo "unknown build: $n" >&2; continue ;;
     esac
     sleep 20

@@ -189,6 +189,8 @@ begin
             rd(addr, v, o);
             if o /= '1' then
                 fail(what & ": $" & hex(std_logic_vector(to_unsigned(addr, 16))) & " not claimed");
+            elsif is_x(v) then
+                fail(what & ": read undefined bits");
             elsif to_integer(unsigned(v)) /= want then
                 fail(what & ": read $" & hex(v) & ", want $" &
                      hex(std_logic_vector(to_unsigned(want, 8))));
@@ -341,6 +343,8 @@ begin
         port1(16#00001#, 0);
         expect(16#D053#, 16#77#, "t37 18-bit wrap");
         -- a write right after a read of the same block (copies kept right)
+        port1(16#01109#, 0);
+        wr(16#D053#, 0);                        -- a known 0 (block RAM starts undefined)
         port0(16#01100#, 0);
         wr(16#D05D#, 9);
         expect(16#D05E#, 0, "t37 fresh VRAM");
@@ -396,6 +400,20 @@ begin
         expect(16#D065#, 0, "t38 reserved codes: not busy");
         wr(16#D066#, 16#55#);
         expect(16#D066#, 15, "t38 R read-only");
+        -- a reserved code keeps a set divide-by-zero flag; all of it survives a relock
+        wr(16#D063#, 0);
+        wr(16#D064#, 0);
+        wr(16#D065#, 2);
+        idle(8);
+        expect(16#D065#, 1, "t38 3 / 0 flag");
+        wr(16#D065#, 4);
+        wr(16#D065#, 16#FF#);
+        expect(16#D065#, 1, "t38 reserved codes keep the flag");
+        wr(16#D06F#, 0);                        -- relock
+        unlock;
+        expect(16#D065#, 1, "t38 flag survives a relock");
+        expect(16#D061#, 3, "t38 A survives a relock");
+        expect(16#D068#, 3, "t38 R survives a relock");
         -- a divide shows busy for a while
         wr(16#D061#, 16#FF#); wr(16#D062#, 16#FF#);
         wr(16#D063#, 16#03#); wr(16#D064#, 16#00#);
