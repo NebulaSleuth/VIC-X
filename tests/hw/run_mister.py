@@ -12,11 +12,14 @@ window at (32,34) or (33,34) (the capture moves by a pixel from one
 screenshot to the next), one line up from VICE's 384x272 one; each
 screenshot is judged at whichever of the two fits better.  Not checked:
 border pixels and the top text line, where the harness writes its result.
+With the v2 core's pixel rate at 2x (hires layers, X1) the screenshot is
+764x270: PIXEL x is doubled, HPIXEL x is a hires x (as in VICE's 768-wide
+one), and the window starts zero to two hires pixels further right.
 
 Needs SSH key access to the MiSTer as root.  Uses Windows' own OpenSSH
 client, which takes the key; Git Bash's ssh is refused by this MiSTer.
 
-Usage:  python run_mister.py [--host 192.168.1.140] [test-name-substring ...]
+Usage:  python run_mister.py [--host 192.168.1.73] [test-name-substring ...]
 """
 
 import argparse
@@ -82,18 +85,25 @@ def png_border(path):
     return pixel(4, 4)
 
 
-def pixel_checks(name):
-    """(x, y, rgb, negate) from the first RUN block, window pixels only."""
+def pixel_checks(name, wide):
+    """(x, y, rgb, negate) from the first RUN block, window pixels only;
+    x in the screenshot's pixels: hires ones when `wide'."""
     checks, runs = [], 0
     for line in source(name).read_text().splitlines():
         if line.startswith("; RUN:"):
             runs += 1
-        elif line.startswith("; PIXEL:") and runs == 1:
+        elif line.startswith(("; PIXEL:", "; HPIXEL:")) and runs == 1:
             x, y, want = line.split()[2:5]
             x, y = int(x), int(y)
+            hires = line.startswith("; HPIXEL:")
+            lx = x // 2 if hires else x         # in C64 pixels, for the window test
+            if wide:
+                x = x if hires else 2 * x
+            else:
+                x = lx
             neg = want.startswith("!")
             want = want.lstrip("!")
-            if 32 <= x < 352 and 43 <= y < 235:
+            if 32 <= lx < 352 and 43 <= y < 235:
                 checks.append((x, y - 1, tuple(int(want[i:i + 2], 16) for i in (0, 2, 4)), neg))
     return checks
 
@@ -101,12 +111,13 @@ def pixel_checks(name):
 def check_pixels(name, path, tol=40):
     import importlib
     rt = importlib.import_module("run-tests")
-    _, _, pixel = rt.png_read(path)
+    w, _, pixel = rt.png_read(path)
+    wide = w > 600                      # v2 core: two pixels per C64 pixel
     border = tuple(pixel(4, 4)[:3])     # the harness's result colour
     best = None
-    for dx in (1, 0):
+    for dx in ((1, 2, 0) if wide else (1, 0)):
         bad = []
-        for x, y, want, neg in pixel_checks(name):
+        for x, y, want, neg in pixel_checks(name, wide):
             got = tuple(pixel(x + dx, y)[:3])
             if got == border and not neg:
                 continue    # border: the harness gives it its own colour
@@ -129,7 +140,7 @@ def verdict(rgb):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--host", default="192.168.1.140")
+    ap.add_argument("--host", default="192.168.1.73")
     ap.add_argument("--wait", type=float, default=9.0,
                     help="seconds from launch to screenshot")
     ap.add_argument("names", nargs="*")
