@@ -187,6 +187,14 @@ free slot, 4 slots a C64 cycle, 3 while the REU's DMA runs):
 - While REU DMA runs, two 8x8 8-bit tile layers, or the heaviest sprite
   line (640 8-bit pixels) over two layers, can miss pixels (drawn
   transparent, `lay_late`). Without REU DMA they fit.
+- Tile data at an address that is not a multiple of 8 costs two blocks
+  per tile row instead of one: while REU DMA runs, 8x8 8-bit tiles at an
+  unaligned tile base beside a bitmap layer miss pixels (about 66,000 a
+  frame in `tb_vicx_step3 -gEXT=true -gREU=true`). Keep tile data 8-byte
+  aligned where the REU may run.
+- Hires layers (v2, X1) are 4-bit bitmaps and 4-bit 16x16 tiles, which fit
+  even two at once with REU DMA running. 8x8 hires tiles would need a block
+  per tile, about 122 a line, and are reserved for that reason.
 - The DMA engine waits while a layer or the sprite engine fetches its
   line, so it cannot make them late; it runs in the rest of each line
   and in the border. Measured (`tests/hw/dma_bench.s`, 2026-11-17, before

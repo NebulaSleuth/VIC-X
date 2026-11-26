@@ -79,7 +79,7 @@ v1 programs write bit 4 as 0 too, so they see no change.
 | Byte | Bits | Meaning |
 |------|------|---------|
 | +0 | 4 | Opaque colour 0 (X4): colour 0 is drawn as palette entry 0 (or the bank's entry 0) instead of being transparent |
-| +0 | 5-6 | Extended mode (X2, X3): 00 the mode in bits 0-1, as in v1; 01 2-bit bitmap; 10 text; 11 reserved |
+| +0 | 5-6 | Extended mode (X2, X3): 00 the mode in bits 0-1, as in v1; 01 2-bit bitmap; 10 text; 11 1-bit bitmap (with X3: the text layer's pixel path without the character lookup; colours as the text layer's, foreground from +14, background from +15) |
 | +0 | 7 | Hires (X1): 640 pixels across the 320-pixel window, two per lores pixel. With double width (bit 3) it cancels out to 320. Only with 4-bit bitmaps, 4-bit 16x16 tiles and (later) the 1- and 2-bit modes: hires with an 8-bit mode (01, 11) or with 8x8 tiles is reserved and draws nothing (decided 2026-11-26) |
 | +14 | 4-5 | 2-bit bitmap: which group of four inside the palette bank (bits 0-3). Pixel value p is entry bank * 16 + group * 4 + p |
 | +15 | | Text: background colour index for cells, 0 = transparent unless bit 4 of +0 is set |
@@ -162,7 +162,7 @@ New conformance tests in `tests/`, in the existing style (`; RUN:` and
 | `t39_opaque0` | A bitmap with colour 0 shows palette entry 0 with the bit set, the VIC-II background without it; tiles and 4-bit banks |
 | `t40_hires` | Hires 4-bit bitmap (every hires pixel its own), with double width, 16x16 hires tiles scrolled by one pixel, the reserved 8-bit and 8x8-tile cases, hires colour 0 over a lores layer |
 | `t41_bitmap2` | 2-bit bitmap, groups inside a bank, transparency |
-| `t42_text` | Text layer: characters, attributes, the second set, cursor, blink timing, stride 80 |
+| `t42_text` | Text layer: characters, attributes, the second set, cursor, blink timing, stride 80; the 1-bit bitmap mode (extended mode 11) |
 | `t43_pixblit` | PIXCOPY/PIXFILL at every depth and starting pixel, each raster operation, transparency |
 | `t44_nobadlines` | CTRL bit 5: cycle counts on a badline with the VIC-II graphics hidden; no effect while they show |
 
@@ -172,10 +172,11 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 
 1. (Decided 2026-11-25: the register map in section 1, VERSION `$02`.)
 2. (Decided, see 1.)
-3. The attribute byte copied from Kawari's layout (it makes the Kawari
-   front-end a straight mapping), or a VIC-X layout of its own?
-4. Should the 1-bit text layer also exist as a 1-bit bitmap mode? It costs
-   little once the text layer exists. Extended mode 11 is free for it.
+3. (Decided 2026-11-26: the attribute byte is Kawari's layout, so the
+   Kawari front-end copies it unchanged. A per-cell background colour can
+   come later as a mode of its own if wanted.)
+4. (Decided 2026-11-26: yes, a 1-bit bitmap mode in extended mode 11, built
+   with X3. It also gives the pixel blitter (X5) a 1-bit target.)
 
 ## 5. Progress
 
@@ -309,7 +310,8 @@ Found in step 6, older than v2: tb_vicx_step3 with the REU holding its
 slot (`-gREU=true`, never in `run_sim.sh`) has late pixels in two lores
 frames, 8-bit 8x8 tiles at an unaligned tile address (two VRAM blocks a
 tile) beside a bitmap layer: about 66,000 wrong pixels a frame, with or
-without X1.  A v1 limit to document or improve; not part of X1.
+without X1.  A v1 limit, documented in `hdl/README.md` (keep tile data
+8-byte aligned where the REU may run); not part of X1.
 
 The text layer (X3) has the same small-fetch problem: a font byte per
 character per line. It will need a font cache in the layer.
