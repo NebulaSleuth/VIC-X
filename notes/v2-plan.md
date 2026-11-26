@@ -1,7 +1,7 @@
 # VIC-X v2: plan and register allocations
 
 Draft 2, 2026-11-25. Register map approved 2026-11-25; steps 1-4 are in
-VICE and the HDL (section 5). Branches: `v2` here (spec notes, tests, the HDL in
+VICE and the HDL (section 5); the X1 design from step 5 is in section 6. Branches: `v2` here (spec notes, tests, the HDL in
 `hdl/`), `vicx-v2` in `vice-vicx` (the emulator) and `vicx-v2` in
 `C64X_MiSTer` (the core's integration; the VIC-X HDL itself comes from
 `../VIC-X/hdl`). All three start from the published v1.
@@ -80,7 +80,7 @@ v1 programs write bit 4 as 0 too, so they see no change.
 |------|------|---------|
 | +0 | 4 | Opaque colour 0 (X4): colour 0 is drawn as palette entry 0 (or the bank's entry 0) instead of being transparent |
 | +0 | 5-6 | Extended mode (X2, X3): 00 the mode in bits 0-1, as in v1; 01 2-bit bitmap; 10 text; 11 reserved |
-| +0 | 7 | Hires (X1): 640 pixels across the 320-pixel window, two per lores pixel. With double width (bit 3) it cancels out to 320 |
+| +0 | 7 | Hires (X1): 640 pixels across the 320-pixel window, two per lores pixel. With double width (bit 3) it cancels out to 320. Only with 1-, 2- and 4-bit modes: hires with an 8-bit mode (01, 11) is reserved and draws nothing (decided 2026-11-26) |
 | +14 | 4-5 | 2-bit bitmap: which group of four inside the palette bank (bits 0-3). Pixel value p is entry bank * 16 + group * 4 + p |
 | +15 | | Text: background colour index for cells, 0 = transparent unless bit 4 of +0 is set |
 | +16-+18 | | Text: attribute base in VRAM, one byte per cell |
@@ -133,7 +133,7 @@ CAP_BLIT bit 5 = PIXCOPY and PIXFILL. Both work in VRAM only.
 Each step lands in VICE first, with its conformance test, then in the HDL,
 then on the MiSTer, where `tests/hw/run_mister.py` runs the same test. The
 MiSTer build has to be checked for timing and fit at every step: it is at
-83% of the logic and 431 of 553 block RAMs today.
+83% of the logic and 431 of 553 RAM blocks at v1, 87% and 478 after step 4.
 
 | Step | Contents | Why this order |
 |------|----------|----------------|
@@ -184,7 +184,8 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 1 caps | done; t04 updated, t36 | done; tb_vicx_step1 updated, tb_vicx_v2 | `CAP_FEAT2 => x"60"`; built, t36-t38 pass on hardware |
 | 2 X7 | done; t37 | done: each port has a second block copy for address + offset (only in builds with X7); tb_vicx_dma runs with offsets on | as above |
 | 3 X6 | done; t38 | done: a `maths` process, one 17x17 DSP multiply and a 16-step divider | as above |
-| 4 X4 | done; t39, t36 updated (CAP_FEAT2 $68) | done: `vicx_layer` latches mode bit 4 per line (HAS_OPQ); tb_vicx_step2/3 check it with and without X4 | `CAP_FEAT2 => x"68"`; fits (87% ALMs), timing met (VIC-X clock slack 1.436 ns); t36 and t39 pass on hardware |
+| 4 X4 | done; t39, t36 updated (CAP_FEAT2 $68) | done: `vicx_layer` latches mode bit 4 per line (HAS_OPQ); tb_vicx_step2/3 check it with and without X4 | `CAP_FEAT2 => x"68"`; fits (87% ALMs, 478/553 RAM blocks), timing met (worst setup slack 0.427 ns on HDMI; 3.005 ns on clk_sys, where VIC-X runs); t36 and t39 pass on hardware |
+| 5 spikes | design in section 6: a double-width canvas while VIC-X is on | design in section 6: layers at 2x inside VIC-X | design in section 6: `ce_pix` at 2x all the time, `LINE_LENGTH` 1024 |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
 of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2
@@ -198,3 +199,102 @@ the maths state surviving a relock.
 The stock-compatibility suite (`tests/stock-compat.py`) was not run for
 steps 1-3: it needs the VICE testprogs, which are not on this machine. The
 v2 registers decode only while unlocked, and t36 checks the locked mirror.
+
+Timing figures before step 5 named the wrong clock: the 1.066 ns and
+1.436 ns slacks were on `counter[1]`, clk64 (63.06 MHz, CLK_VIDEO and the
+SDRAM), not on the VIC-X clock. VIC-X runs on `counter[2]`, clk_sys
+(31.53 MHz), with 3.005 ns at step 4 (`C64.sta.summary`, `rtl/pll/pll_0002.v`).
+
+## 6. X1 design (step 5 spikes)
+
+Two read-only studies, 2026-11-26, checked against the code. Nothing is
+built yet; each platform has a first experiment below.
+
+### 6.1 VICE
+
+Today: `vicx_mix_line()` mixes the layers into the VIC-II's line buffer
+`dbuf` (`viciisc/vicii.c:440`), one byte per lores pixel, as slots of a
+256-entry canvas palette (`translate_line`, `vicx.c`); `_draw_dummy`
+copies it to the canvas (`viciisc/vicii-draw.c:85-95`), which is 384 wide
+in PAL (`vicii_set_geometry`, `vicii.c:171`). The VIC-II renders 1X1 or
+2X2 (`vicii-resources.c:190-195`). Screenshots are taken from the canvas,
+so `-exitscreenshot` PNGs are 384x272 and the tests' PIXEL x is a canvas x.
+
+Options:
+
+| | How | For | Against |
+|---|---|---|---|
+| a | Canvas twice as wide while VIC-X is on: `dbuf` copied twice per pixel, or a 2x VIC-X line where a hires layer shows; aspect ratio halved; a new `PAL_NTSC_1X2` render mode for double size (the VDC in x128 does the same: wide canvas, aspect ratio, 1x2) | Real 640-pixel screenshots, so tests can check hires pixels; X2/X3 come free | Screenshots 768 wide: run-tests.py scales PIXEL x; the CRT (PAL) filter needs a 1x2 variant; lightpen mapping to check |
+| b | Blend each hires pair into one lores pixel | Only vicx.c changes | Not 640 pixels: 80-column text unreadable; fails the spec |
+| c | A side buffer that the 2x2 renderers read | Screenshots unchanged | Only with double size; generic render code learns about VIC-X; tests can't see hires pixels |
+
+**Decided 2026-11-26: (a), 768 wide whenever VIC-X is enabled** (not only
+while a hires layer is on, which would resize the window mid-session), so
+stock x64sc is unchanged and VICE matches the MiSTer's constant 2x.
+
+First experiment: in `vicii_set_geometry` double the canvas and screen
+widths and the gfx x position and halve the aspect ratio; in `_draw_dummy`
+write each byte twice; run with double size off (1X1). Expect a normal
+picture, 768x272 screenshots, and every test passing with PIXEL x doubled
+in run-tests.py. Then write alternating colours into one line's odd
+pixels to show 640 across reaching the PNG.
+
+### 6.2 MiSTer and the HDL
+
+Today: the VIC-II's `enablePixel` fires every 4 clk_sys (7.88 MHz,
+`fpga64_sid_iec.vhd:798-813`); VIC-X runs on clk_sys with `pix_ce` one
+clock later and returns RGB one clock after that. C64.sv sets
+`CLK_VIDEO = clk64` and makes `ce_pix` with a free-running divider, one
+pulse in 8 clk64 (16 in the HQ2x-160 mode) (`C64.sv:1265-1287`), into
+`video_mixer` (scandoubler or HQ2x), `video_freak` and ascal.
+
+What the framework takes: `video_mixer` wants CLK_VIDEO at least 4x
+`ce_pix`; 63.06 / 15.76 MHz is exactly 4, so 2x is the ceiling and is
+allowed. The scandoubler measures the pixel period, the OSD its own line
+length, and ascal takes up to 2048 pixels. `LINE_LENGTH` (default 768)
+must go to 1024 for a doubled PAL line of about 808 (memory: the
+buffers should stay the same number of M10K, to check in the fit).
+
+Inside VIC-X the layer pipeline (`pbuf` read, `q_idx`/`q_ok`, `winner`,
+palette RAM) is registered each clock, so it can already take a new pixel
+every 2 clocks: run the layers' window x at 2x (`2 * x + half`), capture
+`cur_*` at `pix_ce` and at `pix_ce + 2`, and leave the VIC-II and sprites
+at lores. `pbuf` grows from 64 to 96 words (still 2 M10K); the palette
+keeps one read port. VRAM: a 4-bit hires layer needs 8 bytes per C64
+cycle, as an 8-bit lores layer does today, so two are fine; an 8-bit
+hires layer would need 16, and two would use every VIC-X slot (late
+pixels); with that and a full 640x200 8-bit screen taking 125 KB of VRAM,
+8-bit hires is reserved (6.3).
+
+Options:
+
+| | How | For | Against |
+|---|---|---|---|
+| A | `ce_pix` at 2x all the time, every lores pixel sent twice; layers at 2x in VIC-X | One video mode, no re-lock; HDL change small (half-pixel strobe, wider pbuf) | Changes the video stream for all C64 output: HQ2x no longer smooths lores pixels horizontally, HQ2x-160 conflicts; integer-scale modes see 808 wide; analogue direct-video users see 808 samples |
+| B | Two pixels per lores clock (two indices, two palette reads, serialised) | Lores timing untouched | More logic than A for nothing: the pipeline already runs at 2x |
+| C | 2x only while a hires layer is on, switched at vsync (as HQ2x-160 is) | Stock output exactly as today | HDMI scaler, `video_freak` and analogue re-lock on every switch: a glitch |
+
+**Decided 2026-11-26: A**, after a test core on the MiSTer (a "Pixel
+rate test" OSD option: normal, always 2x, or switching every 128 frames;
+it met timing with `LINE_LENGTH` 1024 and no extra RAM blocks). Hires layers: 1-, 2- and 4-bit only.
+
+First experiment: in C64.sv only, `ce_pix` every 4 clk64 (locked to the
+VIC-X pixel strobe rather than free-running) and `LINE_LENGTH(1024)`.
+The picture should look the same; check HDMI, scanlines and HQ2x, the
+VGA scandoubler, the OSD, integer scaling, the PAL/NTSC switch and the
+wide crop. Then a VIC-X debug bit that outputs white on the second half
+of each window pixel (1-hires-pixel stripes), and a tb_vicx_wide check
+that `rgb_out` changes at `pix_ce + 2`. The clk64 domain has the least
+slack in the core (1.436 ns), and the new `ce_pix` logic sits there.
+
+### 6.3 Decisions
+
+1. (Decided 2026-11-26: VICE canvas 768 wide whenever VIC-X is enabled, (a) in 6.1.)
+2. (Decided 2026-11-26: MiSTer `ce_pix` at 2x for all output, A in 6.2.)
+3. (Decided 2026-11-26: 8-bit hires reserved: no known user, the bandwidth
+   limit, and 125 KB a screen. It can come later under its own capability
+   bit, since hires with an 8-bit mode draws nothing until then.)
+
+To check when step 6 starts: with `ce_pix` at 2x, MiSTer screenshots are
+probably about 808 wide, so `tests/hw/run_mister.py` needs the same x
+scaling as `run-tests.py`.
