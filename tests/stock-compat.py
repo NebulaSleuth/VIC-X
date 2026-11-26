@@ -9,7 +9,10 @@ three configurations and compares them:
     locked   the VIC-X fork with VIC-X enabled but locked (-vicx)
 
 Each run must reach the same debug-cart exit code, and the exit screenshots
-must be byte-identical across the configurations.
+must show the same picture in every configuration.  With VIC-X enabled the
+x64sc canvas has two pixels per C64 pixel (v2, hires layers), so the
+locked run's screenshot is twice as wide: it must be the other picture with
+every pixel doubled.
 
 Get the test programs first (needs Subversion; MSYS2 has it in /usr/bin):
     svn export https://svn.code.sf.net/p/vice-emu/code/testprogs/VICII <dir>/VICII
@@ -30,6 +33,19 @@ DEFAULT_X64SC = os.environ.get(
 DEFAULT_DLLDIR = os.environ.get("VICX_DLLDIR", r"C:\msys64\ucrt64\bin")
 
 
+def picture(path):
+    """The screenshot's pixels, one per C64 pixel: a 2x wide one (VIC-X
+    enabled) is halved, but only if every pixel pair is equal; otherwise
+    its own pixels, which then cannot match a 1x one."""
+    sys.path.insert(0, str(HERE))
+    rt = __import__("run-tests")
+    w, h, pixel = rt.png_read(path)
+    rows = [[pixel(x, y) for x in range(w)] for y in range(h)]
+    if w > 600 and all(r[x] == r[x + 1] for r in rows for x in range(0, w, 2)):
+        rows = [r[0::2] for r in rows]
+    return hashlib.sha1(repr(rows).encode()).hexdigest()[:12]
+
+
 def run(exe, data, prg, cycles, extra, shot, env):
     cmd = [str(exe), "-default", "-seed", "1", "-debugcart", "-warp",
            "-sounddev", "dummy", "-autostartprgmode", "1",
@@ -43,7 +59,7 @@ def run(exe, data, prg, cycles, extra, shot, env):
         code = p.returncode
     except subprocess.TimeoutExpired:
         code = "timeout"
-    digest = hashlib.sha1(shot.read_bytes()).hexdigest()[:12] if shot.exists() else "-"
+    digest = picture(shot) if shot.exists() else "-"
     return code, digest
 
 

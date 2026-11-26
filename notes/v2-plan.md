@@ -198,9 +198,13 @@ register, comments on the divide-by-zero flag and on checking
 the offset copies, undefined reads, a reserved code keeping the flag and
 the maths state surviving a relock.
 
-The stock-compatibility suite (`tests/stock-compat.py`) was not run for
-steps 1-3: it needs the VICE testprogs, which are not on this machine. The
-v2 registers decode only while unlocked, and t36 checks the locked mirror.
+The stock-compatibility suite (`tests/stock-compat.py`) first ran after
+step 6 (2026-11-26), with the VICE testprogs' VICII folder exported to
+`../vice-testprogs` (next to this repo): 25 of 26 programs give the same exit code and
+the same picture with VIC-X off and with VIC-X on but locked (the locked
+run's 768-wide screenshot compared with every pixel pair halved).
+`spritevssprite` fails (exit 255) the same way in both, so not through
+VIC-X.
 
 Timing figures before step 5 named the wrong clock: the 1.066 ns and
 1.436 ns slacks were on `counter[1]`, clk64 (63.06 MHz, CLK_VIDEO and the
