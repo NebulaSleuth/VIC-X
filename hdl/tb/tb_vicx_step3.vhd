@@ -294,6 +294,9 @@ begin
             variable xx  : natural;         -- the layer's x before double width
         begin
             mode := u8(l(0));
+            if (mode / 32) mod 4 /= 0 then          -- v2 extended mode: not built
+                return -1;
+            end if;
             if HIRES and mode >= 128 then
                 if mode mod 2 = 1 or mode mod 8 = 0 then    -- 8-bit, 8x8 tiles: reserved
                     return -1;

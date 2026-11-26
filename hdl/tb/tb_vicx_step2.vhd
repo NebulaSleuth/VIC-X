@@ -331,7 +331,9 @@ begin
             hr := HIRES and st(0)(7) = '1';
             for h in 0 to 1 loop
             expv(h) := vexp;
-            if vic_win = '1' and ctl(0) = '1' and st(0)(1) = '1' and not (hr and st(0)(0) = '1') then
+            -- v2 extended modes (mode bits 5-6): not built, nothing shown
+            if vic_win = '1' and ctl(0) = '1' and st(0)(1) = '1' and not (hr and st(0)(0) = '1')
+               and st(0)(6 downto 5) = "00" then
                 y      := to_integer(unsigned(raster_y)) - 51;
                 if hr then
                     lx := 2 * (px - WX) + h;
@@ -667,6 +669,14 @@ begin
         frame_check("4-bit hires double width bank 10");
         set_layer(16#83#, 16#00123#, 320, 0);
         frame_check("8-bit hires: reserved, nothing with HIRES");
+
+        -- mode bits 5-6: v2 extended modes, none built, so nothing
+        set_layer(16#23#, 16#00123#, 320, 0);
+        frame_check("extended mode 01 (2-bit bitmap): nothing");
+        set_layer(16#43#, 16#00123#, 320, 0);
+        frame_check("extended mode 10 (text): nothing");
+        set_layer(16#E2#, 16#0FFFD#, 160, 5);
+        frame_check("extended mode 11 (1-bit bitmap), hires: nothing");
 
         -- stride 0 (the same row on every line), colour remapping on
         set_layer(16#03#, 16#04567#, 0, 0);

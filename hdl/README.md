@@ -70,6 +70,24 @@ Each part's cost, from the differences between those builds:
 | Sprite engine, 128 entries, 32 a line: more than 64/16 | 1,019 | 1,197 | 6 | 0 | |
 | DMA engine, XRAM windows and the blitter's operations | 1,730 | 877 | 0.5 | 4 | CAP_FEAT bits 3, 4, CAP_BLIT |
 
+The v2 features (CAP_FEAT2), each measured by leaving it out of the full
+v2 build (`sh hdl/synth_xc7.sh NAME CAP_FEAT2=..`, Yosys, 2026-11-26; the
+full build with `$69` is 14,028 LUTs with LUT RAM, 6,589 flip-flops, 8
+RAMB36 and 1 RAMB18, 11 DSPs, and with `$00` 13,403 LUTs). Yosys moves a
+few tens of LUTs between nearly equal builds, so small figures are rough:
+
+| v2 feature | LUTs | Flip-flops | Block RAM | DSP | CAP_FEAT2 bit (needs) |
+|------------|------|------------|-----------|-----|-----------------------|
+| X1 hires layers | -292 | -122 | +2 RAMB36 | 0 | 0 (layers) |
+| X4 opaque colour 0 | 37 | 2 | 0 | 0 | 3 (layers) |
+| X6 maths unit | 237 | 125 | 0 | 1 | 5 |
+| X7 port offsets (a second block copy per port) | 425 | 174 | 0 | 0 | 6 |
+
+X1 comes out smaller because each layer's line buffer grows from 64 to 128
+words, which moves it from LUT RAM into a block RAM. X2, X3, X5 and X8 are
+not built yet. A layer in an extended mode (mode bits 5-6, X2 and X3) that
+the build does not have draws nothing.
+
 Vivado's own per-block report (`util_hier.txt`) moves logic across block
 edges as it optimises, by several hundred LUTs between builds of the same
 block, so the table takes whole-build differences instead. The full build

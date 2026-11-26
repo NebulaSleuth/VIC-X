@@ -26,6 +26,9 @@
 -- mode or 8x8 tiles the layer draws nothing (reserved: 8x8 tiles would need
 -- a VRAM block per tile, more than external VRAM gives in time).  The line buffer is 128 words with hires, 64
 -- without.
+--
+-- Mode bits 5-6 select the v2 extended modes (X2, X3); a layer in an
+-- extended mode this build does not have draws nothing (none are built yet).
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -426,6 +429,11 @@ begin
                 if HAS_HIRES and mode(7) = '1' and
                    (mode(0) = '1' or (mode(1) = '0' and mode(2) = '0')) then
                     -- hires with an 8-bit mode or 8x8 tiles: reserved, nothing shown
+                    l_on <= '0';
+                    st   <= S_IDLE;
+                elsif mode(6 downto 5) /= "00" then
+                    -- v2 extended modes (X2 2-bit bitmap, X3 text, 1-bit
+                    -- bitmap): none built here, so the layer shows nothing
                     l_on <= '0';
                     st   <= S_IDLE;
                 elsif enable = '1' and in_win = '1' and mode(1) = '1' and HAS_BMP then

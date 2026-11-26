@@ -79,7 +79,7 @@ v1 programs write bit 4 as 0 too, so they see no change.
 | Byte | Bits | Meaning |
 |------|------|---------|
 | +0 | 4 | Opaque colour 0 (X4): colour 0 is drawn as palette entry 0 (or the bank's entry 0) instead of being transparent |
-| +0 | 5-6 | Extended mode (X2, X3): 00 the mode in bits 0-1, as in v1; 01 2-bit bitmap; 10 text; 11 1-bit bitmap (with X3: the text layer's pixel path without the character lookup; colours as the text layer's, foreground from +14, background from +15) |
+| +0 | 5-6 | Extended mode (X2, X3): 00 the mode in bits 0-1, as in v1; 01 2-bit bitmap; 10 text; 11 1-bit bitmap (with X3: the text layer's pixel path without the character lookup; colours as the text layer's, foreground from +14, background from +15). In a build without the extended mode, the layer draws nothing (decided 2026-11-26) |
 | +0 | 7 | Hires (X1): 640 pixels across the 320-pixel window, two per lores pixel. With double width (bit 3) it cancels out to 320. Only with 4-bit bitmaps, 4-bit 16x16 tiles and (later) the 1- and 2-bit modes: hires with an 8-bit mode (01, 11) or with 8x8 tiles is reserved and draws nothing (decided 2026-11-26) |
 | +14 | 4-5 | 2-bit bitmap: which group of four inside the palette bank (bits 0-3). Pixel value p is entry bank * 16 + group * 4 + p |
 | +15 | | Text: background colour index for cells, 0 = transparent unless bit 4 of +0 is set |
@@ -309,6 +309,12 @@ slack in the core (1.436 ns), and the new `ce_pix` logic sits there.
 5. (Decided 2026-11-26: VICE screenshots stay 768x272, the raw canvas; the
    double-size window doubles the lines only, a new `PAL_NTSC_1X2` render
    mode, 768x544.)
+6. (Decided 2026-11-26: a layer in an extended mode (X2, X3) that the build
+   does not have draws nothing, as the reserved hires cases do; X1 and X4
+   bits are ignored instead, which leaves a valid v1 layer. Each v2 feature
+   stays a build option, gated on what it needs (X1-X4 on layers, X5 on
+   DMA), with `$D05C` reporting only what is built. Measured costs are in
+   `hdl/README.md`.)
 
 Found in step 6, older than v2: tb_vicx_step3 with the REU holding its
 slot (`-gREU=true`, never in `run_sim.sh`) has late pixels in two lores
