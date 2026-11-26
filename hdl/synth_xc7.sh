@@ -8,7 +8,7 @@
 #       sh hdl/synth_xc7.sh noblit CAP_BLIT=00       (vectors in hex)
 #
 # Generics not given keep the MiSTer build's values: VRAM_BITS 17, EXT_VRAM
-# true, CAP_SPR 128, CAP_SPRLINE 32, CAP_FEAT 1F, CAP_BLIT 1F, CAP_FEAT2 60. Each build
+# true, CAP_SPR 128, CAP_SPRLINE 32, CAP_FEAT 1F, CAP_BLIT 1F, CAP_FEAT2 68. Each build
 # works in build/yosys/NAME, so several can run at once.
 #
 # Needs GHDL 6 and Yosys from MSYS2 UCRT64 (mingw-w64-ucrt-x86_64-ghdl-llvm,
@@ -23,7 +23,7 @@
 set -e
 name=${1:-full}
 [ $# -gt 0 ] && shift
-VRAM_BITS=17 EXT_VRAM=true CAP_SPR=128 CAP_SPRLINE=32 CAP_FEAT=1F CAP_BLIT=1F CAP_FEAT2=60
+VRAM_BITS=17 EXT_VRAM=true CAP_SPR=128 CAP_SPRLINE=32 CAP_FEAT=1F CAP_BLIT=1F CAP_FEAT2=68
 case $name in
     full)  ;;
     nodma) CAP_FEAT=07 CAP_BLIT=00 CAP_FEAT2=00 ;;

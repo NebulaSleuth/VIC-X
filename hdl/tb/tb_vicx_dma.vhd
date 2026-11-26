@@ -137,7 +137,7 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"0A", CAP_BLIT => x"1F",
-                     CAP_FEAT2 => x"60", EXT_VRAM => true)    -- as on the MiSTer: DMA and port offsets
+                     CAP_FEAT2 => x"60", EXT_VRAM => true)    -- DMA and port offsets (no layers, so no X4)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,

@@ -72,6 +72,13 @@ main:
         sta VICX_MATH_BH
         lda #VICX_MATH_DIVU
         sta VICX_MATH_OP
+:       bit VICX_MATH_OP
+        bmi :-
+        ; then a new B, which the snapshot must keep (it leaves R and the flag)
+        lda #$78
+        sta VICX_MATH_BL
+        lda #$56
+        sta VICX_MATH_BH
         VICX_P0_SET $12345, VICX_STEP_160 | VICX_STEP_BACK
         lda #$67
         sta VICX_P1_ADDRL
@@ -100,7 +107,8 @@ main:
         EXPECT VICX_P1_OFS,  $03, 14
         EXPECT VICX_MATH_AL, $34, 15
         EXPECT VICX_MATH_AH, $12, 16
-        EXPECT VICX_MATH_BL, $00, 17
+        EXPECT VICX_MATH_BL, $78, 17
+        EXPECT VICX_MATH_BH, $56, 23
         EXPECT VICX_MATH_OP, VICX_MATH_DIV0, 18
         EXPECT VICX_MATH_R0, $FF, 19
         EXPECT VICX_MATH_R1, $FF, 20

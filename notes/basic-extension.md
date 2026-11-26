@@ -446,13 +446,13 @@ it out. Each is useful to VIC-X programs too, not only to Kawari mode.
 | X1 | **Hires layer width**: a layer at 640 pixels across, two pixels per lores pixel, with its own double-rate pixel path | 640-wide desktops (the GEOS-style demo), fine text | modes 011 and 000 | Layer mode byte bit 7 (reserved today); capability bit "hires layers" |
 | X2 | **2-bit bitmap** layer mode, with a palette bank | Cheap 4-colour screens at 640 pixels | 640x200x4 (mode 011) | Layer mode byte bits 5-6 = 01 (reserved today), an "extended mode" field |
 | X3 | **Text layer mode**: 1-bit 8x8 characters from a character set in VRAM, a screen matrix, and an attribute byte per cell (foreground, background, reverse, underline, blink, alternate set), plus a hardware cursor | 80-column text, status lines and windows over the layers | 80x25 text (mode 000) | Extended mode bits 5-6 = 10; cursor and blink rate in spare layer-setup bytes |
-| X4 | **Opaque colour 0** bit per layer | Full-screen bitmaps that use all 256 colours | Kawari's opaque colour 0 | Layer mode byte bit 4 (reserved today) |
+| X4 | **Opaque colour 0** bit per layer | Full-screen bitmaps that use all 256 colours | Kawari's opaque colour 0 | Layer mode byte bit 4 (done in v2 step 4) |
 | X5 | **Pixel blitter**: x in pixels for 1/2/4-bit layers (sub-byte shifting), with OR, AND and XOR as well as copy | Cursors, XOR selection boxes, text drawn into 4-bit bitmaps, GEOS-style windows | The Kawari blitter | New DMA operation codes 7-8; capability bits in CAP_BLIT |
 | X6 | **Maths unit**: 16x16 multiply (signed and unsigned), 16/16 divide with remainder and a divide-by-zero flag, in the register space | 3D, rotation, scaling and fixed-point code | Kawari maths | New register-space block; capability bit |
 | X7 | **Port offset**: each port gets an 8-bit offset register; a read or write at "address + offset" leaves the address where it is | Structured data such as sprite table entries without resetting the address | The IDX registers | Two new direct registers, or two in the register space |
 | X8 | **No-badlines control bit**, opt-in, honoured only while the VIC-II's own graphics are hidden behind the layers | About 5% more CPU for programs that draw everything with layers | Badlines off in hires modes | A CTRL bit (bit 5). It changes CPU timing, so it is the riskiest addition |
 
-The layer mode byte's bits 4-7 are reserved today (`include/vicx.inc:119`),
+The layer mode byte's bits 4-7 were reserved in v1 (bit 4 is now X4),
 so X1-X4 use up exactly those four bits and old programs, which write 0
 there, are unaffected. CTRL bit 5 and DMA operation codes 7-8 are also
 unused today.

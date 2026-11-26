@@ -84,6 +84,11 @@ main:
 :       bit VICX_MATH_OP
         bmi :-
         EXPECT VICX_MATH_OP, VICX_MATH_DIV0, 16
+        ; B changed afterwards, so the reset has something to clear
+        lda #$78
+        sta VICX_MATH_BL
+        lda #$56
+        sta VICX_MATH_BH
 
         lda #1
         sta phase1_done
@@ -139,6 +144,8 @@ phase2:
         EXPECT VICX_P1_OFS,  $00, 18
         EXPECT VICX_MATH_AL, $00, 19
         EXPECT VICX_MATH_AH, $00, 20
+        EXPECT VICX_MATH_BL, $00, 27
+        EXPECT VICX_MATH_BH, $00, 28
         EXPECT VICX_MATH_OP, $00, 21
         EXPECT VICX_MATH_R0, $00, 22
         EXPECT VICX_MATH_R1, $00, 23

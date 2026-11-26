@@ -75,7 +75,8 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"00",
-                     CAP_FEAT2 => x"60", EXT_VRAM => EXT)
+                     CAP_FEAT2 => x"FF", EXT_VRAM => EXT)   -- reads $60: only the maths
+                                                            -- unit and offsets are built
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
@@ -295,7 +296,7 @@ begin
         unlock;
         expect(16#D042#, 16#02#, "t36 VERSION");
         expect(16#D047#, 16#80#, "t36 CAP_FEAT bit 7");
-        expect(16#D05C#, 16#60#, "t36 CAP_FEAT2");
+        expect(16#D05C#, 16#60#, "t36 CAP_FEAT2 (X4 needs layers, bits 0-2, 4, 7 unbuilt)");
         wr(16#D05C#, 0);
         expect(16#D05C#, 16#60#, "t36 CAP_FEAT2 read-only");
         expect(16#D06A#, 16#00#, "t36 STATUS2");

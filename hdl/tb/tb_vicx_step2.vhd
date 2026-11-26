@@ -12,6 +12,8 @@
 -- With DMA as well, a VRAM-to-VRAM copy of 128 KB onto itself (the contents
 -- stay the same) runs through every checked frame, so the layer's fetch
 -- competes with the DMA engine for the slots.
+-- With OPQ the block has v2 opaque colour 0 (X4); two frames set layer mode
+-- bit 4, which a build without it must ignore.
 -- Run with hdl/run_sim.sh; prints PASS or the failures and exits 1.
 
 library ieee;
@@ -26,7 +28,8 @@ entity tb_vicx_step2 is
         REU  : boolean := false;    -- REU DMA holds the DMA0 slot (EXT only)
         DMA  : boolean := false;    -- the DMA engine copies VRAM onto itself
                                     -- all through each checked frame (EXT only)
-        WX   : natural := 120       -- first window pixel in the line
+        WX   : natural := 120;      -- first window pixel in the line
+        OPQ  : boolean := false     -- v2 opaque colour 0 (X4, CAP_FEAT2 bit 3)
     );
 end entity;
 
@@ -38,6 +41,10 @@ architecture sim of tb_vicx_step2 is
         if d then return x"0A"; else return x"02"; end if;
     end function;
     constant FEAT      : std_logic_vector(7 downto 0) := feat_of(DMA and EXT);
+    function feat2_of(o : boolean) return std_logic_vector is
+    begin
+        if o then return x"08"; else return x"00"; end if;
+    end function;
     constant LINE_PIX  : natural := LINE_CLK / 4;
     constant LINES     : natural := 312;
 
@@ -159,7 +166,7 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => FEAT,
-                     EXT_VRAM => EXT)
+                     CAP_FEAT2 => feat2_of(OPQ), EXT_VRAM => EXT)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
@@ -309,13 +316,13 @@ begin
                     else
                         n := to_integer(unsigned(b(3 downto 0)));
                     end if;
-                    if n = 0 then
+                    if n = 0 and not (OPQ and st(0)(4) = '1') then
                         li := 0;
                     else
                         li := to_integer(unsigned(st(14)(3 downto 0))) * 16 + n;
                     end if;
                 end if;
-                if li /= 0 and ctl(4) = '1' and vic_bg = '1' then
+                if (li /= 0 or (OPQ and st(0)(4) = '1')) and ctl(4) = '1' and vic_bg = '1' then
                     exp := ref_pal(li);
                     exp_lay := true;
                 end if;
@@ -538,6 +545,12 @@ begin
             report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(FEAT or x"80") severity error;
             errors := errors + 1;
         end if;
+        -- v2: CAP_FEAT2 has X4 only in the OPQ build
+        rd(16#D05C#, v);
+        if v /= feat2_of(OPQ) then
+            report "FAIL: CAP_FEAT2 $" & hex(v) & ", want $" & hex(feat2_of(OPQ)) severity error;
+            errors := errors + 1;
+        end if;
 
         -- VRAM: the block RAM is filled through port 0; external VRAM is
         -- the model's, which starts with the same contents
@@ -601,6 +614,12 @@ begin
         -- 4-bit double width; stride bits 0-10 only
         set_layer(16#0A#, 16#1E001#, 16#FFFF#, 16#FA#);
         frame_check("4-bit double width bank 10, stride $7FF");
+
+        -- mode bit 4: opaque colour 0 (v2, X4) with OPQ, ignored without
+        set_layer(16#13#, 16#00123#, 320, 0);
+        frame_check("8-bit, mode bit 4");
+        set_layer(16#12#, 16#0FFFD#, 160, 5);
+        frame_check("4-bit bank 5, mode bit 4");
 
         -- stride 0 (the same row on every line), colour remapping on
         set_layer(16#03#, 16#04567#, 0, 0);

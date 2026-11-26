@@ -15,6 +15,9 @@
 -- Display: x is the window pixel; two clocks later q_idx / q_ok give its
 -- palette index and whether it is opaque, q_late that its word was not
 -- there yet.  Follows layer_line in the VICE fork (src/vicx/vicx.c).
+--
+-- v2 opaque colour 0 (X4, HAS_OPQ, mode bit 4): every pixel the layer
+-- shows is opaque; a 4-bit colour 0 is its bank's entry 0.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -23,7 +26,8 @@ use ieee.numeric_std.all;
 entity vicx_layer is
     generic (
         HAS_TILES : boolean := true;
-        HAS_BMP   : boolean := true
+        HAS_BMP   : boolean := true;
+        HAS_OPQ   : boolean := false      -- v2 (X4): opaque colour 0
     );
     port (
         clk        : in  std_logic;
@@ -76,6 +80,7 @@ architecture rtl of vicx_layer is
     signal l_big     : std_logic := '0';   -- 16x16 tiles
     signal l_dw      : std_logic := '0';
     signal l_bank    : std_logic_vector(3 downto 0) := (others => '0');
+    signal l_opq     : std_logic := '0';   -- v2 (X4): colour 0 is opaque
     signal l_off     : unsigned(4 downto 0) := (others => '0');    -- display offset
     signal l_n       : natural range 0 to 64 := 0;     -- blocks (bitmap) or tiles
     signal l_blk0    : unsigned(13 downto 0) := (others => '0');
@@ -119,11 +124,12 @@ architecture rtl of vicx_layer is
     signal a_late    : std_logic := '0';
     signal idx_c     : std_logic_vector(7 downto 0);
 
-    -- a 4-bit pixel: bank * 16 + n, or 0
-    function nib(bank : std_logic_vector(3 downto 0); n : std_logic_vector(3 downto 0))
-        return std_logic_vector is
+    -- a 4-bit pixel: bank * 16 + n, or 0 (transparent) for colour 0 unless
+    -- the layer has opaque colour 0
+    function nib(bank : std_logic_vector(3 downto 0); n : std_logic_vector(3 downto 0);
+                 opq : std_logic) return std_logic_vector is
     begin
-        if n = "0000" then
+        if n = "0000" and opq = '0' then
             return x"00";
         end if;
         return bank & n;
@@ -223,11 +229,11 @@ begin
                             for i in 0 to 7 loop
                                 eb := dat(8 * i + 7 downto 8 * i);
                                 if i < 4 then
-                                    wv(16 * i + 7 downto 16 * i)     := nib(l_bank, eb(7 downto 4));
-                                    wv(16 * i + 15 downto 16 * i + 8) := nib(l_bank, eb(3 downto 0));
+                                    wv(16 * i + 7 downto 16 * i)     := nib(l_bank, eb(7 downto 4), l_opq);
+                                    wv(16 * i + 15 downto 16 * i + 8) := nib(l_bank, eb(3 downto 0), l_opq);
                                 else
-                                    wv2(16 * (i - 4) + 7 downto 16 * (i - 4))     := nib(l_bank, eb(7 downto 4));
-                                    wv2(16 * (i - 4) + 15 downto 16 * (i - 4) + 8) := nib(l_bank, eb(3 downto 0));
+                                    wv2(16 * (i - 4) + 7 downto 16 * (i - 4))     := nib(l_bank, eb(7 downto 4), l_opq);
+                                    wv2(16 * (i - 4) + 15 downto 16 * (i - 4) + 8) := nib(l_bank, eb(3 downto 0), l_opq);
                                 end if;
                             end loop;
                             pb_we  <= '1';
@@ -326,9 +332,9 @@ begin
                                 if l_m8 = '1' then
                                     px(i) := rb(i);
                                 elsif i mod 2 = 0 then
-                                    px(i) := nib(entry(15 downto 12), rb(i / 2)(7 downto 4));
+                                    px(i) := nib(entry(15 downto 12), rb(i / 2)(7 downto 4), l_opq);
                                 else
-                                    px(i) := nib(entry(15 downto 12), rb(i / 2)(3 downto 0));
+                                    px(i) := nib(entry(15 downto 12), rb(i / 2)(3 downto 0), l_opq);
                                 end if;
                             end loop;
                             if entry(10) = '1' then         -- flip X
@@ -380,6 +386,9 @@ begin
                 l_dw   <= mode(3);
                 l_big  <= mode(2);
                 l_bank <= sbyte(setup, 14)(3 downto 0);
+                if HAS_OPQ then
+                    l_opq <= mode(4);
+                end if;
                 wpx := to_integer(width);
                 if mode(3) = '1' then wpx := (wpx + 1) / 2; end if;   -- layer pixels
                 if mode(0) = '1' then w := wpx; else w := (wpx + 1) / 2; end if;   -- bitmap bytes
@@ -494,7 +503,7 @@ begin
 
     idx_c  <= pb_q(8 * to_integer(a_sel) + 7 downto 8 * to_integer(a_sel));
     q_idx  <= idx_c;
-    q_ok   <= '1' when a_ok = '1' and idx_c /= x"00" else '0';
+    q_ok   <= '1' when a_ok = '1' and (idx_c /= x"00" or l_opq = '1') else '0';
     q_late <= a_late;
 
 end architecture;

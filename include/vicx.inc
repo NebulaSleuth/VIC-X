@@ -107,7 +107,7 @@ VICX_MATH_MULS  = 1             ; signed 16x16 -> 32
 VICX_MATH_DIVU  = 2             ; unsigned 16/16: quotient, remainder
 VICX_MATH_DIVS  = 3             ; signed, truncated toward zero; remainder has A's sign
 VICX_MATH_BUSY  = $80           ; MATH_OP read
-VICX_MATH_DIV0  = $01           ; MATH_OP read: the last operation was a divide by zero
+VICX_MATH_DIV0  = $01           ; MATH_OP read: the last multiply or divide was a divide by zero
 
 ; --- IRQ bits -----------------------------------------------------------
 VICX_IRQ_SPRCOL = $01
@@ -162,7 +162,8 @@ VICX_LMODE_TILE8   = $01
 VICX_LMODE_BITMAP4 = $02
 VICX_LMODE_BITMAP8 = $03
 VICX_LMODE_TILE16  = $04        ; 16x16 tiles
-VICX_LMODE_DOUBLE  = $08        ; double-width pixels (160 across); bits 4-7 reserved, write 0
+VICX_LMODE_DOUBLE  = $08        ; double-width pixels (160 across)
+VICX_LMODE_OPAQUE0 = $10        ; v2 (X4): colour 0 drawn, not transparent; bits 5-7 reserved, write 0
 
 ; Map size (+1): bits 0-1 width, bits 2-3 height, in tiles
 VICX_MAP_W32    = $00

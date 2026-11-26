@@ -1,6 +1,6 @@
 # VIC-X v2: plan and register allocations
 
-Draft 2, 2026-11-25. Register map approved 2026-11-25; steps 1-3 are in
+Draft 2, 2026-11-25. Register map approved 2026-11-25; steps 1-4 are in
 VICE and the HDL (section 5). Branches: `v2` here (spec notes, tests, the HDL in
 `hdl/`), `vicx-v2` in `vice-vicx` (the emulator) and `vicx-v2` in
 `C64X_MiSTer` (the core's integration; the VIC-X HDL itself comes from
@@ -72,8 +72,9 @@ Notes:
 
 ### 1.3 Layer setup (32 bytes per layer)
 
-Bytes +0 to +14 are used today. The mode byte's bits 4-7 are reserved and
-written as 0 by v1 programs (`include/vicx.inc:119`).
+Bytes +0 to +14 are used today. The mode byte's bit 4 is X4 (step 4); bits
+5-7 are reserved and written as 0 (`VICX_LMODE_OPAQUE0` in `include/vicx.inc`).
+v1 programs write bit 4 as 0 too, so they see no change.
 
 | Byte | Bits | Meaning |
 |------|------|---------|
@@ -183,6 +184,7 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 1 caps | done; t04 updated, t36 | done; tb_vicx_step1 updated, tb_vicx_v2 | `CAP_FEAT2 => x"60"`; built, t36-t38 pass on hardware |
 | 2 X7 | done; t37 | done: each port has a second block copy for address + offset (only in builds with X7); tb_vicx_dma runs with offsets on | as above |
 | 3 X6 | done; t38 | done: a `maths` process, one 17x17 DSP multiply and a 16-step divider | as above |
+| 4 X4 | done; t39, t36 updated (CAP_FEAT2 $68) | done: `vicx_layer` latches mode bit 4 per line (HAS_OPQ); tb_vicx_step2/3 check it with and without X4 | `CAP_FEAT2 => x"68"`; fits (87% ALMs), timing met (VIC-X clock slack 1.436 ns); t36 and t39 pass on hardware |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
 of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2
