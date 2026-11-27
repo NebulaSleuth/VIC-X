@@ -6,7 +6,10 @@
 ; (the v1 features, plus bit 7: CAP_FEAT2 is valid, see t36), CAP_BLIT $1F (all the optional blitter operations).  CAP_XRAM is the REU size in MB: 0 here,
 ; since this run has no REU (t27 checks it with one).  On hardware
 ; (HW_RESULT) the REU is whatever the core's menu says, so any valid size
-; passes: 0 (none, or 512 KB), 2 or 16.
+; passes: 0 (none, or 512 KB), 2 or 16.  The other capability values are
+; the build's own there: the test only asks that they are ones a build can
+; have (VRAM 8 KB to 128 KB, 1 to 128 table entries, 1 to 32 sprites a line
+; and no more than entries, the three display features and FEAT2).
 ;
 ; RUN: -vicx
 
@@ -18,8 +21,15 @@ main:
         EXPECT VICX_ID0,         $56, 2
         EXPECT VICX_ID1,         $58, 3
         EXPECT VICX_VERSION,     $02, 4
-        EXPECT VICX_CAP_VRAM,    $10, 5
+        lda VICX_CAP_VRAM
+        sta capvram
   .ifdef HW_RESULT
+        bne :+
+        FAIL 5
+:       cmp #$11
+        bcc :+
+        FAIL 5
+:
         lda VICX_CAP_XRAM
         beq @xram_ok
         cmp #2
@@ -29,11 +39,36 @@ main:
         FAIL 6
 @xram_ok:
   .else
+        EXPECT VICX_CAP_VRAM,    $10, 5
         EXPECT VICX_CAP_XRAM,    $00, 6
   .endif
+  .ifdef HW_RESULT
+        lda VICX_CAP_SPR
+        bne :+
+        FAIL 7
+:       cmp #$81
+        bcc :+
+        FAIL 7
+:
+        lda VICX_CAP_SPRLINE
+        bne :+
+        FAIL 8
+:       cmp #$21
+        bcc :+
+        FAIL 8
+:       cmp VICX_CAP_SPR
+        bcc :+
+        beq :+
+        FAIL 8
+:
+        lda VICX_CAP_FEAT
+        and #VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_FEAT2
+        EXPECT_A VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_FEAT2, 9
+  .else
         EXPECT VICX_CAP_SPR,     $80, 7
         EXPECT VICX_CAP_SPRLINE, $20, 8
         EXPECT VICX_CAP_FEAT,    VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS | VICX_FEAT_FEAT2, 9
+  .endif
 
         ; ID and capabilities are read-only
         lda #$12
@@ -42,7 +77,7 @@ main:
         sta VICX_CAP_VRAM
         EXPECT VICX_ID0,      $56, 10
         EXPECT VICX_VERSION,  $02, 11
-        EXPECT VICX_CAP_VRAM, $10, 12
+        EXPECT_SAME VICX_CAP_VRAM, capvram, 12
 
         ; CTRL: reset value 0, bits 0-4 read back, bits 5-7 read 0
         EXPECT VICX_CTRL, $00, 13
@@ -103,3 +138,4 @@ main:
 
 .bss
 frame0: .res 1
+capvram: .res 1
