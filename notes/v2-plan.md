@@ -331,3 +331,12 @@ character per line. It will need a font cache in the layer.
 To check when step 6 starts: with `ce_pix` at 2x, MiSTer screenshots are
 probably about 808 wide, so `tests/hw/run_mister.py` needs the same x
 scaling as `run-tests.py`.
+
+## 7. Size on the XC7A50T (2026-11-26)
+
+From the area trial in a stripped TRX64 C64 (its notes are in the
+TRX64-VIC-X repository, `docs/vicx/`, and cover v1 only): after synthesis
+the `main` block is 10,234 LUT in that design and v2's is 10,722, so the
+v2 features then in the tree (maths unit, port offsets, opaque colour 0)
+cost about 490 LUT.  With the same cuts v1 at 64/16 sprites routed and v2
+did not place: on the 50T the target is v1, and v2 is for the XC7A100T.
