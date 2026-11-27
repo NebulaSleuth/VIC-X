@@ -1,3 +1,6 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Michael Hartman
+;
 ; t38_maths - v2 maths unit (X6): unsigned and signed 16x16 multiply and
 ; 16/16 divide, edge values, divide by zero (quotient $FFFF, remainder A,
 ; MATH_OP bit 0), the flag cleared by the next operation and kept by a

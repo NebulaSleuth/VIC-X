@@ -1,3 +1,6 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Michael Hartman
+;
 ; t41_bitmap2 - v2 2-bit bitmaps (X2): layer mode bits 5-6 = 01 make a
 ; bitmap of four pixels a byte, the left one in bits 7-6.  Pixel p is
 ; palette entry bank * 16 + group * 4 + p, with the bank in bits 0-3 of

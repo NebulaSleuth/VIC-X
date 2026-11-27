@@ -1,3 +1,6 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Michael Hartman
+;
 ; t36_caps2 - v2 capability reporting: CAP_FEAT bit 7, CAP_FEAT2, STATUS2,
 ; the v2 registers' reset values, read-only registers, the registers still
 ; reserved, and the v2 addresses while locked.

@@ -1,3 +1,6 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Michael Hartman
+;
 ; t37_port_offset - v2 port offsets (X7): Px_ODATA reads and writes at the
 ; port's address + Px_OFS, every offset 0-255, the address and offset are
 ; left where they are, Px_DATA ignores the offset, the 18-bit wrap, the

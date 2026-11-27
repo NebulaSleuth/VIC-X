@@ -1,3 +1,6 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Copyright (C) 2026 Michael Hartman
+--
 -- Testbench for VIC-X v2 steps 1-3: VERSION, CAP_FEAT bit 7, CAP_FEAT2 and
 -- STATUS2; port offsets (X7) into VRAM and the register space; the maths
 -- unit (X6).  Expected values follow the VICE fork and conformance tests

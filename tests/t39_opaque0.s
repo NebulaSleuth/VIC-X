@@ -1,3 +1,6 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Michael Hartman
+;
 ; t39_opaque0 - v2 opaque colour 0 (X4): with layer mode bit 4 set, colour 0
 ; is drawn as palette entry 0 (8-bit) or the bank's entry 0 (4-bit) instead
 ; of being transparent; without it, colour 0 shows what is behind.
