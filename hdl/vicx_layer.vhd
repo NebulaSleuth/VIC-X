@@ -24,11 +24,15 @@
 -- line has up to 768 of them; a lores layer shows the same pixel for both
 -- halves.  Hires is for 4-bit bitmaps and 4-bit 16x16 tiles; with an 8-bit
 -- mode or 8x8 tiles the layer draws nothing (reserved: 8x8 tiles would need
--- a VRAM block per tile, more than external VRAM gives in time).  The line buffer is 128 words with hires, 64
--- without.
+-- a VRAM block per tile, more than external VRAM gives in time).  The line
+-- buffer is 128 words with hires, 64 without.
 --
--- Mode bits 5-6 select the v2 extended modes (X2, X3); a layer in an
--- extended mode this build does not have draws nothing (none are built yet).
+-- Mode bits 5-6 select the v2 extended modes; a layer in an extended mode
+-- this build does not have draws nothing.  01 is the 2-bit bitmap (X2,
+-- HAS_BMP2): four pixels a byte, the left one in bits 7-6, pixel p entry
+-- bank * 16 + group * 4 + p (group: bits 4-5 of +14); a block is 32
+-- pixels, four words.  Bits 0-2 are ignored with it, and hires works.
+-- 10 (text) and 11 (1-bit bitmap) are X3, not built here.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -39,7 +43,8 @@ entity vicx_layer is
         HAS_TILES : boolean := true;
         HAS_BMP   : boolean := true;
         HAS_OPQ   : boolean := false;     -- v2 (X4): opaque colour 0
-        HAS_HIRES : boolean := false      -- v2 (X1): hires layers
+        HAS_HIRES : boolean := false;     -- v2 (X1): hires layers
+        HAS_BMP2  : boolean := false      -- v2 (X2): 2-bit bitmaps
     );
     port (
         clk        : in  std_logic;
@@ -95,6 +100,8 @@ architecture rtl of vicx_layer is
     signal l_dw      : std_logic := '0';
     signal l_hr      : std_logic := '0';   -- v2 (X1): hires
     signal l_bank    : std_logic_vector(3 downto 0) := (others => '0');
+    signal l_b2      : std_logic := '0';   -- v2 (X2): 2-bit bitmap
+    signal l_grp     : std_logic_vector(1 downto 0) := (others => '0');   -- its group
     signal l_opq     : std_logic := '0';   -- v2 (X4): colour 0 is opaque
     signal l_off     : unsigned(4 downto 0) := (others => '0');    -- display offset
     signal l_n       : natural range 0 to 128 := 0;    -- blocks (bitmap) or tiles
@@ -129,6 +136,8 @@ architecture rtl of vicx_layer is
     signal pb_wd     : std_logic_vector(63 downto 0) := (others => '0');
     signal pb_we2    : std_logic := '0';               -- second word of a 16-wide row
     signal pb_wd2    : std_logic_vector(63 downto 0) := (others => '0');
+    signal b2dat     : std_logic_vector(31 downto 0) := (others => '0');   -- 2-bit: bytes 4-7, for words 3, 4
+    signal wrem      : natural range 0 to 3 := 0;      -- words still to write after this one
     signal pb_ra     : unsigned(6 downto 0);
     signal pb_q      : std_logic_vector(63 downto 0) := (others => '0');
 
@@ -148,6 +157,32 @@ architecture rtl of vicx_layer is
             return x"00";
         end if;
         return bank & n;
+    end function;
+
+    -- a 2-bit pixel (X2): bank * 16 + group * 4 + p, or 0 for colour 0
+    -- unless the layer has opaque colour 0
+    function crumb(bank : std_logic_vector(3 downto 0); grp : std_logic_vector(1 downto 0);
+                   p : std_logic_vector(1 downto 0); opq : std_logic) return std_logic_vector is
+    begin
+        if p = "00" and opq = '0' then
+            return x"00";
+        end if;
+        return bank & grp & p;
+    end function;
+
+    -- two bytes of a 2-bit bitmap (X2) as a word of 8 pixels, bits 7-6 of
+    -- the first byte the first pixel
+    function dec2(d : std_logic_vector(15 downto 0); bank : std_logic_vector(3 downto 0);
+                  grp : std_logic_vector(1 downto 0); opq : std_logic) return std_logic_vector is
+        variable r : std_logic_vector(63 downto 0);
+    begin
+        for i in 0 to 1 loop
+            for j in 0 to 3 loop
+                r(32 * i + 8 * j + 7 downto 32 * i + 8 * j) :=
+                    crumb(bank, grp, d(8 * i + 7 - 2 * j downto 8 * i + 6 - 2 * j), opq);
+            end loop;
+        end loop;
+        return r;
     end function;
 
 begin
@@ -215,12 +250,20 @@ begin
                 end if;
             end if;
 
-            -- the second word of a 16-wide tile row goes in the clock after the first
+            -- the second word of a 16-wide tile row or a 4-bit block goes in
+            -- the clock after the first; a 2-bit block's words 2-4 one a clock
             if st = S_WRITE then
                 pb_we2 <= '1';
                 pb_wa  <= pb_wa + 1;
                 wd     := wd + 1;
-                if k + 1 = l_n then
+                if HAS_BMP2 and pb_we2 = '1' then
+                    -- 2-bit: word 2 (or 3) is being written; decode the next
+                    pb_wd2 <= dec2(b2dat(15 downto 0), l_bank, l_grp, l_opq);
+                    b2dat  <= x"0000" & b2dat(31 downto 16);
+                end if;
+                if HAS_BMP2 and wrem > 1 then
+                    wrem <= wrem - 1;
+                elsif k + 1 = l_n then
                     st <= S_DONE;
                 elsif l_bmp = '1' then
                     k  <= k + 1;
@@ -239,6 +282,16 @@ begin
                             pb_wa <= to_unsigned(k, 7);
                             pb_wd <= dat;
                             wd    := wd + 1;
+                        elsif HAS_BMP2 and l_b2 = '1' then
+                            -- 2-bit: 32 pixels, four words of two bytes each;
+                            -- words 1 and 2 now, 3 and 4 decoded as they go in
+                            pb_we  <= '1';
+                            pb_wa  <= to_unsigned(4 * k, 7);
+                            pb_wd  <= dec2(dat(15 downto 0), l_bank, l_grp, l_opq);
+                            pb_wd2 <= dec2(dat(31 downto 16), l_bank, l_grp, l_opq);
+                            b2dat  <= dat(63 downto 32);
+                            wrem   <= 3;
+                            wd     := wd + 1;
                         else
                             -- 4-bit: 16 pixels, two words, high nibble first
                             for i in 0 to 7 loop
@@ -255,10 +308,11 @@ begin
                             pb_wa  <= to_unsigned(2 * k, 7);
                             pb_wd  <= wv;
                             pb_wd2 <= wv2;
+                            wrem   <= 1;
                             wd     := wd + 1;
                         end if;
                         if l_m8 = '0' then
-                            -- the second word next clock, then on
+                            -- the other words from next clock, then on
                             st <= S_WRITE;
                         elsif k + 1 = l_n then
                             st <= S_DONE;
@@ -404,17 +458,22 @@ begin
                 end if;
                 l_big  <= mode(2);
                 l_bank <= sbyte(setup, 14)(3 downto 0);
+                l_grp  <= sbyte(setup, 14)(5 downto 4);
+                l_b2   <= '0';
                 if HAS_OPQ then
                     l_opq <= mode(4);
                 end if;
                 wpx := to_integer(width);
                 if HAS_HIRES and mode(7) = '1' then wpx := 2 * wpx; end if;   -- hires (X1)
                 if mode(3) = '1' then wpx := (wpx + 1) / 2; end if;   -- layer pixels
-                if mode(0) = '1' then w := wpx; else w := (wpx + 1) / 2; end if;   -- bitmap bytes
+                if mode(6 downto 5) = "01" then
+                    w := (wpx + 3) / 4;                                -- 2-bit (X2)
+                elsif mode(0) = '1' then w := wpx; else w := (wpx + 1) / 2; end if;   -- bitmap bytes
                 k        <= 0;
                 wd       := 0;
                 mc_valid <= '0';
                 ent_half <= '0';
+                wrem     <= 0;
                 req_r    <= '0';
                 -- a block still to come belongs to the line that ended
                 if (waiting = '1' and f_valid = '0') or f_gnt = '1' then
@@ -426,14 +485,33 @@ begin
                 if f_gnt = '1' then
                     waiting <= '1';
                 end if;
-                if HAS_HIRES and mode(7) = '1' and
+                if HAS_HIRES and mode(7) = '1' and mode(6 downto 5) = "00" and
                    (mode(0) = '1' or (mode(1) = '0' and mode(2) = '0')) then
                     -- hires with an 8-bit mode or 8x8 tiles: reserved, nothing shown
                     l_on <= '0';
                     st   <= S_IDLE;
+                elsif mode(6 downto 5) = "01" and HAS_BMP2 and HAS_BMP then
+                    -- 2-bit bitmap (X2): as a bitmap, four pixels a byte
+                    if enable = '1' and in_win = '1' then
+                        row := resize(unsigned(sbyte(setup, 4)(0 downto 0)) & unsigned(sbyte(setup, 3)) &
+                                      unsigned(sbyte(setup, 2)), 19) +
+                               resize(win_y * (unsigned(sbyte(setup, 13)(2 downto 0)) &
+                                                           unsigned(sbyte(setup, 12))), 19);
+                        l_on   <= '1';
+                        l_bmp  <= '1';
+                        l_m8   <= '0';
+                        l_b2   <= '1';
+                        l_blk0 <= row(16 downto 3);
+                        l_n    <= (to_integer(row(2 downto 0)) + w + 7) / 8;
+                        l_off  <= row(2 downto 0) & "00";
+                        st <= S_BMP;
+                    else
+                        l_on <= '0';
+                        st   <= S_IDLE;
+                    end if;
                 elsif mode(6 downto 5) /= "00" then
-                    -- v2 extended modes (X2 2-bit bitmap, X3 text, 1-bit
-                    -- bitmap): none built here, so the layer shows nothing
+                    -- an extended mode this build does not have (X2 without
+                    -- HAS_BMP2; X3's text and 1-bit bitmap): nothing shown
                     l_on <= '0';
                     st   <= S_IDLE;
                 elsif enable = '1' and in_win = '1' and mode(1) = '1' and HAS_BMP then

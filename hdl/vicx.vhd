@@ -102,6 +102,9 @@
 --   slot (4) as its turn comes, and it runs from there.
 --
 -- v2 (CAP_FEAT bit 7, CAP_FEAT2 generic, read at $D05C)
+--   CAP_FEAT2 bit 1, 2-bit bitmaps (X2), with bitmaps: layer mode bits
+--   5-6 = 01, four pixels a byte; pixel p is entry bank * 16 + group * 4
+--   + p, the group in bits 4-5 of +14 (vicx_layer).
 --   CAP_FEAT2 bit 3, opaque colour 0 (X4): layer mode bit 4 makes the
 --   layer's colour 0 opaque: palette entry 0, or a 4-bit bank's entry 0
 --   (vicx_layer).
@@ -149,8 +152,9 @@ entity vicx is
         -- optional blitter operations (CAP_BLIT, $D05B); so far bit 0,
         -- expand and masked expand
         CAP_BLIT     : std_logic_vector(7 downto 0) := x"00";
-        -- v2 features (CAP_FEAT2, $D05C); so far bit 3 opaque colour 0 (X4),
-        -- bit 5 maths unit (X6) and bit 6 port offsets (X7)
+        -- v2 features (CAP_FEAT2, $D05C); so far bit 0 hires layers (X1),
+        -- bit 1 2-bit bitmaps (X2), bit 3 opaque colour 0 (X4), bit 5 maths
+        -- unit (X6) and bit 6 port offsets (X7)
         CAP_FEAT2    : std_logic_vector(7 downto 0) := x"00";
         EXT_VRAM     : boolean := false;        -- VRAM through the vx_* port
         -- where the vx_* port finds each space (SDRAM byte addresses)
@@ -365,9 +369,12 @@ architecture rtl of vicx is
         and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
     constant HAS_HIRES : boolean := CAP_FEAT2(0) = '1'     -- v2 (X1), only
         and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
+    constant HAS_BMP2 : boolean := CAP_FEAT2(1) = '1'      -- v2 (X2), only
+        and CAP_FEAT(1) = '1';                             -- with bitmaps
     -- CAP_FEAT2 as read: only the features this build has
     constant FEAT2_CAPS : std_logic_vector(7 downto 0) :=
         (0 => CAP_FEAT2(0) and (CAP_FEAT(0) or CAP_FEAT(1)),
+         1 => CAP_FEAT2(1) and CAP_FEAT(1),
          3 => CAP_FEAT2(3) and (CAP_FEAT(0) or CAP_FEAT(1)), 5 => CAP_FEAT2(5), 6 => CAP_FEAT2(6), others => '0');
     -- block copies in use: one per port, and with offsets one more per port
     constant NVIEW    : natural := 2 + 2 * boolean'pos(HAS_OFS);
@@ -824,7 +831,7 @@ begin
     gen_layers : for n in 0 to 1 generate
         lay : entity work.vicx_layer
             generic map (HAS_TILES => HAS_TILES, HAS_BMP => HAS_BMP, HAS_OPQ => HAS_OPQ,
-                         HAS_HIRES => HAS_HIRES)
+                         HAS_HIRES => HAS_HIRES, HAS_BMP2 => HAS_BMP2)
             port map (
                 clk => clk, reset => reset,
                 line_start => line_start, enable => ctrl(n),

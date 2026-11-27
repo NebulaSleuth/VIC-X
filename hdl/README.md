@@ -79,14 +79,18 @@ few tens of LUTs between nearly equal builds, so small figures are rough:
 | v2 feature | LUTs | Flip-flops | Block RAM | DSP | CAP_FEAT2 bit (needs) |
 |------------|------|------------|-----------|-----|-----------------------|
 | X1 hires layers | -292 | -122 | +2 RAMB36 | 0 | 0 (layers) |
+| X2 2-bit bitmaps (decode, two layers) | 607 | 76 | 0 | 0 | 1 (bitmaps) |
 | X4 opaque colour 0 | 37 | 2 | 0 | 0 | 3 (layers) |
 | X6 maths unit | 237 | 125 | 0 | 1 | 5 |
 | X7 port offsets (a second block copy per port) | 425 | 174 | 0 | 0 | 6 |
 
 X1 comes out smaller because each layer's line buffer grows from 64 to 128
-words, which moves it from LUT RAM into a block RAM. X2, X3, X5 and X8 are
-not built yet. A layer in an extended mode (mode bits 5-6, X2 and X3) that
-the build does not have draws nothing.
+words, which moves it from LUT RAM into a block RAM. X2 was measured
+later, as the full build with `$6B` (14,663 LUTs, 6,665 flip-flops) less
+the same with `$69` (14,056 LUTs: the X1-X7 rows above came from a
+`$69` build of 14,028, inside Yosys's noise). X3, X5 and X8 are not built
+yet. A layer in an extended mode (mode bits 5-6) that the build does not
+have draws nothing.
 
 Vivado's own per-block report (`util_hier.txt`) moves logic across block
 edges as it optimises, by several hundred LUTs between builds of the same

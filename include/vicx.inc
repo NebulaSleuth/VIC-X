@@ -155,7 +155,7 @@ VICX_L_TILEBASE = 5             ; +5-+7 tile data base in VRAM
 VICX_L_SCROLLX  = 8             ; +8-+9
 VICX_L_SCROLLY  = 10            ; +10-+11
 VICX_L_STRIDE   = 12            ; +12-+13 bitmap bytes per line, bits 0-10 (0-1024; 0 repeats a line)
-VICX_L_PALBANK  = 14            ; +14 palette bank for 4-bit bitmaps
+VICX_L_PALBANK  = 14            ; +14 palette bank for 4-bit bitmaps (bits 0-3); 2-bit bitmaps (v2, X2): bits 4-5 the group of four in the bank
 
 VICX_LMODE_TILE4   = $00        ; bits 0-1: mode
 VICX_LMODE_TILE8   = $01
@@ -163,8 +163,10 @@ VICX_LMODE_BITMAP4 = $02
 VICX_LMODE_BITMAP8 = $03
 VICX_LMODE_TILE16  = $04        ; 16x16 tiles
 VICX_LMODE_DOUBLE  = $08        ; double-width pixels (160 across)
-VICX_LMODE_OPAQUE0 = $10        ; v2 (X4): colour 0 drawn, not transparent; bits 5-6 reserved, write 0
-VICX_LMODE_HIRES   = $80        ; v2 (X1): 640 across, two pixels per C64 pixel; 4-bit bitmaps and 4-bit 16x16 tiles only (8-bit and 8x8 tiles: reserved)
+VICX_LMODE_OPAQUE0 = $10        ; v2 (X4): colour 0 drawn, not transparent
+VICX_LMODE_EXT     = $60        ; v2: bits 5-6 extended mode; 00 the mode in bits 0-1 (v1)
+VICX_LMODE_BITMAP2 = $20        ; v2 (X2): 2-bit bitmap, four pixels a byte, left in bits 7-6; bits 0-2 ignored, write 0
+VICX_LMODE_HIRES   = $80        ; v2 (X1): 640 across, two pixels per C64 pixel; 2- and 4-bit bitmaps and 4-bit 16x16 tiles only (8-bit and 8x8 tiles: reserved)
 
 ; Map size (+1): bits 0-1 width, bits 2-3 height, in tiles
 VICX_MAP_W32    = $00

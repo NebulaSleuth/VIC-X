@@ -15,7 +15,9 @@
 -- With OPQ the block has v2 opaque colour 0 (X4); two frames set layer mode
 -- bit 4, which a build without it must ignore.  With HIRES it has hires
 -- layers (X1): every pixel is checked in both halves (the second two
--- clocks after the first), and three frames set mode bit 7.
+-- clocks after the first), and three frames set mode bit 7.  With BMP2 it
+-- has 2-bit bitmaps (X2, extended mode 01); without, those frames show
+-- nothing.  Extended modes 10 and 11 (X3) show nothing in every build.
 -- Run with hdl/run_sim.sh; prints PASS or the failures and exits 1.
 
 library ieee;
@@ -32,7 +34,8 @@ entity tb_vicx_step2 is
                                     -- all through each checked frame (EXT only)
         WX   : natural := 120;      -- first window pixel in the line
         OPQ  : boolean := false;    -- v2 opaque colour 0 (X4, CAP_FEAT2 bit 3)
-        HIRES : boolean := false    -- v2 hires layers (X1, CAP_FEAT2 bit 0)
+        HIRES : boolean := false;   -- v2 hires layers (X1, CAP_FEAT2 bit 0)
+        BMP2 : boolean := false     -- v2 2-bit bitmaps (X2, CAP_FEAT2 bit 1)
     );
 end entity;
 
@@ -44,13 +47,15 @@ architecture sim of tb_vicx_step2 is
         if d then return x"0A"; else return x"02"; end if;
     end function;
     constant FEAT      : std_logic_vector(7 downto 0) := feat_of(DMA and EXT);
-    function feat2_of(o, h : boolean) return std_logic_vector is
+    function feat2_of(o, h, b2 : boolean) return std_logic_vector is
         variable v : std_logic_vector(7 downto 0) := x"00";
     begin
         if o then v(3) := '1'; end if;
         if h then v(0) := '1'; end if;
+        if b2 then v(1) := '1'; end if;
         return v;
     end function;
+    constant FEAT2     : std_logic_vector(7 downto 0) := feat2_of(OPQ, HIRES, BMP2);
     constant LINE_PIX  : natural := LINE_CLK / 4;
     constant LINES     : natural := 312;
 
@@ -172,7 +177,7 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => FEAT,
-                     CAP_FEAT2 => feat2_of(OPQ, HIRES), EXT_VRAM => EXT)
+                     CAP_FEAT2 => FEAT2, EXT_VRAM => EXT)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
@@ -259,6 +264,7 @@ begin
         variable expv       : exp_pair_t;
         variable c2         : natural := 0;     -- clocks to the second half's check
         variable hr         : boolean;
+        variable b2         : boolean;
         variable exp_ok     : boolean := false;
         variable exp_lay    : boolean := false;
         variable exp_x      : integer;
@@ -331,9 +337,11 @@ begin
             hr := HIRES and st(0)(7) = '1';
             for h in 0 to 1 loop
             expv(h) := vexp;
-            -- v2 extended modes (mode bits 5-6): not built, nothing shown
-            if vic_win = '1' and ctl(0) = '1' and st(0)(1) = '1' and not (hr and st(0)(0) = '1')
-               and st(0)(6 downto 5) = "00" then
+            -- v2 extended modes (mode bits 5-6): 01 the 2-bit bitmap with
+            -- BMP2 (X2, bits 0-2 ignored); the others not built, nothing shown
+            b2 := BMP2 and st(0)(6 downto 5) = "01";
+            if vic_win = '1' and ctl(0) = '1' and
+               (b2 or (st(0)(1) = '1' and not (hr and st(0)(0) = '1') and st(0)(6 downto 5) = "00")) then
                 y      := to_integer(unsigned(raster_y)) - 51;
                 if hr then
                     lx := 2 * (px - WX) + h;
@@ -344,7 +352,16 @@ begin
                 base   := to_integer(unsigned(st(4)(0 downto 0)) & unsigned(st(3)) & unsigned(st(2)));
                 stride := to_integer(unsigned(st(13)(2 downto 0)) & unsigned(st(12)));
                 row    := base + y * stride;
-                if st(0)(0) = '1' then
+                if b2 then
+                    b := ref_vram((row + lx / 4) mod 131072);
+                    n := to_integer(unsigned(b(7 - 2 * (lx mod 4) downto 6 - 2 * (lx mod 4))));
+                    if n = 0 and not (OPQ and st(0)(4) = '1') then
+                        li := 0;
+                    else
+                        li := to_integer(unsigned(st(14)(3 downto 0))) * 16 +
+                              to_integer(unsigned(st(14)(5 downto 4))) * 4 + n;
+                    end if;
+                elsif st(0)(0) = '1' then
                     li := to_integer(unsigned(ref_vram((row + lx) mod 131072)));
                 else
                     b := ref_vram((row + lx / 2) mod 131072);
@@ -588,8 +605,8 @@ begin
         end if;
         -- v2: CAP_FEAT2 has X4 only in the OPQ build
         rd(16#D05C#, v);
-        if v /= feat2_of(OPQ, HIRES) then
-            report "FAIL: CAP_FEAT2 $" & hex(v) & ", want $" & hex(feat2_of(OPQ, HIRES)) severity error;
+        if v /= FEAT2 then
+            report "FAIL: CAP_FEAT2 $" & hex(v) & ", want $" & hex(FEAT2) severity error;
             errors := errors + 1;
         end if;
 
@@ -670,9 +687,21 @@ begin
         set_layer(16#83#, 16#00123#, 320, 0);
         frame_check("8-bit hires: reserved, nothing with HIRES");
 
-        -- mode bits 5-6: v2 extended modes, none built, so nothing
+        -- mode bits 5-6: v2 extended modes.  01, the 2-bit bitmap (X2),
+        -- with BMP2 (bits 0-2 ignored), nothing without; 10 and 11 (X3)
+        -- not built, so nothing
         set_layer(16#23#, 16#00123#, 320, 0);
-        frame_check("extended mode 01 (2-bit bitmap): nothing");
+        frame_check("extended mode 01 (2-bit bitmap), bits 0-2 set");
+        set_layer(16#20#, 16#0FFFD#, 80, 16#25#);
+        frame_check("2-bit bank 5 group 2, base $0FFFD, stride 80");
+        set_layer(16#28#, 16#1E001#, 16#FFFF#, 16#FA#);
+        frame_check("2-bit double width bank 10 group 3, stride $7FF");
+        set_layer(16#30#, 16#00123#, 96, 16#1C#);
+        frame_check("2-bit bank 12 group 1, mode bit 4");
+        set_layer(16#A0#, 16#0FFFD#, 160, 16#25#);
+        frame_check("2-bit hires bank 5 group 2, stride 160");
+        set_layer(16#A8#, 16#00123#, 320, 16#37#);
+        frame_check("2-bit hires double width bank 7 group 3");
         set_layer(16#43#, 16#00123#, 320, 0);
         frame_check("extended mode 10 (text): nothing");
         set_layer(16#E2#, 16#0FFFD#, 160, 5);

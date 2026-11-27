@@ -2,8 +2,8 @@
 ; the v2 registers' reset values, read-only registers, the registers still
 ; reserved, and the v2 addresses while locked.
 ;
-; Values in the VICE model: CAP_FEAT2 $69 (X1 hires layers, X4 opaque colour 0, X6 maths
-; unit and X7 port offsets; X2, X3, X5 and X8 are not built yet), CAP_FEAT bits 5-6 clear (no
+; Values in the VICE model: CAP_FEAT2 $6B (X1 hires layers, X2 2-bit bitmaps, X4 opaque
+; colour 0, X6 maths unit and X7 port offsets; X3, X5 and X8 are not built yet), CAP_FEAT bits 5-6 clear (no
 ; BASIC image, no Kawari front-end), STATUS2 $00.
 ;
 ; RUN: -vicx
@@ -23,10 +23,10 @@ main:
         EXPECT_A $00, 3
 
         ; CAP_FEAT2, read-only
-        EXPECT VICX_CAP_FEAT2, VICX_FEAT2_HIRES | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS, 4
+        EXPECT VICX_CAP_FEAT2, VICX_FEAT2_HIRES | VICX_FEAT2_BITMAP2 | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS, 4
         lda #$00
         sta VICX_CAP_FEAT2
-        EXPECT VICX_CAP_FEAT2, VICX_FEAT2_HIRES | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS, 5
+        EXPECT VICX_CAP_FEAT2, VICX_FEAT2_HIRES | VICX_FEAT2_BITMAP2 | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS, 5
 
         ; STATUS2: 0, read-only
         EXPECT VICX_STATUS2, $00, 6
@@ -72,7 +72,7 @@ main:
         VICX_LOCK_SEQ
         EXPECT $D05C, $A5, 22
         VICX_UNLOCK_SEQ
-        EXPECT VICX_CAP_FEAT2, VICX_FEAT2_HIRES | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS, 23
+        EXPECT VICX_CAP_FEAT2, VICX_FEAT2_HIRES | VICX_FEAT2_BITMAP2 | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS, 23
         lda #$00
         sta $D01C
 

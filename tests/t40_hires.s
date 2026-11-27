@@ -16,7 +16,7 @@
 ;   line 170  8-bit hires bitmap: reserved    -> nothing: layer 1's grey
 ;   line 190  4-bit hires 8x8 tiles: reserved -> nothing: layer 1's grey
 ;   line 210  4-bit hires bitmap, bytes $10   -> entry 1, then colour 0: layer 1's grey
-;   line 230  the same in extended mode 01 (X2, not built): nothing -> layer 1's grey
+;   line 230  the same in extended mode 10 (X3 text, not built): nothing -> layer 1's grey
 ;
 ; RUN: -vicx
 ; HPIXEL: 264 54 FF0000
@@ -170,7 +170,7 @@ modes:  .byte VICX_LMODE_BITMAP4 | VICX_LMODE_HIRES
         .byte VICX_LMODE_BITMAP8 | VICX_LMODE_HIRES
         .byte VICX_LMODE_TILE4 | VICX_LMODE_HIRES
         .byte VICX_LMODE_BITMAP4 | VICX_LMODE_HIRES
-        .byte VICX_LMODE_BITMAP4 | VICX_LMODE_HIRES | $20   ; extended mode 01
+        .byte VICX_LMODE_BITMAP4 | VICX_LMODE_HIRES | $40   ; extended mode 10
 base2:  .byte <BMPA, <BMPA, <MAP, <BMPA, <MAP, <BMPB, <BMPB
 base3:  .byte >BMPA, >BMPA, >MAP, >BMPA, >MAP, >BMPB, >BMPB
 base4:  .byte ^BMPA, ^BMPA, ^MAP, ^BMPA, ^MAP, ^BMPB, ^BMPB

@@ -72,16 +72,17 @@ Notes:
 
 ### 1.3 Layer setup (32 bytes per layer)
 
-Bytes +0 to +14 are used today. The mode byte's bit 4 is X4 (step 4); bits
-5-7 are reserved and written as 0 (`VICX_LMODE_OPAQUE0` in `include/vicx.inc`).
-v1 programs write bit 4 as 0 too, so they see no change.
+Bytes +0 to +14 are used today. The mode byte's bit 4 is X4 (step 4), bit
+7 X1 (step 6), and bits 5-6 = 01 X2 (step 7); bits 5-6 = 10 and 11 (X3) draw
+nothing until X3 is built (`VICX_LMODE_*` in `include/vicx.inc`). v1
+programs write bits 4-7 as 0, so they see no change.
 
 | Byte | Bits | Meaning |
 |------|------|---------|
 | +0 | 4 | Opaque colour 0 (X4): colour 0 is drawn as palette entry 0 (or the bank's entry 0) instead of being transparent |
-| +0 | 5-6 | Extended mode (X2, X3): 00 the mode in bits 0-1, as in v1; 01 2-bit bitmap; 10 text; 11 1-bit bitmap (with X3: the text layer's pixel path without the character lookup; colours as the text layer's, foreground from +14, background from +15). In a build without the extended mode, the layer draws nothing (decided 2026-11-26) |
-| +0 | 7 | Hires (X1): 640 pixels across the 320-pixel window, two per lores pixel. With double width (bit 3) it cancels out to 320. Only with 4-bit bitmaps, 4-bit 16x16 tiles and (later) the 1- and 2-bit modes: hires with an 8-bit mode (01, 11) or with 8x8 tiles is reserved and draws nothing (decided 2026-11-26) |
-| +14 | 4-5 | 2-bit bitmap: which group of four inside the palette bank (bits 0-3). Pixel value p is entry bank * 16 + group * 4 + p |
+| +0 | 5-6 | Extended mode (X2, X3): 00 the mode in bits 0-1, as in v1; 01 2-bit bitmap (four pixels a byte, the left one in bits 7-6; base and stride as for the other bitmaps, scroll X/Y ignored; bits 0-2 ignored, written as 0); 10 text; 11 1-bit bitmap (with X3: the text layer's pixel path without the character lookup; colours as the text layer's, foreground from +14, background from +15). In a build without the extended mode, the layer draws nothing (decided 2026-11-26) |
+| +0 | 7 | Hires (X1): 640 pixels across the 320-pixel window, two per lores pixel. With double width (bit 3) it cancels out to 320. Only with 4-bit bitmaps, 4-bit 16x16 tiles, 2-bit bitmaps and (later) the 1-bit mode: hires with an 8-bit mode (01, 11) or with 8x8 tiles is reserved and draws nothing (decided 2026-11-26) |
+| +14 | 4-5 | 2-bit bitmap: which group of four inside the palette bank (bits 0-3). Pixel value p is entry bank * 16 + group * 4 + p; p = 0 is transparent unless the layer has opaque colour 0 (X4), then entry bank * 16 + group * 4 |
 | +15 | | Text: background colour index for cells, 0 = transparent unless bit 4 of +0 is set |
 | +16-+18 | | Text: attribute base in VRAM, one byte per cell |
 | +19, +20 | | Text: cursor column and row; row 255 = no cursor |
@@ -188,6 +189,7 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 4 X4 | done; t39, t36 updated (CAP_FEAT2 $68) | done: `vicx_layer` latches mode bit 4 per line (HAS_OPQ); tb_vicx_step2/3 check it with and without X4 | `CAP_FEAT2 => x"68"`; fits (87% ALMs, 478/553 RAM blocks), timing met (worst setup slack 0.427 ns on HDMI; 3.005 ns on clk_sys, where VIC-X runs); t36 and t39 pass on hardware |
 | 5 spikes | design in section 6: a double-width canvas while VIC-X is on | design in section 6: layers at 2x inside VIC-X | design in section 6: `ce_pix` at 2x all the time, `LINE_LENGTH` 1024 |
 | 6 X1 | done; t40, t36 updated (CAP_FEAT2 $69); 768-wide canvas with VIC-X on, 1x2 double size; `run-tests.py` doubles PIXEL x, `HPIXEL:` for hires x | done: `vicx_layer` at half-pixel x, 128-word line buffer with X1; the video process takes each layer pixel at `pix_ce` and two clocks later; tb_vicx_step2/3 check both halves of every pixel | `ce_pix` 2x, `LINE_LENGTH` 1024, CAP_FEAT2 `$69`; fits (87% ALMs, 478 RAM blocks), timing met (0.502 ns HDMI, 0.886 ns clk64, 2.504 ns clk_sys); t36, t39, t40 pass on hardware, screenshots 764x270 |
+| 7 X2 | done; t41, t36 updated (CAP_FEAT2 $6B), t40's band 7 now extended mode 10 | done: `vicx_layer` decodes a 2-bit block into four words (HAS_BMP2, gated on bitmaps); tb_vicx_step2 checks it with and without X2, with hires and opaque colour 0 | CAP_FEAT2 `$6B`; fits (87% ALMs, 478 RAM blocks), timing met (0.259 ns HDMI, 1.130 ns clk64, 2.702 ns clk_sys); t36, t40, t41 pass on hardware |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
 of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2
