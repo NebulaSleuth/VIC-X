@@ -6,7 +6,7 @@
 ;
 ; Values in the VICE model: VERSION $02 (spec 0.2 draft, v2), CAP_VRAM $10
 ; (128 KB), CAP_SPR $80 and CAP_SPRLINE $20 (the target limits), CAP_FEAT $9F
-; (the v1 features, plus bit 7: CAP_FEAT2 is valid, see t36), CAP_BLIT $1F (all the optional blitter operations).  CAP_XRAM is the REU size in MB: 0 here,
+; (the v1 features, plus bit 7: CAP_FEAT2 is valid, see t36), CAP_BLIT $3F (all the optional blitter operations, bit 5 the v2 pixel blitter, see t43).  CAP_XRAM is the REU size in MB: 0 here,
 ; since this run has no REU (t27 checks it with one).  On hardware
 ; (HW_RESULT) the REU is whatever the core's menu says, so any valid size
 ; passes: 0 (none, or 512 KB), 2 or 16.  The other capability values are
@@ -107,10 +107,10 @@ main:
         ; DMA_CMD: not busy
         EXPECT VICX_DMA_CMD, $00, 18
 
-        ; CAP_BLIT: bits 5-7 read 0 (bits 0-4 say which optional blitter
+        ; CAP_BLIT: bits 6-7 read 0 (bits 0-5 say which optional blitter
         ; operations the build has)
         lda VICX_CAP_BLIT
-        and #$E0
+        and #$C0
         EXPECT_A $00, 22
 
         ; reserved $D06B-$D06E read $FF and ignore writes ($D05C-$D06A are

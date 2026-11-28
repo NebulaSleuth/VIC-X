@@ -160,6 +160,39 @@ Two new operation codes, with descriptor bytes +28 to +30 (unused today;
 
 CAP_BLIT bit 5 = PIXCOPY and PIXFILL. Both work in VRAM only.
 
+**Pixel blitter details** (decided 2026-11-27, step 9):
+
+- **Pixels in a byte.** At every depth the leftmost pixel is in the most
+  significant bits, as the layers read them (1-bit: bit 7; 2-bit: bits
+  7-6; 4-bit: the high nibble; 8-bit: the byte). A pixel value is its low
+  1, 2, 4 or 8 bits; the fill (+18) and transparent (+19) values use only
+  those bits.
+- **Geometry.** +10-+11 is the width in pixels (0: nothing). With 2D,
+  +12-+13 rows (0: nothing) and the signed strides +14-+17 in bytes, as for
+  the other operations; without, one row. Pixel x of a row (0 to width - 1)
+  reads source pixel +29 + x and writes destination pixel +30 + x, counted
+  from the row's first byte. +29 and +30 keep only the bits the depth
+  needs (0-7, 0-3, 0-1, none at 8-bit).
+- **Each pixel.** v = the source pixel (PIXFILL: the fill value), then the
+  raster operation with the destination pixel d: copy v, OR v | d, AND
+  v & d, XOR v ^ d. The other pixels of the destination byte keep their
+  values. PIXCOPY with +28 bit 4 leaves the destination pixel alone where
+  the source pixel equals the transparent value (PIXFILL ignores the bit).
+- **Order.** A pixel at a time, rows first to last and in each row left to
+  right; each pixel's source is read just before its write, so an
+  overlapping copy sees the pixels already written. Backwards (+1 bit 7)
+  runs rows last to first and each row right to left; mirror (+1 bit 6)
+  writes pixel x to destination pixel +30 + width - 1 - x. Both need CAP_BLIT
+  bit 3, as for the other operations.
+- **Spaces.** VRAM only: PIXCOPY needs source and destination space 1,
+  PIXFILL destination space 1; any other space and the descriptor does
+  nothing. Addresses wrap at VRAM's 128 KB (never the register space).
+- **Reserved.** +28 bits 5-7 and the unused high bits of +29 and +30, write
+  0. The descriptor now uses bytes 0-30; lists read entries 0-30.
+- **Reporting.** CAP_FEAT2 bit 4 and CAP_BLIT bit 5, together.
+- **Speed.** About a pixel a clock in the HDL (a byte read for each new
+  source or destination byte); VICE counts one byte of busy time a pixel.
+
 ## 2. Order of work
 
 Each step lands in VICE first, with its conformance test, then in the HDL,
@@ -222,6 +255,7 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 6 X1 | done; t40, t36 updated (CAP_FEAT2 $69); 768-wide canvas with VIC-X on, 1x2 double size; `run-tests.py` doubles PIXEL x, `HPIXEL:` for hires x | done: `vicx_layer` at half-pixel x, 128-word line buffer with X1; the video process takes each layer pixel at `pix_ce` and two clocks later; tb_vicx_step2/3 check both halves of every pixel | `ce_pix` 2x, `LINE_LENGTH` 1024, CAP_FEAT2 `$69`; fits (87% ALMs, 478 RAM blocks), timing met (0.502 ns HDMI, 0.886 ns clk64, 2.504 ns clk_sys); t36, t39, t40 pass on hardware, screenshots 764x270 |
 | 7 X2 | done; t41, t36 updated (CAP_FEAT2 $6B), t40's band 7 now extended mode 10 | done: `vicx_layer` decodes a 2-bit block into four words (HAS_BMP2, gated on bitmaps); tb_vicx_step2 checks it with and without X2, with hires and opaque colour 0 | CAP_FEAT2 `$6B`; fits (87% ALMs, 478 RAM blocks), timing met (0.259 ns HDMI, 1.130 ns clk64, 2.702 ns clk_sys); t36, t40, t41 pass on hardware |
 | 8 X3 | done; t42, t36 updated (CAP_FEAT2 $6F); t40's extended-mode band dropped (every extended mode is built in VICE now) | done: `vicx_layer` text cells through two block caches and a 4 KB font cache per layer, filled at frame start; 1-bit bitmaps eight words a block; blink per layer (HAS_TEXT, gated on layers); tb_vicx_step2 checks both with and without X3, with hires, opaque colour 0, the REU and DMA | CAP_FEAT2 `$6F`; fits (89% ALMs, 486 RAM blocks), timing met (0.051 ns HDMI, 0.982 ns clk64, 2.577 ns clk_sys); t36, t40, t42 pass on the MiSTer |
+| 9 X5 | done; t43, t04 and t36 updated (CAP_FEAT2 $7F, CAP_BLIT $3F) | done: the DMA byte loop steps x in pixels for PIXCOPY/PIXFILL, a second 8-byte cache holds the destination block, descriptors and list entries load bytes 0-30 (HAS_PIX); tb_vicx_dma checks every depth and operation, overlap, mirror, backwards, the wrap, lists and a copy with a layer on, with and without X5 | CAP_FEAT2 `$7F`; fits (90% ALMs, 486 RAM blocks), timing met (0.079 ns HDMI, 0.883 ns clk64, 3.032 ns clk_sys); t43 passes on the MiSTer |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
 of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2

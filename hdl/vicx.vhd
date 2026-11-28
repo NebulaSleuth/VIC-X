@@ -107,8 +107,9 @@
 --   scaled copy (operation 6): source row (r * Y step) >> 8 and byte
 --   (x * X step) >> 8 (DM_SEEK works out each row's start from its number,
 --   for every operation).  Bit 4 lists in VRAM (DMA_CMD bit 2): each
---   entry's bytes 0-27 come through the read cache into a fifth descriptor
---   slot (4) as its turn comes, and it runs from there.
+--   entry's bytes 0-27 (0-30 with the pixel blitter) come through the read
+--   cache into a fifth descriptor slot (4) as its turn comes, and it runs
+--   from there.  Bit 5 the pixel blitter (CAP_FEAT2 bit 4, below).
 --
 -- v2 (CAP_FEAT bit 7, CAP_FEAT2 generic, read at $D05C)
 --   CAP_FEAT2 bit 1, 2-bit bitmaps (X2), with bitmaps: layer mode bits
@@ -118,6 +119,13 @@
 --   bits 5-6 = 10 a text layer of 8x8 cells with an attribute byte each and
 --   a hardware cursor, its character set read into a font cache in each
 --   layer at the start of every frame; 11 a 1-bit bitmap (vicx_layer).
+--   CAP_FEAT2 bit 4, the pixel blitter (X5), with the DMA engine: DMA
+--   operations 7 PIXCOPY and 8 PIXFILL (CAP_BLIT bit 5 too), in VRAM only,
+--   a pixel at a time at 1, 2, 4 or 8 bits (descriptor +28-+30): the byte
+--   loop steps x in pixels, and each pixel reads its source byte through the
+--   read cache and its destination byte through a second 8-byte cache, then
+--   stores the destination byte with that pixel changed; the DMA's writes
+--   update both caches, so an overlapping copy sees them.
 --   CAP_FEAT2 bit 3, opaque colour 0 (X4): layer mode bit 4 makes the
 --   layer's colour 0 opaque: palette entry 0, or a 4-bit bank's entry 0
 --   (vicx_layer).
@@ -172,8 +180,8 @@ entity vicx is
         CAP_BLIT     : std_logic_vector(7 downto 0) := x"00";
         -- v2 features (CAP_FEAT2, $D05C); so far bit 0 hires layers (X1),
         -- bit 1 2-bit bitmaps (X2), bit 2 text layers and 1-bit bitmaps
-        -- (X3), bit 3 opaque colour 0 (X4), bit 5 maths unit (X6) and bit 6
-        -- port offsets (X7)
+        -- (X3), bit 3 opaque colour 0 (X4), bit 4 pixel blitter (X5), bit 5
+        -- maths unit (X6) and bit 6 port offsets (X7)
         CAP_FEAT2    : std_logic_vector(7 downto 0) := x"00";
         EXT_VRAM     : boolean := false;        -- VRAM through the vx_* port
         -- where the vx_* port finds each space (SDRAM byte addresses)
@@ -392,12 +400,17 @@ architecture rtl of vicx is
         and CAP_FEAT(1) = '1';                             -- with bitmaps
     constant HAS_TEXT : boolean := CAP_FEAT2(2) = '1'      -- v2 (X3), only
         and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
+    constant HAS_PIX  : boolean := HAS_DMA and CAP_FEAT2(4) = '1';  -- v2 (X5)
+    -- the last descriptor byte the engine reads: +30 with the pixel blitter
+    constant DSC_LAST : natural := 27 + 3 * boolean'pos(HAS_PIX);
     -- CAP_FEAT2 as read: only the features this build has
     constant FEAT2_CAPS : std_logic_vector(7 downto 0) :=
         (0 => CAP_FEAT2(0) and (CAP_FEAT(0) or CAP_FEAT(1)),
          1 => CAP_FEAT2(1) and CAP_FEAT(1),
          2 => CAP_FEAT2(2) and (CAP_FEAT(0) or CAP_FEAT(1)),
-         3 => CAP_FEAT2(3) and (CAP_FEAT(0) or CAP_FEAT(1)), 5 => CAP_FEAT2(5), 6 => CAP_FEAT2(6), others => '0');
+         3 => CAP_FEAT2(3) and (CAP_FEAT(0) or CAP_FEAT(1)),
+         4 => CAP_FEAT2(4) and CAP_FEAT(3) and std_logic'val(boolean'pos(EXT_VRAM) + 2),
+         5 => CAP_FEAT2(5), 6 => CAP_FEAT2(6), others => '0');
     -- block copies in use: one per port, and with offsets one more per port
     constant NVIEW    : natural := 2 + 2 * boolean'pos(HAS_OFS);
 
@@ -425,6 +438,7 @@ architecture rtl of vicx is
         if HAS_SCALED then c(2) := '1'; end if;
         if HAS_DIR then c(3) := '1'; end if;
         if HAS_LIST then c(4) := '1'; end if;
+        if HAS_PIX then c(5) := '1'; end if;
         return c;
     end function;
     -- the descriptor about to run (the fields the engine uses): descriptors
@@ -436,6 +450,7 @@ architecture rtl of vicx is
     signal dsc_w, dsc_h, dsc_ss, dsc_ds : unsigned(15 downto 0) := (others => '0');
     signal dsc_tbl    : unsigned(23 downto 0) := (others => '0');   -- remap table (+21-+23)
     signal dsc_xs, dsc_ys : unsigned(15 downto 0) := (others => '0'); -- scaled steps (+24-+27)
+    signal dsc_pm, dsc_spx, dsc_dpx : std_logic_vector(7 downto 0) := (others => '0'); -- +28-+30 (X5)
     -- the descriptor loader: next byte to read, and the two reads in flight
     -- (valid, byte offset, reads as 0 because the reset sweep has not
     -- cleared it yet)
@@ -454,7 +469,7 @@ architecture rtl of vicx is
                   DM_PUT, DM_FLUSH, DM_WWAIT, DM_NEXT,
                   DM_TLOAD, DM_TWAIT, DM_LUT1, DM_LUT2, DM_SEEK,
                   DM_LFETCH, DM_LWAIT, DM_DLOAD, DM_NRD, DM_NR1, DM_NR2,
-                  DM_SEEK2, DM_SEEK3, DM_PR1);
+                  DM_SEEK2, DM_SEEK3, DM_PR1, DM_RWAIT2);
     signal dm_st      : dmst_t := DM_IDLE;
     signal dm_ret     : dmst_t := DM_IDLE;          -- where a flush goes back to
     signal dm_busy    : std_logic := '0';
@@ -499,6 +514,16 @@ architecture rtl of vicx is
     signal dm_sc      : std_logic := '0';           -- scaled copy
     signal dm_xs, dm_ys : unsigned(15 downto 0) := (others => '0');  -- its steps, 8.8
     signal dm_s0, dm_t0 : unsigned(23 downto 0) := (others => '0');  -- source, destination
+    -- the pixel blitter (X5): PIXCOPY or PIXFILL, depth, raster operation,
+    -- skip, the first source and destination pixel (masked to the depth),
+    -- and the source and destination pixel inside dm_s / dm_t's byte
+    signal dm_px, dm_pf, dm_pskip : std_logic := '0';
+    signal dm_dep, dm_rop : std_logic_vector(1 downto 0) := "00";
+    signal dm_sp0, dm_dp0, dm_spi, dm_dpi : unsigned(2 downto 0) := (others => '0');
+    -- its destination cache: 8 bytes at dm_c2key
+    signal dm_c2valid : std_logic := '0';
+    signal dm_c2key   : unsigned(21 downto 0) := (others => '0');
+    signal dm_c2data  : std_logic_vector(63 downto 0) := (others => '0');
     signal dm_cvalid  : std_logic := '0';         -- read cache: 8 bytes at dm_ckey
     signal dm_ckey    : unsigned(21 downto 0) := (others => '0');
     signal dm_cdata   : std_logic_vector(63 downto 0) := (others => '0');
@@ -731,6 +756,58 @@ architecture rtl of vicx is
     begin
         i := to_integer(n);
         return d(8 * i + 7 downto 8 * i);
+    end function;
+
+    -- the pixel blitter (X5): pixel i of a byte at depth dep (0 1-bit to 3
+    -- 8-bit), the leftmost pixel in the high bits; its value in the low bits
+    function pix_get(b : std_logic_vector(7 downto 0); dep : std_logic_vector(1 downto 0);
+                     i : unsigned(2 downto 0)) return std_logic_vector is
+        variable v : std_logic_vector(7 downto 0) := x"00";
+    begin
+        case dep is
+            when "00"   => v(0) := b(7 - to_integer(i));
+            when "01"   =>
+                case i(1 downto 0) is       -- (constant slices: Quartus 17)
+                    when "00"   => v(1 downto 0) := b(7 downto 6);
+                    when "01"   => v(1 downto 0) := b(5 downto 4);
+                    when "10"   => v(1 downto 0) := b(3 downto 2);
+                    when others => v(1 downto 0) := b(1 downto 0);
+                end case;
+            when "10"   => if i(0) = '0' then v(3 downto 0) := b(7 downto 4);
+                           else v(3 downto 0) := b(3 downto 0); end if;
+            when others => v := b;
+        end case;
+        return v;
+    end function;
+    function pix_put(b : std_logic_vector(7 downto 0); dep : std_logic_vector(1 downto 0);
+                     i : unsigned(2 downto 0); v : std_logic_vector(7 downto 0))
+        return std_logic_vector is
+        variable r : std_logic_vector(7 downto 0) := b;
+    begin
+        case dep is
+            when "00"   => r(7 - to_integer(i)) := v(0);
+            when "01"   =>
+                case i(1 downto 0) is
+                    when "00"   => r(7 downto 6) := v(1 downto 0);
+                    when "01"   => r(5 downto 4) := v(1 downto 0);
+                    when "10"   => r(3 downto 2) := v(1 downto 0);
+                    when others => r(1 downto 0) := v(1 downto 0);
+                end case;
+            when "10"   => if i(0) = '0' then r(7 downto 4) := v(3 downto 0);
+                           else r(3 downto 0) := v(3 downto 0); end if;
+            when others => r := v;
+        end case;
+        return r;
+    end function;
+    -- a pixel's value bits at depth dep
+    function pix_mask(dep : std_logic_vector(1 downto 0)) return std_logic_vector is
+    begin
+        case dep is
+            when "00"   => return x"01";
+            when "01"   => return x"03";
+            when "10"   => return x"0F";
+            when others => return x"FF";
+        end case;
     end function;
 
 begin
@@ -1191,6 +1268,9 @@ begin
         variable dput    : boolean;
         variable dsrcv   : boolean;                -- dval is a source byte
         variable dskip   : boolean;                -- masked: not stored
+        variable pixop   : boolean;                -- PIXCOPY or PIXFILL (X5)
+        variable pv, pdv, pb, pmk : std_logic_vector(7 downto 0);   -- a pixel's value, the
+                                                   -- destination's, its byte, the value bits
         variable ta      : unsigned(24 downto 0);  -- remap table byte's SDRAM address
         variable sr, tr2 : unsigned(23 downto 0);  -- row starts
         variable prod    : signed(32 downto 0);
@@ -1247,6 +1327,9 @@ begin
                 when 25 => dsc_xs(15 downto 8) <= unsigned(d);
                 when 26 => dsc_ys(7 downto 0)  <= unsigned(d);
                 when 27 => dsc_ys(15 downto 8) <= unsigned(d);
+                when 28 => dsc_pm  <= d;
+                when 29 => dsc_spx <= d;
+                when 30 => dsc_dpx <= d;
                 when others => null;
             end case;
         end procedure;
@@ -1320,7 +1403,40 @@ begin
             variable sn, tn  : unsigned(23 downto 0);
             variable k       : natural range 0 to 3;
             variable sa      : unsigned(24 downto 0);
+            variable dx      : unsigned(15 downto 0);
+            variable ps, pd  : unsigned(16 downto 0);   -- pixel blitter: pixel in the row
+            variable pso, pdo : unsigned(16 downto 0);  -- its byte
         begin
+            if HAS_PIX and dm_px = '1' then
+                -- pixel x of the row: source pixel +29 + x, destination
+                -- +30 + x (mirror: + w - 1 - x); VRAM, wrapping at 128 KB
+                if dm_mir = '1' then dx := dm_w - 1 - x; else dx := x; end if;
+                ps := resize(x, 17) + resize(dm_sp0, 17);
+                pd := resize(dx, 17) + resize(dm_dp0, 17);
+                case dm_dep is
+                    when "00"   => pso := shift_right(ps, 3); pdo := shift_right(pd, 3);
+                    when "01"   => pso := shift_right(ps, 2); pdo := shift_right(pd, 2);
+                    when "10"   => pso := shift_right(ps, 1); pdo := shift_right(pd, 1);
+                    when others => pso := ps; pdo := pd;
+                end case;
+                dm_spi <= ps(2 downto 0);
+                dm_dpi <= pd(2 downto 0);
+                sn := sr + resize(pso, 24);
+                tn := tr + resize(pdo, 24);
+                sn(23 downto 17) := (others => '0');
+                tn(23 downto 17) := (others => '0');
+                dm_s <= sn;
+                dm_t <= tn;
+                dm_map("01", sn, k, sa);
+                dm_sk <= k;
+                dm_sa <= sa;
+                dm_map("01", tn, k, sa);
+                dm_dk <= k;
+                dm_da <= sa;
+                dm_x <= x;
+                dm_xacc <= xp;
+                return;
+            end if;
             if dm_ex = '1' then
                 so := shift_right(x, 3);
             elsif HAS_SCALED and dm_sc = '1' then
@@ -1738,12 +1854,36 @@ begin
                         null;
 
                     when DM_START =>
+                        pixop := HAS_PIX and (dsc_op = x"07" or dsc_op = x"08");
                         dn := dm_n;
                         dm_ran(dn) <= '1';
                         if dsc_sp(5) = '1' then
                             dm_irqp <= '1';
                         end if;
                         dm_op   <= dsc_op(2 downto 0);
+                        -- the pixel blitter: its fields (+28-+30), the first
+                        -- pixels masked to the depth
+                        dm_c2valid <= '0';
+                        if pixop then
+                            dm_px <= '1';
+                            dm_op <= "111";
+                        else
+                            dm_px <= '0';
+                        end if;
+                        if dsc_op = x"08" then dm_pf <= '1'; else dm_pf <= '0'; end if;
+                        dm_dep   <= dsc_pm(1 downto 0);
+                        dm_rop   <= dsc_pm(3 downto 2);
+                        if dsc_op = x"07" then dm_pskip <= dsc_pm(4); else dm_pskip <= '0'; end if;
+                        case dsc_pm(1 downto 0) is
+                            when "00"   => dm_sp0 <= unsigned(dsc_spx(2 downto 0));
+                                           dm_dp0 <= unsigned(dsc_dpx(2 downto 0));
+                            when "01"   => dm_sp0 <= "0" & unsigned(dsc_spx(1 downto 0));
+                                           dm_dp0 <= "0" & unsigned(dsc_dpx(1 downto 0));
+                            when "10"   => dm_sp0 <= "00" & dsc_spx(0);
+                                           dm_dp0 <= "00" & dsc_dpx(0);
+                            when others => dm_sp0 <= "000";
+                                           dm_dp0 <= "000";
+                        end case;
                         if dsc_op = x"06" then dm_sc <= '1'; else dm_sc <= '0'; end if;
                         dm_xs   <= dsc_xs;
                         dm_ys   <= dsc_ys;
@@ -1783,17 +1923,20 @@ begin
                         -- reserved operations and spaces, and empty transfers, do nothing
                         -- (and optional ones this build lacks: expand without
                         -- CAP_BLIT bit 0, the direction bits 6-7)
-                        if unsigned(dsc_op) > 6 or
+                        if (unsigned(dsc_op) > 6 and not pixop) or
+                           -- the pixel blitter: VRAM only
+                           (pixop and (dsc_sp(3 downto 2) /= "01" or
+                                       (dsc_op = x"07" and dsc_sp(1 downto 0) /= "01"))) or
                            (dsc_op = x"06" and not HAS_SCALED) or
                            (unsigned(dsc_op) > 2 and unsigned(dsc_op) < 5 and not HAS_EXPAND) or
                            (dsc_op = x"05" and not HAS_REMAP) or
                            (dsc_sp(7 downto 6) /= "00" and not HAS_DIR) or dsc_sp(3 downto 2) = "11" or
-                           (dsc_op /= x"01" and dsc_sp(1 downto 0) = "11") or
+                           (dsc_op /= x"01" and dsc_op /= x"08" and dsc_sp(1 downto 0) = "11") or
                            dsc_w = 0 or (dsc_sp(4) = '1' and dsc_h = 0) then
                             dm_st <= DM_NEXT;
                         else
-                            if dsc_sp(3 downto 2) = "00" or
-                               (dsc_op /= x"01" and dsc_sp(1 downto 0) = "00") then
+                            if not pixop and (dsc_sp(3 downto 2) = "00" or
+                               (dsc_op /= x"01" and dsc_sp(1 downto 0) = "00")) then
                                 dm_c64 <= '1';
                             end if;
                             dm_tbl <= dsc_tbl;
@@ -1833,7 +1976,8 @@ begin
                             dm_st <= DM_BYTE;
                         end if;
 
-                    -- a list entry: bytes 0-27 from VRAM through the read cache
+                    -- a list entry: bytes 0-27 (0-30 with the pixel blitter) from
+                    -- VRAM through the read cache
                     -- into descriptor 4, then run it; an operation of $FF ends
                     -- the list
                     when DM_LFETCH =>
@@ -1850,7 +1994,7 @@ begin
                                     dm_st <= DM_IDLE;
                                 else
                                     dsc_put(to_integer(dm_lk), byte_of(dm_cdata, ta(2 downto 0)));
-                                    if dm_lk = 27 then
+                                    if dm_lk = DSC_LAST then
                                         dm_n   <= 4;
                                         dm_ran <= (others => '0');
                                         dm_st  <= DM_START;
@@ -1896,6 +2040,59 @@ begin
                                 -- the buffered word first
                                 dm_ret <= DM_BYTE;
                                 dm_st  <= DM_FLUSH;
+                            elsif HAS_PIX and dm_px = '1' then
+                                -- the pixel blitter: the source byte (PIXCOPY) in
+                                -- the read cache, the destination byte in the
+                                -- second; a read waits for the buffered word
+                                if dkind /= 1 then
+                                    dput  := true;          -- outside this build's VRAM
+                                    dskip := true;
+                                elsif dm_pf = '0' and skind = 1 and
+                                      not (dm_cvalid = '1' and dm_ckey = ssrc(24 downto 3)) then
+                                    if dm_wbe /= "00" then
+                                        dm_ret <= DM_BYTE;
+                                        dm_st  <= DM_FLUSH;
+                                    else
+                                        dmr_addr <= ssrc(24 downto 3) & "000";
+                                        dmr_we   <= '0';
+                                        dmr_req  <= '1';
+                                        dm_ckey  <= ssrc(24 downto 3);
+                                        dm_st    <= DM_RWAIT;
+                                    end if;
+                                elsif not (dm_c2valid = '1' and dm_c2key = sdst(24 downto 3)) then
+                                    if dm_wbe /= "00" then
+                                        dm_ret <= DM_BYTE;
+                                        dm_st  <= DM_FLUSH;
+                                    else
+                                        dmr_addr <= sdst(24 downto 3) & "000";
+                                        dmr_we   <= '0';
+                                        dmr_req  <= '1';
+                                        dm_c2key <= sdst(24 downto 3);
+                                        dm_st    <= DM_RWAIT2;
+                                    end if;
+                                else
+                                    pmk := pix_mask(dm_dep);
+                                    if dm_pf = '1' then
+                                        pv := dm_fill and pmk;
+                                    elsif skind = 1 then
+                                        pv := pix_get(byte_of(dm_cdata, ssrc(2 downto 0)), dm_dep, dm_spi);
+                                    else
+                                        pv := pmk;          -- unmapped source reads $FF
+                                    end if;
+                                    pb := byte_of(dm_c2data, sdst(2 downto 0));
+                                    pdv := pix_get(pb, dm_dep, dm_dpi);
+                                    if dm_pskip = '1' and pv = (dm_tr and pmk) then
+                                        dskip := true;
+                                    end if;
+                                    case dm_rop is
+                                        when "01"   => pv := pv or pdv;
+                                        when "10"   => pv := pv and pdv;
+                                        when "11"   => pv := pv xor pdv;
+                                        when others => null;
+                                    end case;
+                                    dval := pix_put(pb, dm_dep, dm_dpi, pv);
+                                    dput := true;
+                                end if;
                             elsif dm_op = "001" then
                                 dval := dm_fill;
                                 dput := true;
@@ -1946,6 +2143,12 @@ begin
                             dm_cdata  <= vx_rdata;
                             dm_cvalid <= '1';
                             dm_st     <= DM_BYTE;
+                        end if;
+                    when DM_RWAIT2 =>               -- the pixel blitter's destination block
+                        if dmok then
+                            dm_c2data  <= vx_rdata;
+                            dm_c2valid <= '1';
+                            dm_st      <= DM_BYTE;
                         end if;
 
                     when DM_RRD =>
@@ -2100,7 +2303,8 @@ begin
                             dm_st <= DM_IDLE;
                         end if;
 
-                    -- descriptor dm_n's bytes 0-27 from the register space:
+                    -- descriptor dm_n's bytes 0-27 (0-30 with the pixel blitter)
+                    -- from the register space:
                     -- a read each clock the CPU leaves the port, its byte
                     -- taken two clocks later
                     when DM_DLOAD =>
@@ -2115,7 +2319,7 @@ begin
                         dl_o2 <= dl_o1;
                         dl_z2 <= dl_z1;
                         dl_v1 <= '0';
-                        if dl_k < 28 then
+                        if dl_k <= DSC_LAST then
                             if not (vic_cs = '1' and cpu_rd = '1') then
                                 ra12 := "10001" & to_unsigned(dm_n mod 4, 2) & dl_k;
                                 mem_raddr <= "10" & "0000" & ra12;
@@ -2187,6 +2391,12 @@ begin
                                     bb := dm_cdata;
                                     bb(8 * to_integer(sdst(2 downto 0)) + 7 downto 8 * to_integer(sdst(2 downto 0))) := dval;
                                     dm_cdata <= bb;
+                                end if;
+                                -- and the pixel blitter's destination cache
+                                if HAS_PIX and dm_c2valid = '1' and dm_c2key = sdst(24 downto 3) then
+                                    bb := dm_c2data;
+                                    bb(8 * to_integer(sdst(2 downto 0)) + 7 downto 8 * to_integer(sdst(2 downto 0))) := dval;
+                                    dm_c2data <= bb;
                                 end if;
                             when 2 =>
                                 -- one register-space store per clock the CPU leaves free

@@ -247,6 +247,9 @@ VICX_D_DSTRIDE  = 16            ; +16-+17
 VICX_D_FILL     = 18
 VICX_D_TRANS    = 19
 VICX_D_NEXT     = 20            ; next descriptor 0-3, or VICX_DMA_NONE
+VICX_D_PIXMODE  = 28            ; v2 (X5) PIXCOPY/PIXFILL: depth, raster operation, skip
+VICX_D_SPIX     = 29            ; v2 (X5) source: first pixel inside the first byte
+VICX_D_DPIX     = 30            ; v2 (X5) destination: first pixel inside the first byte
 
 VICX_DMA_COPY     = 0
 VICX_DMA_FILL     = 1
@@ -255,6 +258,17 @@ VICX_DMA_EXPAND   = 3             ; optional: CAP_BLIT bit 0
 VICX_DMA_EXPAND_MASKED = 4
 VICX_DMA_REMAP    = 5             ; optional: CAP_BLIT bit 1 (table at +21-+23)
 VICX_DMA_SCALED   = 6             ; optional: CAP_BLIT bit 2 (8.8 steps at +24-+27)
+VICX_DMA_PIXCOPY  = 7             ; v2 (X5): CAP_BLIT bit 5; VRAM only, +28-+30
+VICX_DMA_PIXFILL  = 8
+VICX_PIX_1BIT     = $00         ; +28 bits 0-1: depth; the leftmost pixel in the high bits
+VICX_PIX_2BIT     = $01
+VICX_PIX_4BIT     = $02
+VICX_PIX_8BIT     = $03
+VICX_PIX_COPY     = $00         ; +28 bits 2-3: raster operation with the destination pixel
+VICX_PIX_OR       = $04
+VICX_PIX_AND      = $08
+VICX_PIX_XOR      = $0C
+VICX_PIX_SKIP     = $10         ; +28 bit 4: PIXCOPY leaves pixels equal to +19 alone
 VICX_DMA_SRC_C64  = $00         ; C64 RAM (64 KB, never ROM or I/O)
 VICX_DMA_SRC_VRAM = $01         ; the port address space: VRAM and registers
 VICX_DMA_SRC_XRAM = $02
@@ -273,6 +287,7 @@ VICX_BLIT_REMAP   = $02
 VICX_BLIT_SCALED  = $04
 VICX_BLIT_DIRECTION = $08
 VICX_BLIT_LIST    = $10
+VICX_BLIT_PIXEL   = $20         ; v2 (X5): PIXCOPY and PIXFILL
 
 ; --- Sprite table entry (8 bytes at VICX_SPRITES + n * 8) ---------------
 VICX_S_XL       = 0             ; X bits 0-7 (display-window pixels)

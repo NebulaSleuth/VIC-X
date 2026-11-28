@@ -102,6 +102,7 @@ few tens of LUTs between nearly equal builds, so small figures are rough:
 | X2 2-bit bitmaps (decode, two layers) | 607 | 76 | 0 | 0 | 1 (bitmaps) |
 | X3 text layers and 1-bit bitmaps (two layers, a font cache each) | 1,062 | 678 | +2 RAMB36 | 0 | 2 (layers) |
 | X4 opaque colour 0 | 37 | 2 | 0 | 0 | 3 (layers) |
+| X5 pixel blitter (PIXCOPY, PIXFILL) | 792 | 120 | 0 | 0 | 4 (the DMA engine) |
 | X6 maths unit | 237 | 125 | 0 | 1 | 5 |
 | X7 port offsets (a second block copy per port) | 425 | 174 | 0 | 0 | 6 |
 
@@ -112,8 +113,11 @@ the same with `$69` (14,056 LUTs: the X1-X7 rows above came from a
 `$69` build of 14,028, inside Yosys's noise). X3 is `$6F` (15,737 LUTs,
 7,347 flip-flops) less `$6B` measured again at the same time (14,675 LUTs,
 6,669 flip-flops); its font cache is a 4 KB block RAM per layer, and the
-eight more setup bytes per layer are 128 of its flip-flops. X5 and X8 are
-not built yet. A layer in an extended mode (mode bits 5-6) that the build does not
+eight more setup bytes per layer are 128 of its flip-flops. X5 is `$7F`
+(16,879 LUTs, 7,467 flip-flops) less `$6F` measured again at the same time
+(16,087 LUTs, 7,347 flip-flops; Yosys puts a few hundred LUTs more on the
+same `$6F` design than it did at X3); 654 of its LUTs are in the `vicx`
+block, the destination cache and the pixel step. X8 is not built yet. A layer in an extended mode (mode bits 5-6) that the build does not
 have draws nothing.
 
 Vivado's own per-block report (`util_hier.txt`) moves logic across block

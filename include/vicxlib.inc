@@ -170,6 +170,19 @@ inner:  lda #<(value)
         sta VICX_P0_DATA
 .endmacro
 
+; Write bytes 28-30 of DMA descriptor n (v2 pixel blitter, X5): the depth,
+; raster operation and skip bit, then the first source and destination
+; pixel.  Uses A.
+.macro DMA_PIX n, mode, spix, dpix
+        VICX_P0_SET VICX_DMADESC + (n) * 32 + VICX_D_PIXMODE, VICX_STEP_1
+        lda #(mode)
+        sta VICX_P0_DATA
+        lda #(spix)
+        sta VICX_P0_DATA
+        lda #(dpix)
+        sta VICX_P0_DATA
+.endmacro
+
 ; Wait until the DMA engine is idle.  Uses A.
 .macro DMA_WAIT
         .local w

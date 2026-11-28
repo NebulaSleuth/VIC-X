@@ -29,6 +29,7 @@ for tb in ../tb/tb_*.vhd; do
     $GHDL -e $FLAGS "$name"
     run "$name"
 done
+run tb_vicx_dma -gPIX=true
 run tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=16
 run tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=40
 run tb_vicx_step2 -gEXT=true

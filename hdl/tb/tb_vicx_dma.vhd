@@ -12,6 +12,10 @@
 -- the register space (palette entries 0-15 and above), XRAM wrapping,
 -- overlapping copies, reserved operations, starts while busy, the CPU halt,
 -- and a port's copy seeing a DMA write.
+-- With PIX (CAP_FEAT2 bit 4, X5) also the pixel blitter, PIXCOPY and
+-- PIXFILL: every depth and raster operation, first pixels inside the byte,
+-- skip, overlap both ways, mirror, signed strides, the wrap at 128 KB,
+-- spaces it refuses, a list entry, and a copy while a layer fetches.
 -- Run with hdl/run_sim.sh; prints PASS or the failures and exits 1.
 
 library ieee;
@@ -21,6 +25,9 @@ use std.env.all;
 use work.vicx_pkg.all;
 
 entity tb_vicx_dma is
+    generic (
+        PIX : boolean := false      -- v2 pixel blitter (X5, CAP_FEAT2 bit 4)
+    );
 end entity;
 
 architecture sim of tb_vicx_dma is
@@ -128,6 +135,14 @@ architecture sim of tb_vicx_dma is
         return hex(std_logic_vector(to_unsigned(n, 4 * digits)));
     end function;
 
+    -- port offsets and the maths unit; with PIX the pixel blitter
+    function feat2_of(px : boolean) return std_logic_vector is
+    begin
+        if px then return x"70"; end if;
+        return x"60";
+    end function;
+    constant FEAT2 : std_logic_vector(7 downto 0) := feat2_of(PIX);
+
 begin
 
     clk <= not clk after 5 ns when not done;
@@ -140,7 +155,7 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"0A", CAP_BLIT => x"1F",
-                     CAP_FEAT2 => x"60", EXT_VRAM => true)    -- DMA and port offsets (no layers, so no X4)
+                     CAP_FEAT2 => FEAT2, EXT_VRAM => true)    -- DMA and port offsets (no layers, so no X4)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
@@ -346,9 +361,11 @@ begin
         procedure desc(n : natural; op, spaces : natural; src, dst : natural;
                        w : natural; hgt : natural := 0; ss : natural := 0; ds : natural := 0;
                        fill : natural := 0; tr : natural := 0; nxt : natural := 255;
-                       tbl : natural := 0; xs : natural := 0; ys : natural := 0) is
+                       tbl : natural := 0; xs : natural := 0; ys : natural := 0;
+                       pm : natural := 0; spx : natural := 0; dpx : natural := 0) is
             variable b : desc_t := (others => 0);
         begin
+            b(28) := pm; b(29) := spx; b(30) := dpx;
             b(0) := op; b(1) := spaces;
             for k in 0 to 3 loop
                 b(2 + k) := (src / (256 ** k)) mod 256;
@@ -372,10 +389,12 @@ begin
         procedure lst(lb : natural; k : natural; op, spaces : natural; src, dst : natural;
                       w : natural; hgt : natural := 0; ss : natural := 0; ds : natural := 0;
                       fill : natural := 0; tr : natural := 0;
-                      tbl : natural := 0; xs : natural := 0; ys : natural := 0) is
+                      tbl : natural := 0; xs : natural := 0; ys : natural := 0;
+                      pm : natural := 0; spx : natural := 0; dpx : natural := 0) is
             variable b : desc_t := (others => 0);
             variable a : natural;
         begin
+            b(28) := pm; b(29) := spx; b(30) := dpx;
             b(0) := op; b(1) := spaces;
             for j in 0 to 3 loop
                 b(2 + j) := (src / (256 ** j)) mod 256;
@@ -432,6 +451,11 @@ begin
             variable ta   : natural;
             variable dd   : desc_t;                 -- the descriptor being run
             variable la, lk : natural;              -- list: entry address, count
+            -- the pixel blitter: bits a pixel, pixels a byte, first pixels,
+            -- pixel in the row, its byte and bit position, values
+            variable bits, ppb, sp0, dp0, px, pa, pos : natural;
+            variable pv, pdv, pb : unsigned(7 downto 0);
+            variable pskip : boolean;
         begin
             irq_want := false;
             n := n0;
@@ -482,7 +506,57 @@ begin
                 end if;
                 sxs := dd(24) + 256 * dd(25);
                 sys := dd(26) + 256 * dd(27);
-                if not (op > 6 or dsp = 3 or (op /= 1 and ssp = 3)) then
+                if PIX and (op = 7 or op = 8) then
+                    -- PIXCOPY / PIXFILL (VICE dma_pixel): VRAM only, a pixel
+                    -- at a time, the leftmost in the high bits
+                    if dsp = 1 and (op = 8 or ssp = 1) then
+                        bits := 2 ** (dd(28) mod 4);
+                        ppb  := 8 / bits;
+                        sp0  := dd(29) mod ppb;
+                        dp0  := dd(30) mod ppb;
+                        ssi := sst; dsi := dst2;
+                        if ssi >= 32768 then ssi := ssi - 65536; end if;
+                        if dsi >= 32768 then dsi := dsi - 65536; end if;
+                        mir := (dd(1) / 64) mod 2 = 1;
+                        bwd := dd(1) >= 128;
+                        for rr in 0 to hh - 1 loop
+                            if bwd then r := hh - 1 - rr; else r := rr; end if;
+                            if twod then
+                                s0 := (src + r * ssi) mod 16777216; t0 := (dst + r * dsi) mod 16777216;
+                            else
+                                s0 := src; t0 := dst;
+                            end if;
+                            for ii in 0 to w - 1 loop
+                                if bwd then i := w - 1 - ii; else i := ii; end if;
+                                pskip := false;
+                                if op = 7 then
+                                    px  := sp0 + i;
+                                    pa  := (s0 + px / ppb) mod VRAM_SZ;
+                                    pos := (ppb - 1 - px mod ppb) * bits;
+                                    pv  := to_unsigned((ref.get(1, pa) / 2 ** pos) mod 2 ** bits, 8);
+                                    pskip := (dd(28) / 16) mod 2 = 1 and to_integer(pv) = tr mod 2 ** bits;
+                                else
+                                    pv := to_unsigned(fill mod 2 ** bits, 8);
+                                end if;
+                                if not pskip then
+                                    if mir then px := dp0 + w - 1 - i; else px := dp0 + i; end if;
+                                    pa  := (t0 + px / ppb) mod VRAM_SZ;
+                                    pos := (ppb - 1 - px mod ppb) * bits;
+                                    pb  := to_unsigned(ref.get(1, pa), 8);
+                                    pdv := to_unsigned((to_integer(pb) / 2 ** pos) mod 2 ** bits, 8);
+                                    case (dd(28) / 4) mod 4 is
+                                        when 1 => pv := pv or pdv;
+                                        when 2 => pv := pv and pdv;
+                                        when 3 => pv := pv xor pdv;
+                                        when others => null;
+                                    end case;
+                                    ref.put(1, pa, to_integer(pb) - to_integer(pdv) * 2 ** pos +
+                                                   to_integer(pv) * 2 ** pos);
+                                end if;
+                            end loop;
+                        end loop;
+                    end if;
+                elsif not (op > 6 or dsp = 3 or (op /= 1 and ssp = 3)) then
                     -- signed strides; mirror: byte i to w - 1 - i; backwards:
                     -- last row first, each row from its last byte
                     ssi := sst; dsi := dst2;
@@ -702,8 +776,12 @@ begin
 
         -- expand and masked expand
         rd(16#D05B#, v);
-        if v /= x"1F" then
-            fail("CAP_BLIT $" & hex(v) & ", want $1F");
+        if (v /= x"1F" and not PIX) or (v /= x"3F" and PIX) then
+            fail("CAP_BLIT $" & hex(v) & ", want $1F, or $3F with the pixel blitter");
+        end if;
+        rd(16#D05C#, v);
+        if v /= FEAT2 then
+            fail("CAP_FEAT2 $" & hex(v) & ", want $" & hex(FEAT2));
         end if;
         desc(0, 3, 2 + 1 * 4, 16#012345#, 16#06003#, 1003, fill => 16#A1#, tr => 16#B2#);
         run(0, "expand XRAM to VRAM, 1003 pixels");
@@ -778,6 +856,51 @@ begin
         list_at(16#1FFF0#);
         run(1, "list wrapping at the top of VRAM", c64 => true, list => true);
 
+        -- the pixel blitter (X5): +28 depth (bits 0-1) + raster operation
+        -- * 4 + skip * 16; +29, +30 the first pixels (unused bits set on
+        -- purpose).  Without PIX these are reserved operations: nothing.
+        for dep in 0 to 3 loop
+            for rop in 0 to 3 loop
+                desc(rop mod 4, 7, 1 + 1 * 4, 16#0A000# + 64 * dep + 7 * rop, 16#0B000# + 512 * dep + 64 * rop,
+                     37 + 3 * rop, pm => dep + 4 * rop, spx => (16#F8# + 3 * dep + rop) mod 256, dpx => 16#A0# + 5 * rop + dep);
+                run(rop mod 4, "PIXCOPY depth " & integer'image(dep) & ", operation " & integer'image(rop));
+            end loop;
+            desc(1, 8, 1 + 1 * 4, 0, 16#0B000# + 512 * dep + 300, 29, fill => 16#C5#, pm => dep + 4 * 3, dpx => 16#FF#);
+            run(1, "PIXFILL XOR, depth " & integer'image(dep));
+            desc(2, 7, 1 + 1 * 4, 16#0A100# + 16 * dep, 16#0B000# + 512 * dep + 400, 50, tr => 16#E1#,
+                 pm => dep + 16, spx => 1, dpx => 6);
+            run(2, "PIXCOPY skipping, depth " & integer'image(dep));
+        end loop;
+        desc(0, 7, 1 + 1 * 4 + 16, 16#0A200#, 16#0C003#, 61, 9, 40, 80, pm => 0, spx => 5, dpx => 2);
+        run(0, "2D PIXCOPY 1-bit, strides 40 and 80");
+        desc(1, 7, 1 + 1 * 4 + 16 + 64, 16#0A300#, 16#0C800#, 23, 7, 16#FFF0#, 64, pm => 1 + 4, spx => 3, dpx => 1);
+        run(1, "2D PIXCOPY 2-bit OR, mirrored, negative source stride");
+        desc(2, 7, 1 + 1 * 4, 16#0C003#, 16#0C003#, 77, pm => 0, spx => 0, dpx => 3);
+        run(2, "PIXCOPY 1-bit over itself 3 pixels right, forwards");
+        desc(3, 7, 1 + 1 * 4 + 128, 16#0C803#, 16#0C803#, 77, pm => 0, spx => 1, dpx => 6);
+        run(3, "PIXCOPY 1-bit over itself 5 pixels right, backwards");
+        desc(0, 7, 1 + 1 * 4 + 16 + 128, 16#0C000#, 16#0C050#, 40, 6, 80, 80, pm => 2, spx => 1, dpx => 0);
+        run(0, "2D PIXCOPY 4-bit backwards, rows overlapping");
+        desc(1, 7, 1 + 1 * 4 + 16 + 64 + 128, 16#0A000#, 16#0D000#, 19, 5, 40, 16#FFB0#, pm => 3 + 8, spx => 7, dpx => 7);
+        run(1, "2D PIXCOPY 8-bit AND, mirrored, backwards, negative destination stride");
+        desc(2, 8, 1 * 4 + 16 + 64 + 128, 0, 16#0D400#, 13, 4, 0, 40, fill => 16#0D#, pm => 1, dpx => 3);
+        run(2, "2D PIXFILL 2-bit, mirrored and backwards");
+        desc(3, 8, 1 * 4, 0, 16#1FFFE#, 40, fill => 16#01#, pm => 0, dpx => 5);
+        run(3, "PIXFILL 1-bit across the top of VRAM: wraps to 0, not the registers", check_regs => true);
+        desc(0, 7, 1 + 1 * 4, 16#1FFFF#, 16#0D800#, 9, pm => 2, spx => 1);
+        run(0, "PIXCOPY 4-bit from the top of VRAM, wrapping");
+        desc(1, 7, 0 + 1 * 4, 16#C000#, 16#0DA00#, 20, pm => 3);
+        run(1, "PIXCOPY from C64 RAM: nothing");
+        desc(2, 8, 1 + 2 * 4, 0, 16#070000#, 20, fill => 16#FF#, pm => 3);
+        run(2, "PIXFILL to XRAM: nothing");
+        desc(3, 8, 3 + 1 * 4, 0, 16#0DA00#, 0, fill => 16#FF#, pm => 3);
+        run(3, "PIXFILL width 0 (source space 3 ignored): nothing");
+        lst(16#09E00#, 0, 8, 1 * 4, 0, 16#0DB00#, 11, fill => 16#03#, pm => 1, dpx => 2);
+        lst(16#09E00#, 1, 7, 1 + 1 * 4, 16#0DB00#, 16#0DB10#, 11, pm => 1 + 12, spx => 2, dpx => 3);
+        lst_end(16#09E00#, 2);
+        list_at(16#09E00#);
+        run(0, "list: PIXFILL, then PIXCOPY XOR of it", list => true);
+
         -- a DMA write reaches a port's copy of its block
         port_set(0, 16#05000#);
         rd(16#D04F#, v);                    -- port 0 now holds $05001's block
@@ -823,6 +946,8 @@ begin
         run(0, "64,000-byte copy XRAM to VRAM with the layer on");
         desc(0, 0, 2 + 1 * 4, 16#050000#, 16#20040#, 960);
         run(0, "palette fade copy with the layer on", check_regs => true);
+        desc(0, 7, 1 + 1 * 4 + 16, 16#10000#, 16#10141#, 2400, 25, 320, 320, pm => 0 + 12, spx => 3, dpx => 6);
+        run(0, "2D PIXCOPY 1-bit XOR, 60,000 pixels, with the layer on");
         wr(16#D048#, 0);
 
         -- XRAM windows: W0 page $123 at $A000, W1 page $7FF at $2000, then
