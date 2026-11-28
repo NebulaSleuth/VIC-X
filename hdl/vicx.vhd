@@ -114,6 +114,10 @@
 --   CAP_FEAT2 bit 1, 2-bit bitmaps (X2), with bitmaps: layer mode bits
 --   5-6 = 01, four pixels a byte; pixel p is entry bank * 16 + group * 4
 --   + p, the group in bits 4-5 of +14 (vicx_layer).
+--   CAP_FEAT2 bit 2, text layers and 1-bit bitmaps (X3), with layers: mode
+--   bits 5-6 = 10 a text layer of 8x8 cells with an attribute byte each and
+--   a hardware cursor, its character set read into a font cache in each
+--   layer at the start of every frame; 11 a 1-bit bitmap (vicx_layer).
 --   CAP_FEAT2 bit 3, opaque colour 0 (X4): layer mode bit 4 makes the
 --   layer's colour 0 opaque: palette entry 0, or a 4-bit bank's entry 0
 --   (vicx_layer).
@@ -167,8 +171,9 @@ entity vicx is
         -- expand and masked expand
         CAP_BLIT     : std_logic_vector(7 downto 0) := x"00";
         -- v2 features (CAP_FEAT2, $D05C); so far bit 0 hires layers (X1),
-        -- bit 1 2-bit bitmaps (X2), bit 3 opaque colour 0 (X4), bit 5 maths
-        -- unit (X6) and bit 6 port offsets (X7)
+        -- bit 1 2-bit bitmaps (X2), bit 2 text layers and 1-bit bitmaps
+        -- (X3), bit 3 opaque colour 0 (X4), bit 5 maths unit (X6) and bit 6
+        -- port offsets (X7)
         CAP_FEAT2    : std_logic_vector(7 downto 0) := x"00";
         EXT_VRAM     : boolean := false;        -- VRAM through the vx_* port
         -- where the vx_* port finds each space (SDRAM byte addresses)
@@ -385,10 +390,13 @@ architecture rtl of vicx is
         and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
     constant HAS_BMP2 : boolean := CAP_FEAT2(1) = '1'      -- v2 (X2), only
         and CAP_FEAT(1) = '1';                             -- with bitmaps
+    constant HAS_TEXT : boolean := CAP_FEAT2(2) = '1'      -- v2 (X3), only
+        and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
     -- CAP_FEAT2 as read: only the features this build has
     constant FEAT2_CAPS : std_logic_vector(7 downto 0) :=
         (0 => CAP_FEAT2(0) and (CAP_FEAT(0) or CAP_FEAT(1)),
          1 => CAP_FEAT2(1) and CAP_FEAT(1),
+         2 => CAP_FEAT2(2) and (CAP_FEAT(0) or CAP_FEAT(1)),
          3 => CAP_FEAT2(3) and (CAP_FEAT(0) or CAP_FEAT(1)), 5 => CAP_FEAT2(5), 6 => CAP_FEAT2(6), others => '0');
     -- block copies in use: one per port, and with offsets one more per port
     constant NVIEW    : natural := 2 + 2 * boolean'pos(HAS_OFS);
@@ -515,9 +523,9 @@ architecture rtl of vicx is
     signal line_ctrl  : std_logic_vector(4 downto 0) := (others => '0');
     signal rgb_q      : std_logic_vector(23 downto 0) := (others => '0');
 
-    -- layer setups as last written ($20800 and $20820, bytes 0-14), and
-    -- the layer order ($20840)
-    type lset_t is array (0 to 1) of std_logic_vector(119 downto 0);
+    -- layer setups as last written ($20800 and $20820, bytes 0-14; 15-22
+    -- with text layers, X3), and the layer order ($20840)
+    type lset_t is array (0 to 1) of std_logic_vector(183 downto 0);
     signal l_set      : lset_t := (others => (others => '0'));
     signal s_order    : std_logic_vector(7 downto 0) := (others => '0');
     constant HAS_TILES : boolean := CAP_FEAT(0) = '1';
@@ -845,10 +853,10 @@ begin
     gen_layers : for n in 0 to 1 generate
         lay : entity work.vicx_layer
             generic map (HAS_TILES => HAS_TILES, HAS_BMP => HAS_BMP, HAS_OPQ => HAS_OPQ,
-                         HAS_HIRES => HAS_HIRES, HAS_BMP2 => HAS_BMP2)
+                         HAS_HIRES => HAS_HIRES, HAS_BMP2 => HAS_BMP2, HAS_TEXT => HAS_TEXT)
             port map (
                 clk => clk, reset => reset,
-                line_start => line_start, enable => ctrl(n),
+                frame_start => frame_start, line_start => line_start, enable => ctrl(n),
                 win_y => win_y, in_win => in_win, width => win_w, setup => l_set(n),
                 f_req => u_req(n), f_addr => u_addr(n), f_gnt => u_gnt(n),
                 f_valid => u_valid(n), f_data => u_data, f_busy => u_busy(n),
@@ -1248,7 +1256,7 @@ begin
         begin
             if ra(11 downto 6) = "100000" then          -- layer setups
                 q := to_integer(ra(5 downto 5));
-                for b in 0 to 14 loop
+                for b in 0 to 14 + 8 * boolean'pos(HAS_TEXT) loop
                     if to_integer(ra(4 downto 0)) = b then
                         l_set(q)(8 * b + 7 downto 8 * b) <= d;
                     end if;

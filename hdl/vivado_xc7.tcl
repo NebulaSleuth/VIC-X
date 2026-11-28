@@ -11,7 +11,7 @@
 # summary.txt). PART e.g. xc7a50tfgg484-1 or xc7a100tfgg484-1. Generics not
 # given keep the MiSTer build's values (VRAM_BITS 17, EXT_VRAM true,
 # CAP_SPR 128, CAP_SPRLINE 32, CAP_FEAT 1F, CAP_BLIT 1F,
-# CAP_FEAT2 6B); vectors in hex,
+# CAP_FEAT2 6F); vectors in hex,
 # e.g. CAP_FEAT=07. On Windows write CAP_FEAT:07 instead: vivado.bat splits
 # its arguments at '='.
 #
@@ -27,7 +27,7 @@ set here [file dirname [file normalize [info script]]]
 set out  [file join $here build vivado $name]
 file mkdir $out
 
-array set g {VRAM_BITS 17 EXT_VRAM true CAP_SPR 128 CAP_SPRLINE 32 CAP_FEAT 1F CAP_BLIT 1F CAP_FEAT2 6B}
+array set g {VRAM_BITS 17 EXT_VRAM true CAP_SPR 128 CAP_SPRLINE 32 CAP_FEAT 1F CAP_BLIT 1F CAP_FEAT2 6F}
 foreach a [lrange $argv 3 end] {
     # NAME=VALUE, or NAME:VALUE when run through vivado.bat, which splits
     # its arguments at '='

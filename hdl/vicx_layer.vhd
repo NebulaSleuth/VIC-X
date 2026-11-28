@@ -25,7 +25,8 @@
 -- v2 hires (X1, HAS_HIRES, mode bit 7): x counts half C64 pixels (window
 -- pixel * 2 + the half), and a hires layer has a pixel for each, so a
 -- line has up to 768 of them; a lores layer shows the same pixel for both
--- halves.  Hires is for 4-bit bitmaps and 4-bit 16x16 tiles; with an 8-bit
+-- halves.  Hires is for 4-bit bitmaps, 4-bit 16x16 tiles and the extended
+-- modes (2- and 1-bit bitmaps, text); with an 8-bit
 -- mode or 8x8 tiles the layer draws nothing (reserved: 8x8 tiles would need
 -- a VRAM block per tile, more than external VRAM gives in time).  The line
 -- buffer is 128 words with hires, 64 without.
@@ -35,7 +36,17 @@
 -- HAS_BMP2): four pixels a byte, the left one in bits 7-6, pixel p entry
 -- bank * 16 + group * 4 + p (group: bits 4-5 of +14); a block is 32
 -- pixels, four words.  Bits 0-2 are ignored with it, and hires works.
--- 10 (text) and 11 (1-bit bitmap) are X3, not built here.
+--
+-- 10 and 11 are X3 (HAS_TEXT).  11, the 1-bit bitmap: eight pixels a
+-- byte, bit 7 the left one, set pixels entry +14, clear ones +15; a block
+-- is 64 pixels, eight words.  10, the text layer: 8x8 cells, a word each.
+-- For each cell its character (screen matrix at the base) and attribute
+-- (attribute base, +16-+18) come from two one-block caches, and its glyph
+-- from the font cache: 512 words of 64 bits, a character each, filled at
+-- the start of every frame (frame_start) from the tile base if the layer
+-- is in text mode then, while the layer has no line to fetch.  The blink
+-- phase moves on at frame_start (+22).  Follows text_frame and layer_line
+-- in the VICE fork.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -47,18 +58,20 @@ entity vicx_layer is
         HAS_BMP   : boolean := true;
         HAS_OPQ   : boolean := false;     -- v2 (X4): opaque colour 0
         HAS_HIRES : boolean := false;     -- v2 (X1): hires layers
-        HAS_BMP2  : boolean := false      -- v2 (X2): 2-bit bitmaps
+        HAS_BMP2  : boolean := false;     -- v2 (X2): 2-bit bitmaps
+        HAS_TEXT  : boolean := false      -- v2 (X3): text layers, 1-bit bitmaps
     );
     port (
         clk        : in  std_logic;
         reset      : in  std_logic;
 
+        frame_start : in std_logic;                        -- raster line 0
         line_start : in  std_logic;
         enable     : in  std_logic;                        -- CTRL bit, this line
         win_y      : in  unsigned(8 downto 0);             -- window line
         in_win     : in  std_logic;                        -- the line is in the window
         width      : in  unsigned(8 downto 0);             -- window width (320-384)
-        setup      : in  std_logic_vector(119 downto 0);   -- bytes 0-14, byte n at 8n
+        setup      : in  std_logic_vector(183 downto 0);   -- bytes 0-22, byte n at 8n
 
         f_req      : out std_logic;
         f_addr     : out unsigned(13 downto 0);            -- VRAM block (address / 8)
@@ -76,13 +89,14 @@ end entity;
 
 architecture rtl of vicx_layer is
 
-    type st_t is (S_IDLE, S_BMP, S_ENTRY, S_ROW, S_WRITE, S_DONE);
+    type st_t is (S_IDLE, S_BMP, S_ENTRY, S_ROW, S_WRITE, S_TCELL, S_TFONT, S_TGLYPH, S_DONE);
+    type fc_t is array (0 to 511) of std_logic_vector(63 downto 0);
     type row_t is array (0 to 15) of std_logic_vector(7 downto 0);
     -- line buffer words: 768 hires pixels need 96 (+1 for the offset)
     constant NW      : natural := 64 + 64 * boolean'pos(HAS_HIRES);
     type pbuf_t is array (0 to NW - 1) of std_logic_vector(63 downto 0);
 
-    function sbyte(s : std_logic_vector(119 downto 0); n : natural) return std_logic_vector is
+    function sbyte(s : std_logic_vector(183 downto 0); n : natural) return std_logic_vector is
         variable r : std_logic_vector(7 downto 0);
     begin
         r := s(8 * n + 7 downto 8 * n);
@@ -106,7 +120,10 @@ architecture rtl of vicx_layer is
     signal l_b2      : std_logic := '0';   -- v2 (X2): 2-bit bitmap
     signal l_grp     : std_logic_vector(1 downto 0) := (others => '0');   -- its group
     signal l_opq     : std_logic := '0';   -- v2 (X4): colour 0 is opaque
-    signal l_off     : unsigned(4 downto 0) := (others => '0');    -- display offset
+    signal l_b1      : std_logic := '0';   -- v2 (X3): 1-bit bitmap
+    signal l_fg      : std_logic_vector(7 downto 0) := (others => '0');   -- its colours,
+    signal l_bg      : std_logic_vector(7 downto 0) := (others => '0');   -- and text's background
+    signal l_off     : unsigned(5 downto 0) := (others => '0');    -- display offset
     signal l_n       : natural range 0 to 128 := 0;    -- blocks (bitmap) or tiles
     signal l_blk0    : unsigned(13 downto 0) := (others => '0');
     signal l_mrow    : unsigned(16 downto 0) := (others => '0');    -- map row start
@@ -139,8 +156,36 @@ architecture rtl of vicx_layer is
     signal pb_wd     : std_logic_vector(63 downto 0) := (others => '0');
     signal pb_we2    : std_logic := '0';               -- second word of a 16-wide row
     signal pb_wd2    : std_logic_vector(63 downto 0) := (others => '0');
-    signal b2dat     : std_logic_vector(31 downto 0) := (others => '0');   -- 2-bit: bytes 4-7, for words 3, 4
-    signal wrem      : natural range 0 to 3 := 0;      -- words still to write after this one
+    -- a 2-bit block's bytes 4-7 (words 3, 4), a 1-bit block's bytes 2-7
+    constant BDW     : natural := 32 + 16 * boolean'pos(HAS_TEXT);
+    signal bdat      : std_logic_vector(BDW - 1 downto 0) := (others => '0');
+    signal wrem      : natural range 0 to 7 := 0;      -- words still to write after this one
+
+    -- text (X3): this line's cells, the two one-block caches, the glyph
+    signal l_astart  : unsigned(16 downto 0) := (others => '0');   -- attribute row start
+    signal l_c0      : unsigned(9 downto 0) := (others => '0');    -- first cell's column
+    signal l_cur     : std_logic := '0';                           -- the cursor is on this line
+    signal l_curx    : unsigned(7 downto 0) := (others => '0');
+    signal l_shown   : std_logic := '1';                           -- blink phase, this line
+    signal tc_ch     : std_logic_vector(7 downto 0) := (others => '0');
+    signal tc_at     : std_logic_vector(7 downto 0) := (others => '0');
+    signal ta_valid  : std_logic := '0';
+    signal ta_blk    : unsigned(13 downto 0) := (others => '0');
+    signal ta_data   : std_logic_vector(63 downto 0) := (others => '0');
+    signal t_wanta   : std_logic := '0';                           -- the block asked for is attributes
+
+    -- the font cache and its load, and the blink
+    signal fc_we     : std_logic := '0';
+    signal fc_wa     : unsigned(8 downto 0) := (others => '0');
+    signal fc_wd     : std_logic_vector(63 downto 0) := (others => '0');
+    signal fc_ra     : unsigned(8 downto 0) := (others => '0');
+    signal fc_q      : std_logic_vector(63 downto 0) := (others => '0');
+    signal ld_on     : std_logic := '0';
+    signal ld_k      : unsigned(8 downto 0) := (others => '0');
+    signal ld_blk0   : unsigned(13 downto 0) := (others => '0');
+    signal bl_p      : unsigned(7 downto 0) := (others => '0');
+    signal bl_cnt    : unsigned(7 downto 0) := (others => '0');
+    signal bl_on     : std_logic := '1';
     signal pb_ra     : unsigned(6 downto 0);
     signal pb_q      : std_logic_vector(63 downto 0) := (others => '0');
 
@@ -188,6 +233,21 @@ architecture rtl of vicx_layer is
         return r;
     end function;
 
+    -- eight 1-bit pixels (X3) as a word, bit 7 the first: set fg, clear bg
+    function dec1(d : std_logic_vector(7 downto 0); fg, bg : std_logic_vector(7 downto 0))
+        return std_logic_vector is
+        variable r : std_logic_vector(63 downto 0);
+    begin
+        for i in 0 to 7 loop
+            if d(7 - i) = '1' then
+                r(8 * i + 7 downto 8 * i) := fg;
+            else
+                r(8 * i + 7 downto 8 * i) := bg;
+            end if;
+        end loop;
+        return r;
+    end function;
+
 begin
 
     f_req  <= req_r;
@@ -208,6 +268,22 @@ begin
             pb_q <= pbuf(to_integer(pb_ra) mod NW);
         end if;
     end process;
+
+    -- the font cache (X3): written as the load's blocks come, read a word
+    -- (a character) a clock later
+    gen_fc : if HAS_TEXT generate
+        signal fc : fc_t := (others => (others => '0'));
+    begin
+        fc_mem : process (clk)
+        begin
+            if rising_edge(clk) then
+                if fc_we = '1' then
+                    fc(to_integer(fc_wa)) <= fc_wd;
+                end if;
+                fc_q <= fc(to_integer(fc_ra));
+            end if;
+        end process;
+    end generate;
 
     fetch : process (clk)
         variable ea      : unsigned(16 downto 0);
@@ -232,10 +308,18 @@ begin
         variable got     : boolean;
         variable dat     : std_logic_vector(63 downto 0);
         variable wd      : natural range 0 to 128;
+        variable yy      : unsigned(9 downto 0);
+        variable prod    : unsigned(20 downto 0);
+        variable lyt     : unsigned(12 downto 0);
+        variable rr      : unsigned(9 downto 0);
+        variable ma      : unsigned(16 downto 0);
+        variable g       : std_logic_vector(7 downto 0);
+        variable p       : unsigned(7 downto 0);
     begin
         if rising_edge(clk) then
             pb_we  <= '0';
             pb_we2 <= '0';
+            fc_we  <= '0';
             got    := false;
             wd     := words;
 
@@ -259,12 +343,16 @@ begin
                 pb_we2 <= '1';
                 pb_wa  <= pb_wa + 1;
                 wd     := wd + 1;
-                if HAS_BMP2 and pb_we2 = '1' then
+                if HAS_TEXT and l_b1 = '1' and pb_we2 = '1' then
+                    -- 1-bit: word 2 (or later) is being written; the next
+                    pb_wd2 <= dec1(bdat(7 downto 0), l_fg, l_bg);
+                    bdat   <= x"00" & bdat(BDW - 1 downto 8);
+                elsif HAS_BMP2 and pb_we2 = '1' then
                     -- 2-bit: word 2 (or 3) is being written; decode the next
-                    pb_wd2 <= dec2(b2dat(15 downto 0), l_bank, l_grp, l_opq);
-                    b2dat  <= x"0000" & b2dat(31 downto 16);
+                    pb_wd2 <= dec2(bdat(15 downto 0), l_bank, l_grp, l_opq);
+                    bdat   <= x"0000" & bdat(BDW - 1 downto 16);
                 end if;
-                if HAS_BMP2 and wrem > 1 then
+                if (HAS_BMP2 or HAS_TEXT) and wrem > 1 then
                     wrem <= wrem - 1;
                 elsif k + 1 = l_n then
                     st <= S_DONE;
@@ -285,6 +373,16 @@ begin
                             pb_wa <= to_unsigned(k, 7);
                             pb_wd <= dat;
                             wd    := wd + 1;
+                        elsif HAS_TEXT and l_b1 = '1' then
+                            -- 1-bit: 64 pixels, eight words of a byte each;
+                            -- words 1 and 2 now, the others as they go in
+                            pb_we  <= '1';
+                            pb_wa  <= to_unsigned(8 * k, 7);
+                            pb_wd  <= dec1(dat(7 downto 0), l_fg, l_bg);
+                            pb_wd2 <= dec1(dat(15 downto 8), l_fg, l_bg);
+                            bdat   <= dat(BDW + 15 downto 16);
+                            wrem   <= 7;
+                            wd     := wd + 1;
                         elsif HAS_BMP2 and l_b2 = '1' then
                             -- 2-bit: 32 pixels, four words of two bytes each;
                             -- words 1 and 2 now, 3 and 4 decoded as they go in
@@ -292,7 +390,7 @@ begin
                             pb_wa  <= to_unsigned(4 * k, 7);
                             pb_wd  <= dec2(dat(15 downto 0), l_bank, l_grp, l_opq);
                             pb_wd2 <= dec2(dat(31 downto 16), l_bank, l_grp, l_opq);
-                            b2dat  <= dat(63 downto 32);
+                            bdat   <= std_logic_vector(resize(unsigned(dat(63 downto 32)), BDW));
                             wrem   <= 3;
                             wd     := wd + 1;
                         else
@@ -445,6 +543,95 @@ begin
                         req_r  <= '1';
                     end if;
 
+                when S_TCELL =>
+                    -- text (X3): cell k's character and attribute, from the
+                    -- two block caches; then its glyph from the font cache
+                    if not HAS_TEXT then
+                        null;
+                    elsif got then
+                        if t_wanta = '1' then
+                            ta_blk   <= addr_r;
+                            ta_data  <= dat;
+                            ta_valid <= '1';
+                        else
+                            mc_blk   <= addr_r;
+                            mc_data  <= dat;
+                            mc_valid <= '1';
+                        end if;
+                    else
+                        ma := l_mrow + to_unsigned(k, 17);
+                        ea := l_astart + to_unsigned(k, 17);
+                        if mc_valid = '0' or mc_blk /= ma(16 downto 3) then
+                            if waiting = '0' and req_r = '0' and f_gnt = '0' then
+                                addr_r  <= ma(16 downto 3);
+                                t_wanta <= '0';
+                                req_r   <= '1';
+                            end if;
+                        elsif ta_valid = '0' or ta_blk /= ea(16 downto 3) then
+                            if waiting = '0' and req_r = '0' and f_gnt = '0' then
+                                addr_r  <= ea(16 downto 3);
+                                t_wanta <= '1';
+                                req_r   <= '1';
+                            end if;
+                        else
+                            g  := mc_data(8 * to_integer(ma(2 downto 0)) + 7 downto 8 * to_integer(ma(2 downto 0)));
+                            eb := ta_data(8 * to_integer(ea(2 downto 0)) + 7 downto 8 * to_integer(ea(2 downto 0)));
+                            tc_ch <= g;
+                            tc_at <= eb;
+                            fc_ra <= unsigned(std_logic_vector'(eb(7) & g));
+                            st    <= S_TFONT;
+                        end if;
+                    end if;
+
+                when S_TFONT =>
+                    -- the font cache reads the address set last clock
+                    st <= S_TGLYPH;
+
+                when S_TGLYPH =>
+                    -- the glyph's row, then underline, blink, reverse, cursor
+                    if HAS_TEXT then
+                        g := fc_q(8 * to_integer(l_py(2 downto 0)) + 7 downto 8 * to_integer(l_py(2 downto 0)));
+                        if tc_at(5) = '1' and l_py(2 downto 0) = "111" then
+                            g := x"FF";
+                        end if;
+                        if tc_at(4) = '1' and l_shown = '0' then
+                            g := x"00";
+                        end if;
+                        if tc_at(6) = '1' then
+                            g := not g;
+                        end if;
+                        if l_cur = '1' and l_c0 + to_unsigned(k, 10) = resize(l_curx, 10) then
+                            g := not g;
+                        end if;
+                        pb_we <= '1';
+                        pb_wa <= to_unsigned(k, 7);
+                        pb_wd <= dec1(g, l_bank & tc_at(3 downto 0), l_bg);
+                        wd    := wd + 1;
+                        if k + 1 = l_n then
+                            st <= S_DONE;
+                        else
+                            k  <= k + 1;
+                            st <= S_TCELL;
+                        end if;
+                    end if;
+
+                when S_IDLE | S_DONE =>
+                    -- no line to fetch: the font cache's load
+                    if HAS_TEXT and ld_on = '1' then
+                        if got then
+                            fc_we <= '1';
+                            fc_wa <= ld_k;
+                            fc_wd <= dat;
+                            ld_k  <= ld_k + 1;
+                            if ld_k = 511 then
+                                ld_on <= '0';
+                            end if;
+                        elsif waiting = '0' and req_r = '0' and f_gnt = '0' then
+                            addr_r <= ld_blk0 + resize(ld_k, 14);
+                            req_r  <= '1';
+                        end if;
+                    end if;
+
                 when others =>
                     null;
             end case;
@@ -463,18 +650,35 @@ begin
                 l_bank <= sbyte(setup, 14)(3 downto 0);
                 l_grp  <= sbyte(setup, 14)(5 downto 4);
                 l_b2   <= '0';
+                l_b1   <= '0';
+                if HAS_TEXT then
+                    l_bg    <= sbyte(setup, 15);
+                    l_fg    <= sbyte(setup, 14);
+                    l_shown <= bl_on;
+                end if;
                 if HAS_OPQ then
                     l_opq <= mode(4);
                 end if;
+                -- the row: window line (bitmaps) or cell row (text, X3), times
+                -- the stride
+                lyt := resize(win_y, 13) + resize(sy, 13);
+                yy  := resize(win_y, 10);
+                if HAS_TEXT and mode(6 downto 5) = "10" then
+                    yy := lyt(12 downto 3);
+                end if;
+                prod := yy * (unsigned(sbyte(setup, 13)(2 downto 0)) & unsigned(sbyte(setup, 12)));
                 wpx := to_integer(width);
                 if HAS_HIRES and mode(7) = '1' then wpx := 2 * wpx; end if;   -- hires (X1)
                 if mode(3) = '1' then wpx := (wpx + 1) / 2; end if;   -- layer pixels
-                if mode(6 downto 5) = "01" then
+                if mode(6 downto 5) = "11" then
+                    w := (wpx + 7) / 8;                                -- 1-bit (X3)
+                elsif mode(6 downto 5) = "01" then
                     w := (wpx + 3) / 4;                                -- 2-bit (X2)
                 elsif mode(0) = '1' then w := wpx; else w := (wpx + 1) / 2; end if;   -- bitmap bytes
                 k        <= 0;
                 wd       := 0;
                 mc_valid <= '0';
+                ta_valid <= '0';
                 ent_half <= '0';
                 wrem     <= 0;
                 req_r    <= '0';
@@ -497,40 +701,85 @@ begin
                     -- 2-bit bitmap (X2): as a bitmap, four pixels a byte
                     if enable = '1' and in_win = '1' then
                         row := resize(unsigned(sbyte(setup, 4)(0 downto 0)) & unsigned(sbyte(setup, 3)) &
-                                      unsigned(sbyte(setup, 2)), 19) +
-                               resize(win_y * (unsigned(sbyte(setup, 13)(2 downto 0)) &
-                                                           unsigned(sbyte(setup, 12))), 19);
+                                      unsigned(sbyte(setup, 2)), 19) + resize(prod, 19);
                         l_on   <= '1';
                         l_bmp  <= '1';
                         l_m8   <= '0';
                         l_b2   <= '1';
                         l_blk0 <= row(16 downto 3);
                         l_n    <= (to_integer(row(2 downto 0)) + w + 7) / 8;
-                        l_off  <= row(2 downto 0) & "00";
+                        l_off  <= '0' & row(2 downto 0) & "00";
                         st <= S_BMP;
+                    else
+                        l_on <= '0';
+                        st   <= S_IDLE;
+                    end if;
+                elsif mode(6 downto 5) = "11" and HAS_TEXT then
+                    -- 1-bit bitmap (X3): as a bitmap, eight pixels a byte
+                    if enable = '1' and in_win = '1' then
+                        row := resize(unsigned(sbyte(setup, 4)(0 downto 0)) & unsigned(sbyte(setup, 3)) &
+                                      unsigned(sbyte(setup, 2)), 19) + resize(prod, 19);
+                        l_on   <= '1';
+                        l_bmp  <= '1';
+                        l_m8   <= '0';
+                        l_b1   <= '1';
+                        l_blk0 <= row(16 downto 3);
+                        l_n    <= (to_integer(row(2 downto 0)) + w + 7) / 8;
+                        l_off  <= row(2 downto 0) & "000";
+                        st <= S_BMP;
+                    else
+                        l_on <= '0';
+                        st   <= S_IDLE;
+                    end if;
+                elsif mode(6 downto 5) = "10" and HAS_TEXT then
+                    -- text (X3): cells of 8 layer pixels; character at base +
+                    -- row * stride + column, attribute at the attribute base +
+                    -- the same; scroll in layer pixels
+                    if enable = '1' and in_win = '1' then
+                        rr := lyt(12 downto 3);
+                        ma := resize(unsigned(sbyte(setup, 4)(0 downto 0)) & unsigned(sbyte(setup, 3)) &
+                                     unsigned(sbyte(setup, 2)), 17) + prod(16 downto 0) + resize(sx(11 downto 3), 17);
+                        ea := resize(unsigned(sbyte(setup, 18)(0 downto 0)) & unsigned(sbyte(setup, 17)) &
+                                     unsigned(sbyte(setup, 16)), 17) + prod(16 downto 0) + resize(sx(11 downto 3), 17);
+                        l_on     <= '1';
+                        l_bmp    <= '0';
+                        l_mrow   <= ma;
+                        l_astart <= ea;
+                        l_c0     <= resize(sx(11 downto 3), 10);
+                        l_py     <= '0' & lyt(2 downto 0);
+                        l_off    <= resize(sx(2 downto 0), 6);
+                        l_n      <= (to_integer(sx(2 downto 0)) + wpx + 7) / 8;
+                        l_curx   <= unsigned(sbyte(setup, 19));
+                        p := unsigned(sbyte(setup, 21));
+                        if sbyte(setup, 20) /= x"FF" and resize(unsigned(sbyte(setup, 20)), 10) = rr and
+                           p(2 downto 0) <= lyt(2 downto 0) and lyt(2 downto 0) <= p(5 downto 3) and
+                           (bl_on = '1' or p(6) = '0') then
+                            l_cur <= '1';
+                        else
+                            l_cur <= '0';
+                        end if;
+                        st <= S_TCELL;
                     else
                         l_on <= '0';
                         st   <= S_IDLE;
                     end if;
                 elsif mode(6 downto 5) /= "00" then
                     -- an extended mode this build does not have (X2 without
-                    -- HAS_BMP2; X3's text and 1-bit bitmap): nothing shown
+                    -- HAS_BMP2, X3 without HAS_TEXT): nothing shown
                     l_on <= '0';
                     st   <= S_IDLE;
                 elsif enable = '1' and in_win = '1' and mode(1) = '1' and HAS_BMP then
                     -- bitmap: base + y * stride
                     row := resize(unsigned(sbyte(setup, 4)(0 downto 0)) & unsigned(sbyte(setup, 3)) &
-                                  unsigned(sbyte(setup, 2)), 19) +
-                           resize(win_y * (unsigned(sbyte(setup, 13)(2 downto 0)) &
-                                                       unsigned(sbyte(setup, 12))), 19);
+                                  unsigned(sbyte(setup, 2)), 19) + resize(prod, 19);
                     l_on   <= '1';
                     l_bmp  <= '1';
                     l_blk0 <= row(16 downto 3);
                     l_n    <= (to_integer(row(2 downto 0)) + w + 7) / 8;
                     if mode(0) = '1' then
-                        l_off <= resize(row(2 downto 0), 5);
+                        l_off <= resize(row(2 downto 0), 6);
                     else
-                        l_off <= resize(row(2 downto 0) & '0', 5);
+                        l_off <= resize(row(2 downto 0) & '0', 6);
                     end if;
                     st <= S_BMP;
                 elsif enable = '1' and in_win = '1' and mode(1) = '0' and HAS_TILES then
@@ -548,7 +797,7 @@ begin
                     if tsz = 16 then
                         l_py  <= ly(3 downto 0);
                         l_tx0 <= lx0(11 downto 4);
-                        l_off <= resize(lx0(3 downto 0), 5);
+                        l_off <= resize(lx0(3 downto 0), 6);
                         l_n   <= (to_integer(lx0(3 downto 0)) + nb + 15) / 16;
                         row := resize(unsigned(sbyte(setup, 4)(0 downto 0)) & unsigned(sbyte(setup, 3)) &
                                       unsigned(sbyte(setup, 2)), 19) +
@@ -556,7 +805,7 @@ begin
                     else
                         l_py  <= '0' & ly(2 downto 0);
                         l_tx0 <= lx0(10 downto 3);
-                        l_off <= resize(lx0(2 downto 0), 5);
+                        l_off <= resize(lx0(2 downto 0), 6);
                         l_n   <= (to_integer(lx0(2 downto 0)) + nb + 7) / 8;
                         row := resize(unsigned(sbyte(setup, 4)(0 downto 0)) & unsigned(sbyte(setup, 3)) &
                                       unsigned(sbyte(setup, 2)), 19) +
@@ -570,11 +819,53 @@ begin
                 end if;
             end if;
 
+            -- start of a frame (X3): load the font cache if the layer is in
+            -- text mode, and move the blink on
+            if HAS_TEXT and frame_start = '1' then
+                mode := sbyte(setup, 0);
+                -- a load block still to come is from the last frame's load
+                if line_start = '0' and (st = S_IDLE or st = S_DONE) then
+                    req_r <= '0';
+                    if (waiting = '1' and f_valid = '0') or f_gnt = '1' then
+                        drop <= '1';
+                    end if;
+                    waiting <= waiting and not f_valid;
+                    if f_gnt = '1' then
+                        waiting <= '1';
+                    end if;
+                end if;
+                if mode(6 downto 5) = "10" then
+                    ld_on   <= '1';
+                    ld_k    <= (others => '0');
+                    ld_blk0 <= unsigned(sbyte(setup, 7)(0 downto 0)) & unsigned(sbyte(setup, 6)) &
+                               unsigned(sbyte(setup, 5)(7 downto 3));
+                else
+                    ld_on <= '0';
+                end if;
+                p := unsigned(sbyte(setup, 22));
+                if p /= 0 and p /= bl_p then
+                    bl_cnt <= (others => '0');
+                    bl_on  <= '1';
+                elsif p /= 0 then
+                    if bl_cnt + 1 >= p then
+                        bl_cnt <= (others => '0');
+                        bl_on  <= not bl_on;
+                    else
+                        bl_cnt <= bl_cnt + 1;
+                    end if;
+                end if;
+                bl_p <= p;
+            end if;
+
             if reset = '1' then
                 st      <= S_IDLE;
                 l_on    <= '0';
                 req_r   <= '0';
                 wd      := 0;
+                ld_on   <= '0';
+                bl_p    <= (others => '0');
+                bl_cnt  <= (others => '0');
+                bl_on   <= '1';
             end if;
 
             words    <= wd;

@@ -81,7 +81,7 @@ programs write bits 4-7 as 0, so they see no change.
 |------|------|---------|
 | +0 | 4 | Opaque colour 0 (X4): colour 0 is drawn as palette entry 0 (or the bank's entry 0) instead of being transparent |
 | +0 | 5-6 | Extended mode (X2, X3): 00 the mode in bits 0-1, as in v1; 01 2-bit bitmap (four pixels a byte, the left one in bits 7-6; base and stride as for the other bitmaps, scroll X/Y ignored; bits 0-2 ignored, written as 0); 10 text; 11 1-bit bitmap (with X3: the text layer's pixel path without the character lookup; colours as the text layer's, foreground from +14, background from +15). In a build without the extended mode, the layer draws nothing (decided 2026-11-26) |
-| +0 | 7 | Hires (X1): 640 pixels across the 320-pixel window, two per lores pixel. With double width (bit 3) it cancels out to 320. Only with 4-bit bitmaps, 4-bit 16x16 tiles, 2-bit bitmaps and (later) the 1-bit mode: hires with an 8-bit mode (01, 11) or with 8x8 tiles is reserved and draws nothing (decided 2026-11-26) |
+| +0 | 7 | Hires (X1): 640 pixels across the 320-pixel window, two per lores pixel. With double width (bit 3) it cancels out to 320. Only with 4-bit bitmaps, 4-bit 16x16 tiles and the extended modes (2-bit and 1-bit bitmaps, text): hires with an 8-bit mode (01, 11) or with 8x8 tiles is reserved and draws nothing (decided 2026-11-26) |
 | +14 | 4-5 | 2-bit bitmap: which group of four inside the palette bank (bits 0-3). Pixel value p is entry bank * 16 + group * 4 + p; p = 0 is transparent unless the layer has opaque colour 0 (X4), then entry bank * 16 + group * 4 |
 | +15 | | Text: background colour index for cells, 0 = transparent unless bit 4 of +0 is set |
 | +16-+18 | | Text: attribute base in VRAM, one byte per cell |
@@ -98,6 +98,37 @@ two. Scroll X/Y (+8-+11) scroll in pixels, as for tiles.
 **Attribute byte**, as in Kawari's text mode: bits 0-3 foreground colour
 (entry bank * 16 + colour), bit 4 blink, bit 5 underline (line 7 of the
 cell), bit 6 reverse, bit 7 the second character set (tile base + 2 KB).
+
+**Text and 1-bit details** (decided 2026-11-27, step 8):
+
+- **Cells.** A cell is 8 of the layer's pixels wide, so a hires text layer
+  has 80 columns across the 320-pixel window. The cell at column c, row r
+  of the map (counted from the base, after scroll) has its character at
+  base + r * stride + c and its attribute at the attribute base + r *
+  stride + c. Mode bits 0-2 are ignored, as for the 2-bit bitmap.
+- **Character set.** Read into the layer at the start of each frame
+  (raster line 0), 4 KB (both sets) from the tile base in the layer's setup
+  at that moment, if the layer is in text mode then; bits 0-2 of the tile
+  base are ignored. A change to the set shows from the next frame; a write
+  in the first 15 lines of a frame may show a frame later. A raster split
+  that moves the tile base keeps the frame's set. (The hardware has a 4 KB
+  font cache per layer, filled in the top border: a font byte per cell per
+  line would be the 8x8-tile fetch problem again.)
+- **Pixels.** A pixel is set by its glyph bit (bit 7 the left pixel), and
+  on line 7 by underline. In the blink's hidden phase a blinking cell's
+  pixels are clear; then reverse inverts them, and the cursor inverts them
+  on its lines. Set pixels are entry bank * 16 + the attribute's colour
+  (bank: +14 bits 0-3), clear ones the background (+15); index 0 is
+  transparent unless the layer has opaque colour 0 (X4).
+- **Cursor.** At column +19, row +20 of the map, lines start to end of the
+  cell (none if start > end). With +21 bit 6 it shows only in the shown
+  phase.
+- **Blink.** Per layer, +22 read at the start of each frame: when it
+  changes to a non-zero P, the phase restarts as shown; then it flips every
+  P frames. P = 0 stops it in its current phase. Shown after reset.
+- **1-bit bitmap (11).** Eight pixels a byte, bit 7 the left one; set
+  pixels are entry +14, clear ones +15 (index 0 transparent unless X4).
+  Base and stride as for the other bitmaps; scroll and bits 0-2 ignored.
 
 ### 1.4 BASIC install from XRAM
 
@@ -190,6 +221,7 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 5 spikes | design in section 6: a double-width canvas while VIC-X is on | design in section 6: layers at 2x inside VIC-X | design in section 6: `ce_pix` at 2x all the time, `LINE_LENGTH` 1024 |
 | 6 X1 | done; t40, t36 updated (CAP_FEAT2 $69); 768-wide canvas with VIC-X on, 1x2 double size; `run-tests.py` doubles PIXEL x, `HPIXEL:` for hires x | done: `vicx_layer` at half-pixel x, 128-word line buffer with X1; the video process takes each layer pixel at `pix_ce` and two clocks later; tb_vicx_step2/3 check both halves of every pixel | `ce_pix` 2x, `LINE_LENGTH` 1024, CAP_FEAT2 `$69`; fits (87% ALMs, 478 RAM blocks), timing met (0.502 ns HDMI, 0.886 ns clk64, 2.504 ns clk_sys); t36, t39, t40 pass on hardware, screenshots 764x270 |
 | 7 X2 | done; t41, t36 updated (CAP_FEAT2 $6B), t40's band 7 now extended mode 10 | done: `vicx_layer` decodes a 2-bit block into four words (HAS_BMP2, gated on bitmaps); tb_vicx_step2 checks it with and without X2, with hires and opaque colour 0 | CAP_FEAT2 `$6B`; fits (87% ALMs, 478 RAM blocks), timing met (0.259 ns HDMI, 1.130 ns clk64, 2.702 ns clk_sys); t36, t40, t41 pass on hardware |
+| 8 X3 | done; t42, t36 updated (CAP_FEAT2 $6F); t40's extended-mode band dropped (every extended mode is built in VICE now) | done: `vicx_layer` text cells through two block caches and a 4 KB font cache per layer, filled at frame start; 1-bit bitmaps eight words a block; blink per layer (HAS_TEXT, gated on layers); tb_vicx_step2 checks both with and without X3, with hires, opaque colour 0, the REU and DMA | CAP_FEAT2 `$6F`; fits (89% ALMs, 486 RAM blocks), timing met (0.051 ns HDMI, 0.982 ns clk64, 2.577 ns clk_sys); t36, t40, t42 pass on the MiSTer |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
 of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2

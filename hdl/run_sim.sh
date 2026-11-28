@@ -43,6 +43,9 @@ run tb_vicx_step2 -gBMP2=true
 run tb_vicx_step2 -gEXT=true -gBMP2=true -gOPQ=true
 run tb_vicx_step2 -gEXT=true -gBMP2=true -gHIRES=true
 run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true
+run tb_vicx_step2 -gTEXT=true
+run tb_vicx_step2 -gEXT=true -gTEXT=true -gHIRES=true -gOPQ=true
+run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true -gTEXT=true
 run tb_vicx_step3 -gEXT=true
 run tb_vicx_step3 -gOPQ=true
 run tb_vicx_step3 -gEXT=true -gOPQ=true

@@ -19,7 +19,8 @@
 ;   line 170  8-bit hires bitmap: reserved    -> nothing: layer 1's grey
 ;   line 190  4-bit hires 8x8 tiles: reserved -> nothing: layer 1's grey
 ;   line 210  4-bit hires bitmap, bytes $10   -> entry 1, then colour 0: layer 1's grey
-;   line 230  the same in extended mode 10 (X3 text, not built): nothing -> layer 1's grey
+;   (A layer in an extended mode the build does not have draws nothing; the
+;   VICE model has them all, so tb_vicx_step2 checks that in the HDL.)
 ;
 ; RUN: -vicx
 ; HPIXEL: 264 54 FF0000
@@ -36,8 +37,6 @@
 ; HPIXEL: 264 214 FF0000
 ; HPIXEL: 265 214 808080
 ; PIXEL: 132 214 FF0000
-; HPIXEL: 264 230 808080
-; HPIXEL: 265 230 808080
 
 .include "harness.inc"
 
@@ -126,7 +125,7 @@ frame:
         lda base4,y
         sta VICX_P1_DATA
         iny
-        cpy #7
+        cpy #6
         bne @band
 
         dec frames
@@ -166,17 +165,16 @@ setup1: .byte VICX_LMODE_TILE8, $00
         .byte 0, 0, 0, 0
         .byte 0, 0
         .byte 0
-lines:  .byte 10, 90, 130, 170, 190, 210, 230
+lines:  .byte 10, 90, 130, 170, 190, 210
 modes:  .byte VICX_LMODE_BITMAP4 | VICX_LMODE_HIRES
         .byte VICX_LMODE_BITMAP4 | VICX_LMODE_HIRES | VICX_LMODE_DOUBLE
         .byte VICX_LMODE_TILE4 | VICX_LMODE_TILE16 | VICX_LMODE_HIRES
         .byte VICX_LMODE_BITMAP8 | VICX_LMODE_HIRES
         .byte VICX_LMODE_TILE4 | VICX_LMODE_HIRES
         .byte VICX_LMODE_BITMAP4 | VICX_LMODE_HIRES
-        .byte VICX_LMODE_BITMAP4 | VICX_LMODE_HIRES | $40   ; extended mode 10
-base2:  .byte <BMPA, <BMPA, <MAP, <BMPA, <MAP, <BMPB, <BMPB
-base3:  .byte >BMPA, >BMPA, >MAP, >BMPA, >MAP, >BMPB, >BMPB
-base4:  .byte ^BMPA, ^BMPA, ^MAP, ^BMPA, ^MAP, ^BMPB, ^BMPB
+base2:  .byte <BMPA, <BMPA, <MAP, <BMPA, <MAP, <BMPB
+base3:  .byte >BMPA, >BMPA, >MAP, >BMPA, >MAP, >BMPB
+base4:  .byte ^BMPA, ^BMPA, ^MAP, ^BMPA, ^MAP, ^BMPB
 
 .bss
 frames: .res 1

@@ -158,7 +158,13 @@ VICX_L_TILEBASE = 5             ; +5-+7 tile data base in VRAM
 VICX_L_SCROLLX  = 8             ; +8-+9
 VICX_L_SCROLLY  = 10            ; +10-+11
 VICX_L_STRIDE   = 12            ; +12-+13 bitmap bytes per line, bits 0-10 (0-1024; 0 repeats a line)
-VICX_L_PALBANK  = 14            ; +14 palette bank for 4-bit bitmaps (bits 0-3); 2-bit bitmaps (v2, X2): bits 4-5 the group of four in the bank
+VICX_L_PALBANK  = 14            ; +14 palette bank for 4-bit bitmaps (bits 0-3); 2-bit bitmaps (v2, X2): bits 4-5 the group of four in the bank; text (X3): the foreground bank; 1-bit (X3): the foreground entry
+VICX_L_TEXTBG   = 15            ; +15 v2 (X3) text and 1-bit: background entry (0 transparent unless OPAQUE0)
+VICX_L_ATTRBASE = 16            ; +16-+18 v2 (X3) text: attribute base in VRAM, a byte per cell
+VICX_L_CURSX    = 19            ; +19 v2 (X3) text: cursor column
+VICX_L_CURSY    = 20            ; +20 v2 (X3) text: cursor row; 255 = no cursor
+VICX_L_CURSLN   = 21            ; +21 v2 (X3) text: bits 0-2 first line, 3-5 last line, bit 6 blink
+VICX_L_BLINK    = 22            ; +22 v2 (X3) text: blink period in frames (0 holds the phase)
 
 VICX_LMODE_TILE4   = $00        ; bits 0-1: mode
 VICX_LMODE_TILE8   = $01
@@ -169,7 +175,15 @@ VICX_LMODE_DOUBLE  = $08        ; double-width pixels (160 across)
 VICX_LMODE_OPAQUE0 = $10        ; v2 (X4): colour 0 drawn, not transparent
 VICX_LMODE_EXT     = $60        ; v2: bits 5-6 extended mode; 00 the mode in bits 0-1 (v1)
 VICX_LMODE_BITMAP2 = $20        ; v2 (X2): 2-bit bitmap, four pixels a byte, left in bits 7-6; bits 0-2 ignored, write 0
-VICX_LMODE_HIRES   = $80        ; v2 (X1): 640 across, two pixels per C64 pixel; 2- and 4-bit bitmaps and 4-bit 16x16 tiles only (8-bit and 8x8 tiles: reserved)
+VICX_LMODE_TEXT    = $40        ; v2 (X3): text layer, 8x8 cells; bits 0-2 ignored, write 0
+VICX_LMODE_BITMAP1 = $60        ; v2 (X3): 1-bit bitmap, eight pixels a byte, left in bit 7; bits 0-2 ignored, write 0
+VICX_LMODE_HIRES   = $80        ; v2 (X1): 640 across, two pixels per C64 pixel; 4-bit bitmaps, 4-bit 16x16 tiles and the extended modes (8-bit and 8x8 tiles: reserved)
+
+; Text attribute byte (v2, X3), as in Kawari's text mode
+VICX_ATTR_BLINK   = $10         ; bits 0-3: foreground colour in the +14 bank
+VICX_ATTR_ULINE   = $20         ; underline (line 7 of the cell)
+VICX_ATTR_REVERSE = $40
+VICX_ATTR_SET2    = $80         ; second character set (tile base + 2 KB)
 
 ; Map size (+1): bits 0-1 width, bits 2-3 height, in tiles
 VICX_MAP_W32    = $00
