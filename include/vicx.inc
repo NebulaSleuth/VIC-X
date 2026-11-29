@@ -75,7 +75,7 @@ VICX_MATH_R2    = $D068
 VICX_MATH_R3    = $D069
 VICX_MATH_QUOT  = $D066
 VICX_MATH_REM   = $D068
-VICX_STATUS2    = $D06A         ; R  bit 0: the last BASIC install succeeded
+VICX_STATUS2    = $D06A         ; R  v2 status, no bits defined yet (reads 0)
 
 ; --- CTRL bits ----------------------------------------------------------
 VICX_CTRL_L0     = $01          ; layer 0 on
@@ -83,6 +83,7 @@ VICX_CTRL_L1     = $02          ; layer 1 on
 VICX_CTRL_SPR    = $04          ; sprite engine on
 VICX_CTRL_PALMAP = $08          ; VIC-II colours through palette entries 0-15
 VICX_CTRL_BGTRANS = $10         ; VIC-II background colour transparent
+VICX_CTRL_NOBADL = $20          ; v2 (X8): VIC-II graphics hidden, no badlines
 
 ; --- CAP_FEAT bits ------------------------------------------------------
 VICX_FEAT_TILES   = $01
@@ -90,7 +91,6 @@ VICX_FEAT_BITMAP  = $02
 VICX_FEAT_SPRITES = $04
 VICX_FEAT_BLITTER = $08
 VICX_FEAT_WINDOWS = $10
-VICX_FEAT_BASIC   = $20         ; v2: BASIC image present in XRAM
 VICX_FEAT_KAWARI  = $40         ; v2: Kawari front-end present
 VICX_FEAT_FEAT2   = $80         ; v2: CAP_FEAT2 ($D05C) is valid
 

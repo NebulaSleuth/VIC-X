@@ -105,6 +105,7 @@ few tens of LUTs between nearly equal builds, so small figures are rough:
 | X5 pixel blitter (PIXCOPY, PIXFILL) | 792 | 120 | 0 | 0 | 4 (the DMA engine) |
 | X6 maths unit | 237 | 125 | 0 | 1 | 5 |
 | X7 port offsets (a second block copy per port) | 425 | 174 | 0 | 0 | 6 |
+| X8 no badlines (CTRL bit 5 out to the VIC-II) | about 0 | 1 | 0 | 0 | 7 (a VIC-II that takes `vic_nobadl`) |
 
 X1 comes out smaller because each layer's line buffer grows from 64 to 128
 words, which moves it from LUT RAM into a block RAM. X2 was measured
@@ -117,7 +118,11 @@ eight more setup bytes per layer are 128 of its flip-flops. X5 is `$7F`
 (16,879 LUTs, 7,467 flip-flops) less `$6F` measured again at the same time
 (16,087 LUTs, 7,347 flip-flops; Yosys puts a few hundred LUTs more on the
 same `$6F` design than it did at X3); 654 of its LUTs are in the `vicx`
-block, the destination cache and the pixel step. X8 is not built yet. A layer in an extended mode (mode bits 5-6) that the build does not
+block, the destination cache and the pixel step. X8 is `$FF` (16,869 LUTs,
+7,468 flip-flops) less `$7F` measured at the same time (16,882 LUTs, 7,467
+flip-flops): one CTRL bit, inside Yosys's noise. The rest of X8 is in the
+host's VIC-II (a gate on its badline condition and on its graphics
+pixels, `video_vicII_656x.vhd` in the MiSTer core), outside these counts. A layer in an extended mode (mode bits 5-6) that the build does not
 have draws nothing.
 
 Vivado's own per-block report (`util_hier.txt`) moves logic across block

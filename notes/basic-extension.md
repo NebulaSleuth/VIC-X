@@ -317,6 +317,11 @@ the drawing commands, which add about a week.
 
 ## 11. Built-in install from XRAM
 
+> **Superseded 2026-11-28** (v2-plan.md section 1.4): the host installs
+> VIC-X BASIC by writing C64 RAM, as the TRX64 core's app does. The XRAM
+> image, the `$42` trigger, CAP_FEAT bit 5 and the status bit below are not
+> in the spec. The section is kept for the record.
+
 The core keeps a copy of the VIC-X BASIC image in XRAM. On request, the
 DMA engine copies it into C64 RAM and writes the BASIC vectors. Nothing is
 loaded, and the CPU runs no code to do it. This is a hardware and spec

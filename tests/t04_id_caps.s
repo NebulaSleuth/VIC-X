@@ -82,11 +82,15 @@ main:
         EXPECT VICX_VERSION,  $02, 11
         EXPECT_SAME VICX_CAP_VRAM, capvram, 12
 
-        ; CTRL: reset value 0, bits 0-4 read back, bits 5-7 read 0
+        ; CTRL: reset value 0, bits 0-4 read back, bits 6-7 read 0 (bit 5 is
+        ; the v2 no-badlines bit where built, see t44; it is cleared again
+        ; just below)
         EXPECT VICX_CTRL, $00, 13
         lda #$FF
         sta VICX_CTRL
-        EXPECT VICX_CTRL, $1F, 14
+        lda VICX_CTRL
+        and #$DF
+        EXPECT_A $1F, 14
         lda #$00
         sta VICX_CTRL
         EXPECT VICX_CTRL, $00, 15

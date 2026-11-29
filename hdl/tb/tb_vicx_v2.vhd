@@ -3,8 +3,10 @@
 --
 -- Testbench for VIC-X v2 steps 1-3: VERSION, CAP_FEAT bit 7, CAP_FEAT2 and
 -- STATUS2; port offsets (X7) into VRAM and the register space; the maths
--- unit (X6).  Expected values follow the VICE fork and conformance tests
--- t36-t38 (the maths table is the one t38 uses).
+-- unit (X6); CTRL bit 5 and vic_nobadl (X8, with NOBADL; without, the bit
+-- reads 0 and the output stays low).  Expected values follow the VICE fork
+-- and conformance tests t36-t38 and t44 (the maths table is the one t38
+-- uses).
 -- Run with hdl/run_sim.sh; prints PASS or the first failures and exits 1.
 
 library ieee;
@@ -19,7 +21,8 @@ entity tb_vicx_v2 is
         EXT    : boolean := false;  -- VRAM through the vx_* port, with a memory model
         GAP    : natural := 8;      -- clocks per CPU access (128 = four C64 cycles)
         MAXLAT : natural := 16;     -- the model's longest wait for a slot, in clocks
-        SEED   : positive := 1
+        SEED   : positive := 1;
+        NOBADL : boolean := true    -- build X8 (CAP_FEAT2 bit 7)
     );
 end entity;
 
@@ -42,6 +45,16 @@ architecture sim of tb_vicx_v2 is
     signal vic_idx   : std_logic_vector(3 downto 0) := (others => '0');
     signal vic_rgb   : std_logic_vector(23 downto 0) := (others => '0');
     signal rgb_out   : std_logic_vector(23 downto 0);
+    signal nobadl_o  : std_logic;
+
+    -- CAP_FEAT2 as given and as read: every bit asked for, but only the maths
+    -- unit, the offsets and (with NOBADL) X8 are built without layers or DMA
+    function feat2_of(nb : boolean) return std_logic_vector is
+    begin
+        if nb then return x"FF"; else return x"7F"; end if;
+    end function;
+    constant FEAT2_RD : natural := 16#60# + 16#80# * boolean'pos(NOBADL);
+    constant CTRL_RD  : natural := 16#1F# + 16#20# * boolean'pos(NOBADL);
 
     signal done      : boolean := false;
 
@@ -78,8 +91,7 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"00",
-                     CAP_FEAT2 => x"FF", EXT_VRAM => EXT)   -- reads $60: only the maths
-                                                            -- unit and offsets are built
+                     CAP_FEAT2 => feat2_of(NOBADL), EXT_VRAM => EXT)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
@@ -88,6 +100,7 @@ begin
             xram_mb => xram_mb, stock_rgb => stock,
             frame_start => frame_st, line_start => line_st,
             vic_idx => vic_idx, vic_rgb => vic_rgb, rgb_out => rgb_out,
+            vic_nobadl => nobadl_o,
             vx_req => vx_req, vx_we => vx_we, vx_addr => vx_addr, vx_din => vx_din,
             vx_be => vx_be, vx_ack => vx_ack, vx_rdata => vx_rdata,
             vx_rvalid => vx_rvalid, vx_miss => vx_miss);
@@ -299,10 +312,48 @@ begin
         unlock;
         expect(16#D042#, 16#02#, "t36 VERSION");
         expect(16#D047#, 16#80#, "t36 CAP_FEAT bit 7");
-        expect(16#D05C#, 16#60#, "t36 CAP_FEAT2 (X4 needs layers, bits 0-2, 4, 7 unbuilt)");
+        expect(16#D05C#, FEAT2_RD, "t36 CAP_FEAT2 (X4 needs layers, bits 0-2, 4 unbuilt)");
         wr(16#D05C#, 0);
-        expect(16#D05C#, 16#60#, "t36 CAP_FEAT2 read-only");
+        expect(16#D05C#, FEAT2_RD, "t36 CAP_FEAT2 read-only");
         expect(16#D06A#, 16#00#, "t36 STATUS2");
+
+        -- t44: CTRL bit 5 (X8) reads back where built, and comes out on
+        -- vic_nobadl from the next line start, for that whole line
+        if nobadl_o /= '0' then
+            fail("t44 vic_nobadl after reset");
+        end if;
+        wr(16#D048#, 16#FF#);
+        expect(16#D048#, CTRL_RD, "t44 CTRL bits 0-5");
+        idle(20);
+        if nobadl_o /= '0' then
+            fail("t44 vic_nobadl before the line start");
+        end if;
+        pulse(line_st);
+        if nobadl_o /= std_logic'val(2 + boolean'pos(NOBADL)) then
+            fail("t44 vic_nobadl on the line after the write");
+        end if;
+        wr(16#D048#, 16#1F#);
+        idle(20);
+        if nobadl_o /= std_logic'val(2 + boolean'pos(NOBADL)) then
+            fail("t44 vic_nobadl held for the rest of the line");
+        end if;
+        pulse(line_st);
+        if nobadl_o /= '0' then
+            fail("t44 vic_nobadl after clearing bit 5");
+        end if;
+        wr(16#D048#, 16#20#);
+        pulse(line_st);
+        wr(16#D06F#, 16#00#);                   -- relock: CTRL keeps bit 5
+        pulse(line_st);
+        if nobadl_o /= std_logic'val(2 + boolean'pos(NOBADL)) then
+            fail("t44 vic_nobadl while locked");
+        end if;
+        unlock;
+        wr(16#D048#, 0);
+        pulse(line_st);
+        if nobadl_o /= '0' then
+            fail("t44 vic_nobadl cleared");
+        end if;
         for a in 16#D06B# to 16#D06E# loop
             expect(a, 16#FF#, "t36 reserved");
         end loop;

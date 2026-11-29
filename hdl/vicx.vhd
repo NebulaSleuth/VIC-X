@@ -140,9 +140,16 @@
 --   ($D066-$D069).  A multiply takes 2 clocks, a divide 18; MATH_OP bit 7
 --   reads 1 meanwhile.  Bit 0 is set by a divide by zero (quotient $FFFF,
 --   remainder A) and cleared by the next multiply or divide (codes 0-3; a
---   reserved code leaves it).  STATUS2 ($D06A) reads 0 until the BASIC
---   install exists.  Features this build leaves out read $FF, as reserved
+--   reserved code leaves it).  STATUS2 ($D06A) reads 0: it has no bits
+--   defined yet.  Features this build leaves out read $FF, as reserved
 --   registers do.
+--   CAP_FEAT2 bit 7, no badlines (X8): CTRL bit 5, latched with the rest of
+--   CTRL at the start of each line, comes out on vic_nobadl for that line.
+--   The host's VIC-II does the work: no badline condition on the line, and
+--   its character and bitmap pixels drawn as $D021 background, behind its
+--   sprites and never colliding with them (v2-plan.md section 1.6).  Set
+--   the generic bit only where the VIC-II takes vic_nobadl; without it CTRL
+--   bit 5 reads 0.
 --
 -- Reset
 --   reset locks VIC-X, clears CTRL, IRQ, the ports and the layer setup, and restores the
@@ -181,7 +188,8 @@ entity vicx is
         -- v2 features (CAP_FEAT2, $D05C); so far bit 0 hires layers (X1),
         -- bit 1 2-bit bitmaps (X2), bit 2 text layers and 1-bit bitmaps
         -- (X3), bit 3 opaque colour 0 (X4), bit 4 pixel blitter (X5), bit 5
-        -- maths unit (X6) and bit 6 port offsets (X7)
+        -- maths unit (X6), bit 6 port offsets (X7) and bit 7 no badlines
+        -- (X8, which needs a VIC-II that takes vic_nobadl)
         CAP_FEAT2    : std_logic_vector(7 downto 0) := x"00";
         EXT_VRAM     : boolean := false;        -- VRAM through the vx_* port
         -- where the vx_* port finds each space (SDRAM byte addresses)
@@ -219,6 +227,7 @@ entity vicx is
         vic_border   : in  std_logic := '0';               -- pixel is the VIC-II's border
         rgb_out      : out std_logic_vector(23 downto 0);
         lay_late     : out std_logic;                      -- layer data not fetched in time
+        vic_nobadl   : out std_logic;                      -- v2 (X8): CTRL bit 5 for this line
 
         -- external VRAM (EXT_VRAM only)
         vx_req       : out std_logic;
@@ -262,7 +271,7 @@ architecture rtl of vicx is
     signal seq        : natural range 0 to 2 := 0;
 
     -- direct registers
-    signal ctrl       : std_logic_vector(4 downto 0) := (others => '0');
+    signal ctrl       : std_logic_vector(5 downto 0) := (others => '0');   -- bit 5 only with X8
     signal irq_en     : std_logic_vector(2 downto 0) := (others => '0');
     signal irq_stat   : std_logic_vector(2 downto 0) := (others => '0');
     signal frame      : unsigned(7 downto 0) := (others => '0');
@@ -401,6 +410,7 @@ architecture rtl of vicx is
     constant HAS_TEXT : boolean := CAP_FEAT2(2) = '1'      -- v2 (X3), only
         and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
     constant HAS_PIX  : boolean := HAS_DMA and CAP_FEAT2(4) = '1';  -- v2 (X5)
+    constant HAS_NOBADL : boolean := CAP_FEAT2(7) = '1';          -- v2 (X8)
     -- the last descriptor byte the engine reads: +30 with the pixel blitter
     constant DSC_LAST : natural := 27 + 3 * boolean'pos(HAS_PIX);
     -- CAP_FEAT2 as read: only the features this build has
@@ -410,7 +420,7 @@ architecture rtl of vicx is
          2 => CAP_FEAT2(2) and (CAP_FEAT(0) or CAP_FEAT(1)),
          3 => CAP_FEAT2(3) and (CAP_FEAT(0) or CAP_FEAT(1)),
          4 => CAP_FEAT2(4) and CAP_FEAT(3) and std_logic'val(boolean'pos(EXT_VRAM) + 2),
-         5 => CAP_FEAT2(5), 6 => CAP_FEAT2(6), others => '0');
+         5 => CAP_FEAT2(5), 6 => CAP_FEAT2(6), 7 => CAP_FEAT2(7));
     -- block copies in use: one per port, and with offsets one more per port
     constant NVIEW    : natural := 2 + 2 * boolean'pos(HAS_OFS);
 
@@ -545,7 +555,7 @@ architecture rtl of vicx is
     -- video
     constant HAS_BMP  : boolean := CAP_FEAT(1) = '1';
     constant WIN_TOP  : natural := 51;
-    signal line_ctrl  : std_logic_vector(4 downto 0) := (others => '0');
+    signal line_ctrl  : std_logic_vector(5 downto 0) := (others => '0');
     signal rgb_q      : std_logic_vector(23 downto 0) := (others => '0');
 
     -- layer setups as last written ($20800 and $20820, bytes 0-14; 15-22
@@ -844,6 +854,7 @@ begin
     vx_be    <= be_r;
     vx_miss  <= miss_r;
     lay_late <= late_r;
+    vic_nobadl <= line_ctrl(5);
     cpu_halt <= dm_c64;
 
     -- XRAM windows: W0 and W1, each in one of the slots $2000, $4000,
@@ -1626,7 +1637,11 @@ begin
                         seq <= 0;
                         if unlocked = '1' and in_regs(off) then
                             case off is
-                                when 16#48# => ctrl   <= cpu_din(4 downto 0);
+                                when 16#48# =>
+                                    ctrl(4 downto 0) <= cpu_din(4 downto 0);
+                                    if HAS_NOBADL then
+                                        ctrl(5) <= cpu_din(5);
+                                    end if;
                                 when 16#49# => irq_en <= cpu_din(2 downto 0);
                                 when 16#4A# => irq_stat <= irq_stat and not cpu_din(2 downto 0);
                                 when 16#4C# | 16#4D# | 16#4E# | 16#50# | 16#51# | 16#52# =>
@@ -1761,7 +1776,7 @@ begin
                     when 16#45# => v := std_logic_vector(to_unsigned(CAP_SPR, 8));
                     when 16#46# => v := std_logic_vector(to_unsigned(CAP_SPRLINE, 8));
                     when 16#47# => v := '1' & CAP_FEAT(6 downto 0);   -- bit 7: CAP_FEAT2 valid
-                    when 16#48# => v := "000" & ctrl;
+                    when 16#48# => v := "00" & ctrl;
                     when 16#49# => v := "00000" & irq_en;
                     when 16#4A# => v := "00000" & irq_stat;
                     when 16#4B# => v := std_logic_vector(frame);
@@ -1836,7 +1851,7 @@ begin
                     when 16#67# => if HAS_MATH then v := math_r(15 downto 8);  end if;
                     when 16#68# => if HAS_MATH then v := math_r(23 downto 16); end if;
                     when 16#69# => if HAS_MATH then v := math_r(31 downto 24); end if;
-                    when 16#6A# => v := x"00";          -- STATUS2: no BASIC install yet
+                    when 16#6A# => v := x"00";          -- STATUS2: no bits defined yet
                     when others => v := x"FF";          -- reserved, and $D06F
                 end case;
                 rd_val <= v;
@@ -2693,7 +2708,7 @@ begin
         variable sh_vf   : std_logic;
         variable sh_rgb  : std_logic_vector(23 downto 0);
         variable vc      : std_logic_vector(23 downto 0);
-        variable lc      : std_logic_vector(4 downto 0);
+        variable lc      : std_logic_vector(5 downto 0);
     begin
         if rising_edge(clk) then
             -- A: the frontmost layer pixel for vx_x; B: the same a clock

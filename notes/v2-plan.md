@@ -7,9 +7,9 @@ VICE and the HDL, steps 5-6 (X1) too (section 5); the X1 design is in section 6.
 `../VIC-X/hdl`). All three start from the published v1.
 
 v2 adds the optional features X1-X8 from
-[basic-extension.md](basic-extension.md) section 12.3, the built-in BASIC
-install from XRAM (section 11), and later the Kawari front-end
-(section 12.4). Every addition has a capability bit, so v1 programs and
+[basic-extension.md](basic-extension.md) section 12.3, a BASIC install by
+the host (section 1.4, in place of basic-extension.md's install from XRAM
+in section 11), and later the Kawari front-end (section 12.4). Every addition has a capability bit, so v1 programs and
 small builds are unaffected. The software parts (VIC-X BASIC, VX80, the
 cartridge) are not hardware and are not in this plan.
 
@@ -34,7 +34,7 @@ Today `$D05C-$D06E` are reserved and read `$FF` (spec, "Direct registers";
 | `$D063-$D064` | MATH_B | R/W | Operand B, 16 bits |
 | `$D065` | MATH_OP | R/W | Write starts an operation: 0 unsigned multiply, 1 signed multiply, 2 unsigned divide, 3 signed divide. Read: bit 7 busy, bit 0 divide by zero |
 | `$D066-$D069` | MATH_R | R | Multiply: the 32-bit product, low byte first. Divide: quotient (`$D066-67`), then remainder (`$D068-69`) |
-| `$D06A` | STATUS2 | R | Bit 0: the last BASIC install succeeded (section 1.4). Other bits read 0 |
+| `$D06A` | STATUS2 | R | No bits defined yet (bit 0 was the XRAM install's result, dropped 2026-11-28, section 1.4); reads 0 |
 | `$D06B-$D06E` | | | Still reserved, read `$FF` |
 
 Notes:
@@ -64,11 +64,11 @@ Notes:
 | Register | Bit | Meaning |
 |----------|-----|---------|
 | VERSION `$D042` | | `$02` for the v2 spec (major 0, minor 2, as v1 is `$01` for 0.1) |
-| CAP_FEAT `$D047` | 5 | BASIC image present in XRAM (section 1.4) |
+| CAP_FEAT `$D047` | 5 | Reserved, reads 0 (was "BASIC image present in XRAM", dropped 2026-11-28, section 1.4) |
 | CAP_FEAT `$D047` | 6 | Kawari front-end present |
 | CAP_FEAT `$D047` | 7 | CAP_FEAT2 is valid. v1 builds read 0 here, so programs check this bit before reading `$D05C`, which reads `$FF` on v1 |
-| CTRL `$D048` | 5 | No badlines (X8): honoured only while the VIC-II's own graphics are hidden behind the layers (section 3, X8) |
-| UNLOCK `$D06F` | | Writing `$42` while unlocked: install VIC-X BASIC from XRAM (section 1.4). Every other value except `$00` and the key bytes is reserved |
+| CTRL `$D048` | 5 | No badlines (X8): the VIC-II's character and bitmap graphics are hidden and its badlines stop (section 1.6). Reads 0 in builds without X8 |
+| UNLOCK `$D06F` | | Unchanged from v1. Every value except `$00` and the key bytes is reserved (`$42` was the XRAM install, dropped 2026-11-28, section 1.4) |
 
 ### 1.3 Layer setup (32 bytes per layer)
 
@@ -130,15 +130,30 @@ cell), bit 6 reverse, bit 7 the second character set (tile base + 2 KB).
   pixels are entry +14, clear ones +15 (index 0 transparent unless X4).
   Base and stride as for the other bitmaps; scroll and bits 0-2 ignored.
 
-### 1.4 BASIC install from XRAM
+### 1.4 BASIC install by the host
 
-As in basic-extension.md section 11, with these numbers:
+Decided 2026-11-28: VIC-X BASIC is installed the way the TRX64 core's app
+does it, by the host writing C64 RAM, not by the chip. The XRAM image, the
+`$42` trigger at `$D06F`, CAP_FEAT bit 5 and STATUS2 bit 0 are dropped
+from the spec (basic-extension.md section 11 is superseded), so the core
+needs no install sequencer.
 
-- Trigger: `$42` to `$D06F` while unlocked.
-- Image: the top 4 KB of XRAM. Header `VXB1`, 2-byte length, 2-byte sum,
-  then the body for `$C000`, then the 12-byte vector block for
-  `$0300-$030B`.
-- Result: STATUS2 bit 0. CAP_FEAT bit 5 is the header check.
+- **What the host does.** Writes the image's body to `$C000` and its
+  12-byte vector block to `$0300-$030B` (the same image as `VXBASIC.PRG`
+  after its stub has run), once BASIC's cold start has set its own
+  vectors, so they are not overwritten.
+- **MiSTer.** An OSD entry "Install VIC-X BASIC" that loads `vxbasic.bin`
+  from the SD card through the core's existing RAM injection (the PRG
+  loader's path), and a setting to do it after every reset. The PRG
+  loader already waits for the KERNAL to reach `$FFCF` after its reset,
+  which is the point to install at. Until then, loading `VXBASIC.PRG` from
+  the OSD with "Reset & Run PRG" does the same.
+- **VICE.** A resource and command-line option naming the image, installed
+  after every reset once BASIC is ready (the autostart code's READY
+  check), and a menu entry later. Until then, `-autostart VXBASIC.PRG`
+  does the same.
+- **Not a chip feature.** Nothing in the register map reports it. A
+  program checks `PEEK(776)`/`PEEK(777)` (IGONE, `$0308`) for `$C0xx`.
 
 ### 1.5 DMA: the pixel blitter (X5)
 
@@ -193,6 +208,36 @@ CAP_BLIT bit 5 = PIXCOPY and PIXFILL. Both work in VRAM only.
 - **Speed.** About a pixel a clock in the HDL (a byte read for each new
   source or destination byte); VICE counts one byte of busy time a pixel.
 
+### 1.6 No badlines (X8)
+
+Decided 2026-11-28: CTRL bit 5 hides the VIC-II's own graphics, and with
+them hidden their badlines stop. There is no test of whether the layers
+cover the screen.
+
+- **Latching.** Bit 5 is latched with the rest of CTRL at the start of
+  each raster line and holds for that line.
+- **Badlines.** On a line with the bit latched there is no badline
+  condition: no c-accesses, BA is not pulled low for them, and the CPU
+  keeps those 40-43 cycles. RC is not reset and the VIC-II does not leave
+  idle state, so VC and VCBASE stop advancing. Sprite DMA, the refresh
+  cycles and the idle g-accesses are unchanged.
+- **Graphics.** The VIC-II's character and bitmap pixels, foreground and
+  background, in every mode (including idle state and the invalid modes),
+  are drawn as the `$D021` background colour. They count as background
+  everywhere: transparent with CTRL bit 4, behind VIC-II sprites whatever
+  `$D01B` says, and they never set sprite-background collisions (`$D01F`).
+- **Unchanged.** The border, VIC-II sprites and sprite-sprite collisions,
+  the raster counter and raster IRQ, and every `$D011` bit (a DEN of 0 on
+  line `$30` still means no badlines all frame).
+- **Turning it off.** The VIC-II resumes from where it stopped, so a
+  program clears the bit above line `$30` (or on a line it does not show)
+  to get a normal text screen back from the next frame. Clearing it
+  mid-frame shows whatever rows VC points at.
+- **Reporting.** CAP_FEAT2 bit 7. In builds without X8, CTRL bit 5 reads 0
+  and writing it does nothing.
+- **Lock.** Like the other CTRL bits: it stays in effect while VIC-X is
+  locked, and reset clears it.
+
 ## 2. Order of work
 
 Each step lands in VICE first, with its conformance test, then in the HDL,
@@ -209,8 +254,8 @@ MiSTer build has to be checked for timing and fit at every step: it is at
 | 5 | Spikes for X1: how VICE can draw 640 pixels per line (the x64sc canvas holds one byte per lores pixel), and how the MiSTer core can run a 16 MHz pixel path through its scandoubler | X1-X3 are the biggest job; both platforms need a design before code |
 | 6 | X1 hires layers, then X2 2-bit bitmaps, then X3 text layers | Needed by VX80 and by most Kawari software |
 | 7 | X5 pixel blitter | Uses the depths from step 6 |
-| 8 | BASIC install from XRAM | Needs VIC-X BASIC to exist; the hardware side can come earlier |
-| 9 | X8 no-badlines bit | Changes CPU timing; last, with the widest regression run (stock-compat and all t-tests) |
+| 8 | X8 no-badlines bit | Changes CPU timing, so the widest regression run (stock-compat and all t-tests). Moved ahead of the BASIC install on 2026-11-28 |
+| 9 | BASIC install by the host (section 1.4) | Needs VIC-X BASIC to exist; no chip change |
 | 10 | Kawari front-end | Built on everything above (basic-extension.md section 12.4) |
 
 ## 3. Tests
@@ -256,6 +301,7 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 7 X2 | done; t41, t36 updated (CAP_FEAT2 $6B), t40's band 7 now extended mode 10 | done: `vicx_layer` decodes a 2-bit block into four words (HAS_BMP2, gated on bitmaps); tb_vicx_step2 checks it with and without X2, with hires and opaque colour 0 | CAP_FEAT2 `$6B`; fits (87% ALMs, 478 RAM blocks), timing met (0.259 ns HDMI, 1.130 ns clk64, 2.702 ns clk_sys); t36, t40, t41 pass on hardware |
 | 8 X3 | done; t42, t36 updated (CAP_FEAT2 $6F); t40's extended-mode band dropped (every extended mode is built in VICE now) | done: `vicx_layer` text cells through two block caches and a 4 KB font cache per layer, filled at frame start; 1-bit bitmaps eight words a block; blink per layer (HAS_TEXT, gated on layers); tb_vicx_step2 checks both with and without X3, with hires, opaque colour 0, the REU and DMA | CAP_FEAT2 `$6F`; fits (89% ALMs, 486 RAM blocks), timing met (0.051 ns HDMI, 0.982 ns clk64, 2.577 ns clk_sys); t36, t40, t42 pass on the MiSTer |
 | 9 X5 | done; t43, t04 and t36 updated (CAP_FEAT2 $7F, CAP_BLIT $3F) | done: the DMA byte loop steps x in pixels for PIXCOPY/PIXFILL, a second 8-byte cache holds the destination block, descriptors and list entries load bytes 0-30 (HAS_PIX); tb_vicx_dma checks every depth and operation, overlap, mirror, backwards, the wrap, lists and a copy with a layer on, with and without X5 | CAP_FEAT2 `$7F`; fits (90% ALMs, 486 RAM blocks), timing met (0.079 ns HDMI, 0.883 ns clk64, 3.032 ns clk_sys); t43 passes on the MiSTer |
+| 10 X8 | done; t44 new, t04 and t36 updated (CAP_FEAT2 $FF) | done: CTRL bit 5 latched per line and out to the VIC-II as `vic_nobadl` (HAS_NOBADL); tb_vicx_v2 checks the readback, the per-line latch, the lock and reset, with and without X8 | CAP_FEAT2 `$FF`; the VIC-II gates its badline and draws its graphics as `$D021` background; fits (90% ALMs, 486 RAM blocks), timing met with seed 1 (0.383 ns HDMI, 0.990 ns clk64, 3.713 ns clk_sys; seeds 7 and 8 miss HDMI in `ascal` by 0.1 ns); t44, t04, t36 pass on the MiSTer |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
 of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2
