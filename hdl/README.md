@@ -214,9 +214,18 @@ collided). VICE stops the bottom edge at the last raster line and publishes
 at the end of the window's last line, the same moment but for the clocks
 the block takes to write the list. With the edge past the end the engine
 has also prepared a line 263 that never shows; at line 0 it clears that
-line out of its line buffer (512 clocks), or the pixels and collision masks
+line out of its line buffer (384 clocks), or the pixels and collision masks
 would show in the first or second window line of the next frame. `tb_vicx_wide -gLINES=263` checks the list with the window
 ending on the last line and past it.
+
+The engine prepares a line while the one before it shows, and the left and
+right edges are latched per line, so a line's width is not known when it is
+drawn. It is drawn to the widest window (384 pixels) and shown with its own
+line's width; the pixels past that width are cleared as the line starts
+(up to 64 clocks), since the display clears only what it shows. Until
+2026-12-01 a line was drawn with the width of the line before: pulling the
+right edge in left sprite pixels in the buffer that showed when the edge
+went out again, and letting it out showed one line cut at the old width.
 
 On the MiSTer (2026-11-15/16, CAP_FEAT $1F, 83% of the logic, 431 of 553
 block RAMs, timing met): t01-t28 as far as they run on hardware pass (t04
