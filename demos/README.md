@@ -321,11 +321,11 @@ the REU, a demo says what is missing and stops.
   when nothing is shot down. In the `SHOOT_LOAD` build `load_ovf` counts
   the frames in which a line dropped sprites, to read from RAM on a
   board. On a C64 Ultimate (TRX64 core with VIC-X v1: 64 entries, 16
-  sprites a line, 60 Hz) six minutes of the SPR64 build (the menu, the
-  credits, the demo into its second level and one-player games in the
-  first) lost no frame and overflowed no line, the busiest frame ending
-  on line 202 of 263; levels three and four and two players have not
-  been measured there. The NTSC window stops 11 lines below the 200, not
+  sprites a line, 60 Hz) the SPR64 build lost no frame and overflowed no
+  line: the demo through levels three and four ended its busiest frame
+  on line 224 of 263 (85%), and six minutes of the menu, the credits,
+  the first two levels and one-player games on line 202. Two players
+  have not been measured there. The NTSC window stops 11 lines below the 200, not
   12: the HDL engine publishes the collision list on the line after the
   window's last, and a window that reaches the frame's last line never
   gets one.
