@@ -50,8 +50,9 @@
 ; The demo plays itself behind a menu on a framed panel: 1 PLAYER, 2 PLAYER,
 ; VOLUME (either stick up and down, fire to choose; on VOLUME left and right
 ; set it).  The panel is six 64x64 sprites, two patterns and their mirror
-; images, in entries the demo does not use: the last text sprite, the second
-; ship and its first four shots.  One player uses the joystick in port 2 or
+; images, in the last text entry and the five after it, in front of every
+; object; the explosions that own those five move, while the menu shows, to
+; entries the demo does not use (the second ship's and four of its shots').  One player uses the joystick in port 2 or
 ; the keys W A S D and space; with two, both ships fly at once, the second
 ; (red wings) on port 1 or I J K L and return, each with its own score and
 ; ships.  Three ships each, one more at every
@@ -355,9 +356,11 @@ font:   jsr render
         inx
         bne :-
         ldx #NSPR - 1
-@ent:   lda tab_lo,x
+@ent:   lda ent_lo,x                    ; each object writes its own entry
+        sta tab_lo,x
         sta ptr
-        lda tab_hi,x
+        lda ent_hi,x
+        sta tab_hi,x
         sta ptr + 1
         ldy #VICX_S_ATTR
         lda #VICX_S_8BIT
@@ -563,17 +566,8 @@ goto_menu:
 ; A game for A players.
 start_game:
         sta nplayers
-        ldx #5                          ; the panel's entries are objects again
-:       ldy panel_e,x
-        lda tab_lo,y
-        sta ptr
-        lda tab_hi,y
-        sta ptr + 1
-        lda hit_tab,y
-        ldy #VICX_S_HITS
-        sta (ptr),y
-        dex
-        bpl :-
+        lda #0                          ; explosions in their own entries again
+        jsr remap
         lda #0
         sta auto
         sta mode                        ; M_GAME
@@ -709,10 +703,7 @@ start_level:
         sta expl_next
         lda ctrl_on
         sta VICX_CTRL
-        lda mode                        ; (the panel uses object entries)
-        beq :+
-        jsr panel_on
-:       lda #150                        ; "LEVEL n", for three seconds
+        lda #150                        ; "LEVEL n", for three seconds
         sta ban_t
         lda #1
         jmp banner
@@ -1617,19 +1608,20 @@ show_menu:
         sta pp + 1
         jsr print5
         jsr vol_show
+        lda #1                          ; the panel takes the explosions' entries
+        jsr remap
         ; falls into panel_on
 
-; The menu's panel: six 64x64 sprites behind the text, in entries the demo
-; leaves free (a new level turns them off, so it calls this again; a game
-; gives them their hit masks back, start_game).
+; The menu's panel: six 64x64 sprites behind the text and in front of all
+; else: the last text entry and the five after it, which are the first five
+; explosions' in a game.
 panel_on:
         lda #5
         sta t0
 @piece: ldx t0
-        ldy panel_e,x
-        lda tab_lo,y
+        lda ent_lo + NTEXT - 1,x
         sta ptr
-        lda tab_hi,y
+        lda ent_hi + NTEXT - 1,x
         sta ptr + 1
         ldy #0
         lda panel_x,x
@@ -1652,11 +1644,41 @@ panel_on:
         iny
         lda #VICX_S_8BIT
         sta (ptr),y
-        iny
-        lda #0                          ; in no group and hitting none: the
-        sta (ptr),y                     ; panel never comes up in the list
         dec t0
         bpl @piece
+        rts
+
+; Where the first five explosions are drawn: A = 0 in their own entries (a
+; game), 1 in the second ship's and its first four shots', which the demo
+; behind the menu does not use; their own are then the panel's, in front
+; of every object.  Those borrowed entries hit nothing while they are
+; explosions, so they stay out of the collision list.
+remap:  sta t1
+        ldx #4
+@each:  ldy lend_e,x                    ; Y: the entry lent, X: the explosion
+        lda ent_lo,y
+        sta ptr
+        lda ent_hi,y
+        sta ptr + 1
+        lda t1
+        bne @menu
+        lda hit_tab,y                   ; a game: its hit mask back, and the
+        ldy #VICX_S_HITS                ; explosion in its own entry
+        sta (ptr),y
+        lda ent_lo + S_EXPL,x
+        sta tab_lo + S_EXPL,x
+        lda ent_hi + S_EXPL,x
+        sta tab_hi + S_EXPL,x
+        bne @next
+@menu:  lda #0
+        ldy #VICX_S_HITS
+        sta (ptr),y
+        lda ptr
+        sta tab_lo + S_EXPL,x
+        lda ptr + 1
+        sta tab_hi + S_EXPL,x
+@next:  dex
+        bpl @each
         rts
 
 ; Five lines of 8 characters at (pp) into text sprites 0-4.
@@ -2874,11 +2896,12 @@ sound:
 @out:   rts
 
 .rodata
-; the address of each entry in the table in RAM
-tab_lo: .repeat NSPR, I
+; the address of each entry in the table in RAM (tab_lo and tab_hi, which
+; objects are written through, start as a copy: see remap)
+ent_lo: .repeat NSPR, I
         .byte <(SPRTAB + I * 8)
         .endrepeat
-tab_hi: .repeat NSPR, I
+ent_hi: .repeat NSPR, I
         .byte >(SPRTAB + I * 8)
         .endrepeat
 
@@ -2994,13 +3017,14 @@ layout: ROW 8, T64, 4, A8               ; a game: the first player's score
 menu_y: .byte 96, 110, 124
 vol_tab: .byte 0, 2, 3, 5, 7, 8, 10, 12, 13, 15       ; the SID's volume for 0-9
 
-; the panel's six pieces: the entry each is in, where, and which pattern
-; which way round
+; the panel's six pieces (entries NTEXT - 1 and up): where, and which pattern
+; which way round; and the entries its explosions borrow meanwhile
 P64 = VICX_SW_64 | VICX_SH_64
 .macro PIECE xpos, flips
         .byte (>(xpos)) | P64 | (flips)
 .endmacro
-panel_e:  .byte NTEXT - 1, S_PLAYER + 1, S_SHOT + NSHOT, S_SHOT + NSHOT + 1, S_SHOT + NSHOT + 2, S_SHOT + NSHOT + 3
+lend_e:   .byte S_PLAYER + 1, S_SHOT + NSHOT, S_SHOT + NSHOT + 1, S_SHOT + NSHOT + 2, S_SHOT + NSHOT + 3
+.assert NEXPL >= 5, error, "the panel needs five explosion entries"
 panel_x:  .byte <PANEL_X, <(PANEL_X + 64), <(PANEL_X + 128), <PANEL_X, <(PANEL_X + 64), <(PANEL_X + 128)
 panel_xh: PIECE PANEL_X, 0
           PIECE PANEL_X + 64, 0
@@ -3098,6 +3122,8 @@ script: .byte 100, 0
 
 .bss
 SPRTAB: .res NSPR * 8           ; the sprite table being built
+tab_lo: .res NSPR               ; where each object's entry is in it (remap)
+tab_hi: .res NSPR
 
 ; per entry (objects are entries S_EXPL and up; the same index everywhere)
 ST:     .res NSPR               ; 0 = free

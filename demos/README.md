@@ -302,8 +302,11 @@ the REU, a demo says what is missing and stops.
   a font of 64 glyphs made from the character ROM at the start: a score
   digit that changes is one 8x8 blit, the menu's lines are the same
   sprites at double width. The menu's panel (192x128) is six 64x64
-  sprites, two patterns and their mirror images, in entries the demo does
-  not use: the last text sprite, the second ship and four of its shots.
+  sprites, two patterns and their mirror images, in the last text entry
+  and the five after it, so it is in front of every object; the five
+  explosions those entries belong to are drawn, while the menu shows, in
+  entries the demo does not use (the second ship's and four of its
+  shots').
   CPU time, from a test build that ends the run with the highest raster
   line a frame's work ended on (`VICX_DEMO_DEFS=SHOOT_LOAD`, x64sc
   `-debugcart`; `SHOOT_LOAD=3` for a demo that never fires,
