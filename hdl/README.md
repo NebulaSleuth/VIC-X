@@ -212,7 +212,10 @@ comes, and the engine publishes at the start of line 0 of the next frame
 instead (until 2026-11-30 it did not publish at all then, so nothing
 collided). VICE stops the bottom edge at the last raster line and publishes
 at the end of the window's last line, the same moment but for the clocks
-the block takes to write the list. `tb_vicx_wide -gLINES=263` checks the list with the window
+the block takes to write the list. With the edge past the end the engine
+has also prepared a line 263 that never shows; at line 0 it clears that
+line out of its line buffer (512 clocks), or the pixels and collision masks
+would show in the first or second window line of the next frame. `tb_vicx_wide -gLINES=263` checks the list with the window
 ending on the last line and past it.
 
 On the MiSTer (2026-11-15/16, CAP_FEAT $1F, 83% of the logic, 431 of 553

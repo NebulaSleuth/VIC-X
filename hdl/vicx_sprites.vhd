@@ -237,6 +237,8 @@ architecture rtl of vicx_sprites is
     signal collfull  : std_logic := '0';
     signal overflow  : std_logic := '0';
     signal was_in    : std_logic := '0';     -- the line before was a window line
+    signal swp_on    : std_logic := '0';     -- clearing a line buffer that was never shown
+    signal swp_a     : natural range 0 to 511 := 0;
     -- pairs seen this frame: row e1, bit e2
     signal seen      : seen_ram := (others => (others => '0'));
     signal seen_ra   : natural range 0 to ENT_HI := 0;
@@ -664,6 +666,19 @@ begin
                     end if;
             end case;
 
+            -- a window that ran past the frame's last line had its next
+            -- line prepared, and that line never shows: clear it out of the
+            -- line buffer, which is the shown one all through line 0
+            if swp_on = '1' then
+                s_we <= '1';
+                s_wa <= swp_a;
+                if swp_a = 511 then
+                    swp_on <= '0';
+                else
+                    swp_a <= swp_a + 1;
+                end if;
+            end if;
+
             -- display: pixel x is shown this clock; clear it, and queue its
             -- mask for the collision check (unless the pixel before had the
             -- same sprites)
@@ -811,6 +826,11 @@ begin
                 else
                     was_in <= '0';
                 end if;
+                swp_on <= '0';
+                if was_in = '1' and raster_y < win_first then
+                    swp_on <= '1';
+                    swp_a  <= 0;
+                end if;
             end if;
             case pst is
                 when W_IDLE =>
@@ -884,6 +904,7 @@ begin
                 cst      <= C_IDLE;
                 pst      <= W_IDLE;
                 was_in   <= '0';
+                swp_on   <= '0';
                 preq_r   <= '0';
                 req_r    <= '0';
                 pcount   <= 0;
