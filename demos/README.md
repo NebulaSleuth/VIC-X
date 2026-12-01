@@ -300,5 +300,9 @@ the REU, a demo says what is missing and stops.
   transfer, which halts the CPU for a cycle a byte (624). A third test
   build, `SHOOT_SCRIPT`, plays a scripted joystick, for checking the
   hand-played path (ships lost, GAME OVER) in headless VICE.
+  A build of VIC-X with fewer than 78 sprite entries gets a message from
+  the normal demo; `VICX_DEMO_DEFS=SPR64` assembles it for 64 entries (6
+  explosions, 24 enemy bullets, 6 shots, 18 enemies). In the `SHOOT_LOAD`
+  build `load_ovf` counts the frames in which a line dropped sprites.
 - Not built: "Nothing breaks" (needs well-known games and demos;
   `tests/stock-compat.py` covers VICE's own VIC-II test programs meanwhile).

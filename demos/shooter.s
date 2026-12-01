@@ -23,6 +23,8 @@
 ;   49-55   the ship's shots   group 4, hit group 3
 ;   56-75   enemies            group 3, hit groups 1 and 4
 ;   76-77   the end-of-level enemy: one 64x64 pattern, and again mirrored
+; A build of VIC-X with fewer entries than 78 needs the demo assembled with
+; -D SPR64: 64 entries (6 explosions, 24 bullets, 6 shots, 18 enemies).
 ; so the collision list holds only bullet/ship, ship/enemy and shot/enemy
 ; pairs, and the entry numbers say which.  The list is read at the start of
 ; a frame, for the frame that just ended; that frame showed the table built
@@ -99,18 +101,26 @@ S_FPS    = 2
 S_SHIPS  = 3
 S_DEMO   = 4
 S_BANNER = 5                    ; and 6
+.ifdef SPR64                      ; for a build with 64 entries: fewer of each
+S_EXPL   = 7
+NEXPL    = 6
+NEBUL    = 24
+NSHOT    = 6
+NENEMY   = 18
+.else
 S_EXPL   = 8
 NEXPL    = 8
-S_EBUL   = 16
 NEBUL    = 32
-S_PLAYER = 48
-S_SHOT   = 49
 NSHOT    = 7
-S_ENEMY  = 56
 NENEMY   = 20
-S_BOSS_L = 76
-S_BOSS_R = 77
-NSPR     = 78
+.endif
+S_EBUL   = S_EXPL + NEXPL
+S_PLAYER = S_EBUL + NEBUL
+S_SHOT   = S_PLAYER + 1
+S_ENEMY  = S_SHOT + NSHOT
+S_BOSS_L = S_ENEMY + NENEMY
+S_BOSS_R = S_BOSS_L + 1
+NSPR     = S_BOSS_R + 1         ; 78, or 64
 
 G_PLAYER = %0001                ; collision groups
 G_EBUL   = %0010
@@ -197,6 +207,14 @@ main:
         lda #$0F
         sta $D418
 
+        lda VICX_CAP_SPR                ; enough sprite entries? (0: 256)
+        beq :+
+        cmp #NSPR
+        bcs :+
+        ldx #<msg_nospr
+        ldy #>msg_nospr
+        jmp demo_fail
+:
         ; what this build has of v2: no badlines (X8) and the maths unit (X6)
         lda #0
         sta has_math
@@ -454,6 +472,8 @@ load:   VICX_P0_SET VICX_DMADESC, VICX_STEP_1
         sta load_lost
         sta load_max
         sta load_on
+        sta load_ovf
+        sta load_ovf + 1
 .endif
         sta scr_i
         sta scr_n
@@ -500,7 +520,9 @@ loop:
 ; over, VICE's debug cartridge ($D7FF, -debugcart) ends the run with the
 ; result as its exit code: the highest raster line a frame's work ended on,
 ; halved (PAL 156 = a whole frame); or, if work ever ran into the next
-; frame, 200 + the number of frames lost (up to 55).
+; frame, 200 + the number of frames lost (up to 55).  load_ovf counts the
+; frames in which a line had more sprites than the engine draws (on a
+; board, read it and load_max from RAM; shooter.lbl has their addresses).
 load_frames:
         lda VICX_FRAME
         tax
@@ -520,7 +542,13 @@ load_frames:
         rts
 
 load_line:
-        lda $D011
+        PEEK_AT VICX_SPRSTAT            ; frames in which a line dropped sprites
+        and #VICX_SPRSTAT_OVERFLOW
+        beq :+
+        inc load_ovf
+        bne :+
+        inc load_ovf + 1
+:       lda $D011
         asl
         lda $D012
         ror
@@ -2231,6 +2259,15 @@ dst_lo: .byte <SC0, <(SC0 + 8), <SC1, <(SC1 + 8), <(SC1 + 16), <(SC1 + 24), <SHP
 dst_hi: .byte >SC0, >(SC0 + 8), >SC1, >(SC1 + 8), >(SC1 + 16), >(SC1 + 24), >SHP, >FPS, >(FPS + 8)
 sc_byte: .byte 2, 2, 1, 1, 0, 0         ; the score byte each digit is in
 
+msg_nospr:
+.ifdef SPR64
+        .byte "THIS BUILD OF VIC-X HAS FEWER THAN 64", 13
+        .byte "SPRITE ENTRIES; THE SHOOTER NEEDS 64.", 0
+.else
+        .byte "THIS BUILD OF VIC-X HAS FEWER THAN 78", 13
+        .byte "SPRITE ENTRIES. USE THE SHOOTER BUILT", 13
+        .byte "FOR 64: VICX_DEMO_DEFS=SPR64.", 0
+.endif
 txt_digits:
         .byte "0123456789 "
 txt_hud:
@@ -2334,6 +2371,7 @@ snd_f3:     .res 1
 load_f:     .res 1              ; SHOOT_LOAD: FRAME at the last step
 load_lost:  .res 1
 load_on:    .res 1
+load_ovf:   .res 2
 load_max:   .res 1
 scr_i:      .res 1              ; SHOOT_SCRIPT: the scripted stick
 scr_n:      .res 1
