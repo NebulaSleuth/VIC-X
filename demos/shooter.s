@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; shooter.s - Four Skies: a vertical shooter in four levels on a 1 MHz 6510.
+; shooter.s - Shooter: a vertical shooter in four levels on a 1 MHz 6510.
 ;
 ; The whole visible frame is the playfield (the wide window: 384x272 on PAL,
 ; 384x223 on NTSC).  Layer 1 is the ground, 16x16 tiles in 256 colours, a
@@ -3059,8 +3059,8 @@ txt_banner:                             ; 16 characters each
         .byte "   STAGE CLEAR  "
         .byte "    GAME OVER   "
 txt_menu:                               ; text sprites 0-4 in the menu
-        .byte "  FOUR  "               ; the game's name
-        .byte " SKIES  "
+        .byte " VIC-X  "
+        .byte "SHOOTER "
         .byte "1 PLAYER"
         .byte "2 PLAYER"
         .byte "VOLUME 9"
