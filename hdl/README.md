@@ -201,6 +201,20 @@ learns where the 320x200 area begins from the VIC-II, so the edges can move
 out by up to 32 pixels each side, 35 lines up and 37 down (VICE's PAL
 visible frame).
 
+The sprite engine publishes the status byte (`$20841`) and the collision
+list (`$20900`), and pulses the collision IRQ, at the start of the raster
+line after the window's last line, once the last line's pairs are checked.
+The block does not know how long the frame is, and its bottom edge stops at
+37 lines whatever the frame: on an NTSC frame (263 lines) a bottom edge of
+12 puts the window's last line on raster line 262, the frame's last, and
+more than 12 puts it past the end. In both cases the line after never
+comes, and the engine publishes at the start of line 0 of the next frame
+instead (until 2026-11-30 it did not publish at all then, so nothing
+collided). VICE stops the bottom edge at the last raster line and publishes
+at the end of the window's last line, the same moment but for the clocks
+the block takes to write the list. `tb_vicx_wide -gLINES=263` checks the list with the window
+ending on the last line and past it.
+
 On the MiSTer (2026-11-15/16, CAP_FEAT $1F, 83% of the logic, 431 of 553
 block RAMs, timing met): t01-t28 as far as they run on hardware pass (t04
 only differs in CAP_XRAM, which is 16 with the REU on), and all six demos

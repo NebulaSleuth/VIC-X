@@ -9,6 +9,11 @@
 -- screen stops the edges at 32 pixels each side, 35 lines up and 37 down
 -- (conformance tests t25-t26).
 --
+-- With LINES=263 the frame is an NTSC one: a bottom edge of 12 lines puts
+-- the window's last line on the frame's last raster line, and more than 12
+-- runs the window to the end of the frame.  The list is then published as
+-- the raster wraps to line 0.
+--
 -- With EXT, VRAM is behind a model of the SDRAM controller's VIC-X port that
 -- takes a request only at the start of a VIC-X slot (4 of the 8 slots in
 -- each C64 cycle, 3 with REU DMA running) and answers like the controller.
@@ -24,7 +29,8 @@ entity tb_vicx_wide is
     generic (
         EXT  : boolean := false;    -- VRAM through the vx_* port
         REU  : boolean := false;    -- REU DMA holds the DMA0 slot (EXT only)
-        WX   : natural := 120       -- first window pixel in the line
+        WX   : natural := 120;      -- first window pixel in the line
+        LINES : natural := 312      -- raster lines in a frame (263: NTSC)
     );
 end entity;
 
@@ -32,7 +38,6 @@ architecture sim of tb_vicx_wide is
 
     constant LINE_CLK  : natural := 63 * 32;
     constant LINE_PIX  : natural := LINE_CLK / 4;
-    constant LINES     : natural := 312;
 
     type vram_t is array (0 to 131071) of std_logic_vector(7 downto 0);
     type pal_t  is array (0 to 255) of std_logic_vector(23 downto 0);
@@ -286,6 +291,7 @@ begin
         variable ftop, fbot, lleft, lright : natural := 0;
         variable wfirst, wlast, wwidth : natural;
         variable in_core, in_wnd : boolean;
+        variable was_in     : boolean := false;     -- the line before was a window line
 
         procedure coll_add(e1, e2 : natural) is
         begin
@@ -521,8 +527,11 @@ begin
                ctl(2) = '1' then
                 sprite_line(to_integer(unsigned(raster_y)) - wfirst, wwidth);
             end if;
-            -- after the window's last line: what the block publishes
-            if to_integer(unsigned(raster_y)) = wlast + 1 then
+            -- after the window's last line: what the block publishes.  A
+            -- window that runs to the frame's last line ends as the raster
+            -- wraps to line 0.
+            if to_integer(unsigned(raster_y)) = wlast + 1 or
+               (was_in and to_integer(unsigned(raster_y)) = 0) then
                 pub_n     <= ccount;
                 pub_pairs <= cpairs;
                 pub_stat  <= cstat;
@@ -532,6 +541,7 @@ begin
                 cstat  := 0;
                 seen   := (others => false);
             end if;
+            was_in := to_integer(unsigned(raster_y)) >= wfirst and to_integer(unsigned(raster_y)) <= wlast;
         end if;
 
         if pix_ce = '1' then
@@ -774,11 +784,21 @@ begin
         end procedure;
 
         -- after a frame: the published list, status and IRQ against the reference
-        procedure check_coll(what : string; pairs_too : boolean := true) is
+        procedure check_coll(what : string; pairs_too : boolean := true; some : boolean := false) is
             variable v2 : std_logic_vector(7 downto 0);
             variable bad : natural := 0;
+            variable at_line : natural := 270;
         begin
-            wait until rising_edge(clk) and line_st = '1' and to_integer(unsigned(raster_y)) = 270;
+            -- a line after the list is published and before the next
+            -- window: 270 is past the frame's end in a short frame
+            if LINES <= 290 then
+                at_line := 4;
+            end if;
+            wait until rising_edge(clk) and line_st = '1' and to_integer(unsigned(raster_y)) = at_line;
+            if some and pub_n = 0 then
+                report "FAIL: " & what & ": the reference has no pairs" severity error;
+                bad := bad + 1;
+            end if;
             port_set(1, 16#20841#);
             rd(16#D053#, v2);
             if to_integer(unsigned(v2)) /= pub_stat then
@@ -976,6 +996,20 @@ begin
         frame_check("edges changed in mid-frame");
         set_wide(0, 0, 0, 0);
         frame_check("back to 320x200");
+
+        -- the bottom edge 12 lines down: raster line 262, the last line of
+        -- an NTSC frame.  Two sprites overlap in those 12 lines, and the
+        -- list, the status and the IRQ still come.
+        set_spr(120, 100, 203, 0, 0, 0, true, false, 1, 0, 0, false, false, 1);
+        set_spr(121, 104, 205, 0, 0, 0, true, false, 1, 0, 0, false, false, 1);
+        set_wide(0, 0, 0, 12);
+        frame_check("bottom edge on raster line 262");
+        check_coll("bottom edge on raster line 262", some => true);
+        check_coll("bottom edge on raster line 262, next frame", some => true);
+        -- and with the bottom edge past the end of a short frame
+        set_wide(0, 0, 0, 37);
+        frame_check("bottom edge on raster line 287");
+        check_coll("bottom edge on raster line 287", some => true);
 
         checking <= false;
         idle(10);

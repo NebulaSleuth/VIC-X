@@ -236,6 +236,7 @@ architecture rtl of vicx_sprites is
     signal pcount    : natural range 0 to 127 := 0;
     signal collfull  : std_logic := '0';
     signal overflow  : std_logic := '0';
+    signal was_in    : std_logic := '0';     -- the line before was a window line
     -- pairs seen this frame: row e1, bit e2
     signal seen      : seen_ram := (others => (others => '0'));
     signal seen_ra   : natural range 0 to ENT_HI := 0;
@@ -799,10 +800,22 @@ begin
                 end if;
             end if;
 
-            -- after the window: publish status, count and pairs
+            -- after the window: publish status, count and pairs.  That
+            -- is the line after win_last, or line 0 when the window ran to
+            -- the frame's last line (win_last on it or past it: an NTSC
+            -- frame with the bottom edge 12 lines down or more), where the
+            -- line after win_last never comes.
+            if line_start = '1' then
+                if raster_y >= win_first and raster_y <= win_last then
+                    was_in <= '1';
+                else
+                    was_in <= '0';
+                end if;
+            end if;
             case pst is
                 when W_IDLE =>
-                    if line_start = '1' and raster_y = win_last + 1 then
+                    if line_start = '1' and
+                       (raster_y = win_last + 1 or (was_in = '1' and raster_y < win_first)) then
                         pst <= W_WAIT;
                     end if;
                 when W_WAIT =>
@@ -870,6 +883,7 @@ begin
                 dst      <= D_DONE;
                 cst      <= C_IDLE;
                 pst      <= W_IDLE;
+                was_in   <= '0';
                 preq_r   <= '0';
                 req_r    <= '0';
                 pcount   <= 0;
