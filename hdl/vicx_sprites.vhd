@@ -19,7 +19,10 @@
 -- one of two line buffers: per pixel a front and a behind palette index (a
 -- lower entry stays in front) and a mask of the sprites drawn there.  The
 -- display reads the other buffer (q_* one clock after x, like the layers)
--- and clears each pixel as it is shown (x_done).
+-- and clears each pixel as it is shown (x_done).  The window's width can
+-- change from one line to the next, after the line was prepared: a line is
+-- drawn to the widest window (384 pixels), and as it starts to show the
+-- pixels past its width are cleared, since the display will not reach them.
 --
 -- Collisions: as line y shows, each pixel where two or more sprites were
 -- drawn goes into a queue (a pixel with the same sprites as the one before
@@ -87,7 +90,7 @@ architecture rtl of vicx_sprites is
     constant LBW    : natural := 16 + N_LINE;   -- line buffer: mask, behind, front
     constant FW     : natural := N_LINE + 2;    -- collision queue: list, mask
 
-    signal l_width   : natural range 0 to 511 := 320;  -- the prepared line's width
+    constant MAXW    : natural := 384;       -- the widest window: 320 and 32 each side
 
     type byte_ram is array (0 to ENT_HI) of std_logic_vector(7 downto 0);
     type entry_ram is array (0 to ENT_HI) of std_logic_vector(63 downto 0);
@@ -647,7 +650,7 @@ begin
                                 c := e(51 downto 48) & c(3 downto 0);
                             end if;
                         end if;
-                        if to_integer(sx) < l_width and c /= x"00" then
+                        if to_integer(sx) < MAXW and c /= x"00" then
                             d_ra    <= to_integer(sx);
                             dp1_v   <= '1';
                             dp1_sx  <= to_integer(sx);
@@ -666,13 +669,16 @@ begin
                     end if;
             end case;
 
-            -- a window that ran past the frame's last line had its next
-            -- line prepared, and that line never shows: clear it out of the
-            -- line buffer, which is the shown one all through line 0
-            if swp_on = '1' then
+            -- clear what the display will not: a line is prepared a line
+            -- ahead, before its width is known, so it is drawn to the
+            -- widest window and the pixels past this line's width are
+            -- cleared here as the line starts.  A window that ran past the
+            -- frame's last line had its next line prepared, and that line
+            -- never shows: all of it is cleared, in line 0.
+            if swp_on = '1' and x_done = '0' and line_start = '0' then
                 s_we <= '1';
                 s_wa <= swp_a;
-                if swp_a = 511 then
+                if swp_a = MAXW - 1 then
                     swp_on <= '0';
                 else
                     swp_a <= swp_a + 1;
@@ -807,7 +813,6 @@ begin
                     waiting <= '1';
                 end if;
                 py <= resize(raster_y, 10) + 1 - resize(win_first, 10);
-                l_width <= to_integer(width);
                 if raster_y + 1 >= win_first and raster_y + 1 <= win_last then
                     st <= P_SEL;
                 else
@@ -830,6 +835,9 @@ begin
                 if was_in = '1' and raster_y < win_first then
                     swp_on <= '1';
                     swp_a  <= 0;
+                elsif to_integer(width) < MAXW then
+                    swp_on <= '1';
+                    swp_a  <= to_integer(width);
                 end if;
             end if;
             case pst is
