@@ -277,7 +277,8 @@ the REU, a demo says what is missing and stops.
 - `shooter`: the demo plays itself behind a menu on a framed panel;
   either joystick moves the cursor and fire chooses 1 PLAYER or 2 PLAYER;
   on VOLUME left and right set the SID's volume, 0 to 9. One player uses
-  the joystick in port 2, or the keys W A S D and space. With two, both
+  the joystick in port 2, or the keys W A S D or the cursor keys, and
+  space; in the menu the keys 1 and 2 start a game at once. With two, both
   ships fly at once, the second (red wings) on the joystick in port 1 or
   I J K L and return, each with its own score and ships; the enemies aim
   at one ship each. The keys work in the menu too. (The keyboard's rows

@@ -53,7 +53,8 @@
 ; images, in the last text entry and the five after it, in front of every
 ; object; the explosions that own those five move, while the menu shows, to
 ; entries the demo does not use (the second ship's and four of its shots').  One player uses the joystick in port 2 or
-; the keys W A S D and space; with two, both ships fly at once, the second
+; the keys W A S D or the cursor keys and space (1 and 2 choose in the
+; menu); with two, both ships fly at once, the second
 ; (red wings) on port 1 or I J K L and return, each with its own score and
 ; ships.  Three ships each, one more at every
 ; 20,000 points; a lost ship takes the enemies and bullets in the window
@@ -1365,8 +1366,8 @@ fire_shot:
         jmp sfx_shot
 
 ; The sticks, once a frame, a 1 for each direction held: stk for the first
-; player (the joystick in port 2, or the keys W A S D and space), stk + 1
-; for the second (port 1, or I J K L and return).  The keyboard's rows are
+; player (the joystick in port 2, or the keys W A S D or the cursor keys,
+; and space), stk + 1 for the second (port 1, or I J K L and return).  The keyboard's rows are
 ; port 1's lines, so what reads low with no column chosen is that joystick,
 ; and those lines are left out of the keys.
 sticks:
@@ -1391,6 +1392,8 @@ sticks:
         and #$1F
 .endif
         sta stk
+        lda #0
+        sta mkey
         lda #$FF                        ; port A drives the keyboard's columns
         sta $DC02
         sta $DC00                       ; none chosen
@@ -1399,7 +1402,7 @@ sticks:
         sta t0                          ; the lines the joystick holds low
         and #$1F
         sta stk + 1
-        lda #$FF                        ; the six columns the keys are in; most
+        lda #$FF                        ; the seven columns the keys are in; most
         sta t1                          ; frames none of them has a key down
         ldx #NCOLS - 1
 :       lda col_sel,x
@@ -1427,6 +1430,36 @@ sticks:
         sta stk,y
 :       dex
         bpl :--
+        ldy #0                          ; the cursor keys, for the first player:
+        lda kcol + 1                    ; with either shift they are up and left
+        and #$80
+        beq :+
+        lda kcol + 6
+        and #$10
+        bne :++
+:       iny
+:       lda kcol
+        and #$80                        ; cursor down (up)
+        bne :+
+        lda stk
+        ora crs_v,y
+        sta stk
+:       lda kcol
+        and #$04                        ; cursor right (left)
+        bne :+
+        lda stk
+        ora crs_h,y
+        sta stk
+:       lda kcol + 5                    ; 1 and 2: the menu's first two lines
+        lsr
+        bcs :+
+        lda #1
+        sta mkey
+:       lda kcol + 5
+        and #$08
+        bne @done
+        lda #2
+        sta mkey
 @done:  rts
 
 ; `joy' for ship `pl': its stick; or, while the demo plays, the first ship
@@ -1523,6 +1556,10 @@ menu_run:
         stx jprev
         and jprev
         sta jedge
+        lda mkey                        ; the keys 1 and 2 start a game at once
+        beq :+
+        jmp start_game
+:       lda jedge
         and #JOY_UP
         beq :+
         lda msel
@@ -3040,8 +3077,10 @@ panel_ph: .byte >(PANEL_V / 32), >((PANEL_V + 4096) / 32), >(PANEL_V / 32), >(PA
 ; the keys: the keyboard matrix columns to read (port A, a 0 chooses one),
 ; then for each key its column (an index into col_sel), its row (port B),
 ; whose stick and which direction
-NCOLS = 6
-col_sel: .byte $FE, $FD, $FB, $EF, $DF, $7F     ; columns 0, 1, 2, 4, 5, 7
+NCOLS = 7
+col_sel: .byte $FE, $FD, $FB, $EF, $DF, $7F, $BF        ; columns 0, 1, 2, 4, 5, 7, 6
+crs_v:   .byte JOY_DOWN, JOY_UP                 ; a cursor key plain, and shifted
+crs_h:   .byte JOY_RIGHT, JOY_LEFT
 NKEYS = 10
 key_col: .byte 1, 1, 1, 2, 5, 3, 3, 3, 4, 0
 key_row: .byte $02, $20, $04, $04, $10, $02, $20, $04, $04, $02
@@ -3183,7 +3222,8 @@ mode:       .res 1              ; M_GAME, M_MENU
 volume:     .res 1              ; 0-9
 msel:       .res 1              ; the menu's cursor, 0-2
 stk:        .res 2              ; the sticks this frame: port 2, port 1
-kcol:       .res 6              ; the keyboard's columns this frame (col_sel)
+kcol:       .res 7              ; the keyboard's columns this frame (col_sel)
+mkey:       .res 1              ; 1 or 2 while that key is down (the menu)
 jprev:      .res 1              ; menu: the sticks last frame, and what is new
 jedge:      .res 1
 gch:        .res 1              ; the font: the character being drawn
