@@ -1,6 +1,6 @@
 # VIC-X demos
 
-Seven of the eight demos in the spec's demo plan, and one for the wide window. Each (but sixteen, which has no text, and desktop, which shows its redraw rate) shows its frame rate as
+Seven of the eight demos in the spec's demo plan, one for the wide window, and a game. Each (but sixteen, which has no text, and desktop, which shows its redraw rate) shows its frame rate as
 "FPS nn": how many times a second the demo draws (over its last 16 frames,
 counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 25 when a frame's work takes longer than a frame.
@@ -14,6 +14,7 @@ counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 | `wide` | The parallax world switching every 5 seconds between the 320x200 window and the whole visible frame; in full-frame mode the text bar moves to the top of the frame | wide window, edges latched per line and per frame, scroll offsets that keep the scene still, a sprite-engine text bar, layer order |
 | `sixteen` | A plain C64 multicolour bitmap, alternating between the stock palette and 16 colours picked for the picture | VIC-II colour remap (CTRL bit 3) |
 | `blitter` | One scene per optional blitter operation, read from CAP_BLIT: so far expand (a sine scroller of 16x16 letters stamped over a picture with masked expand, and a scrolling text panel, a colour per line, with expand) remap (the picture dimmed to greys through a 256-byte table, with a spotlight in full colour moving over it) scaled copy (one 32x32 ship drawn at any size: a big one zooming and turning like a card, six small ones in orbit sized by depth) and direction (a box panning over the picture that scrolls over itself with the backwards bit, its mirror image, and a rippling reflection drawn upside down through a negative stride), and lists in VRAM (four snakes of 48 balls: one fill and 192 masked copies a frame from one list, started by one DMA_CMD write; the lists sit below a 184-row playfield, hidden by a raster-IRQ split); scenes the build lacks say NOT IN THIS BUILD; a one-minute soundtrack streamed from XRAM plays throughout | blitter expand, masked expand, remap, scaled copy, mirror and backwards, lists in VRAM, signed strides, CAP_BLIT, double-buffered 8-bit bitmap, fonts built from the character ROM at one bit per pixel in XRAM, XRAM windows (96 KB of SID music) |
+| `shooter` | A one-level vertical shooter that fills the whole visible frame: a ship (joystick in port 2; until it is touched the demo plays itself), waves of enemies on scripted paths that aim their bullets at the ship, explosions, a score, three ships and an end-of-level enemy, over ground that scrolls from the sea to a metal deck, under clouds that move faster; up to 78 sprites at 50 frames a second on the 1 MHz CPU | two scrolling tile layers (8-bit 16x16 tiles; 4-bit 8x8 tiles in a palette bank), wide window, sprite engine (8 to 64 pixels, flips), the collision list with groups and hit masks, DMA table updates, 2D DMA blits for the score, CTRL bit 5 (no badlines) and the maths unit where CAP_FEAT2 has them |
 | `desktop` | A GEOS-style desktop: icons, menus, overlapping windows (notes that type themselves, a photo, the palette, an About box) dragged with a mouse or joystick | a double-buffered 8-bit bitmap redrawn by 2D DMA copies and fills from XRAM (only what changed), VIC-II text in front, sprite pointer, XRAM window (the CPU writes text into the pictures), palette rotation |
 | `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; SID music as a register stream, written from an NMI), X8 no badlines where the build has it, a 16 MB REU |
 
@@ -40,6 +41,10 @@ To change a picture, replace it in `art/raw/` (or generate a new one with
 by `../tools/gen_art.py`, and the desktop (wallpaper, icons, window
 frames, menus, pointer) by `../tools/gen_desktop.py`; its photo is the
 castle picture again, as `art/desktop_photo.png` (160x100, 160 colours).
+Everything in `shooter` (the level's ground, the clouds, the ship, the
+enemies, explosions and bullets) is drawn by `../tools/gen_shooter.py` at
+build time, from shapes and noise with a fixed seed; its text is the
+character ROM's.
 
 Everything goes through `../tools/png2vicx.py`, the same converter you
 would use for your own PNGs.
@@ -82,6 +87,7 @@ standard interleave the fast loader still works, at half the speed.
 |------|------|-------------|--------------------|--------|
 | `sixteen` | D64 | 14 KB | 10 s | about 40 s |
 | `desktop` | D64 | 20 KB | 16 s | about 1 minute |
+| `shooter` | D64 | 38 KB | 27 s | about 1.75 minutes |
 | `parallax` | D64 | 44 KB | 29 s | about 2 minutes |
 | `wide` | D64 | 52 KB | 34 s | about 2.5 minutes |
 | `bullets` | D64 | 59 KB | 37 s | about 2.5 minutes |
@@ -268,5 +274,31 @@ the REU, a demo says what is missing and stops.
   (16 MB) from USB instead, and the MiSTer launcher (`video.mgl`) preloads
   it. A disk load writes the same signature as the whole image, so XRAM
   that holds either is played as it is.
+- `shooter`: a joystick in port 2 flies the ship and fire shoots. Until the
+  stick is moved or fire pressed the demo plays itself (DEMO blinks at the
+  bottom right, and a hit costs no ship); from then on there are three
+  ships, GAME OVER after the last, and the demo again. The level takes
+  about 80 seconds (the ground map is 4096 pixels long, one pixel a frame)
+  and ends with the large enemy on the metal deck; after STAGE CLEAR it
+  starts again. The frame is 384x272 on PAL and 384x224 on NTSC. Sprite
+  entries are fixed by kind (text 0-7, explosions, 32 enemy bullets, the
+  ship, 7 shots, 20 enemies, the large enemy as one 64x64 pattern and its
+  mirror image), so an entry number in the collision list says what was
+  hit; nothing is compared in software. The level is in `build.py`:
+  `shooter_paths` (each path a list of straight pieces) and
+  `shooter_waves` (what arrives when, where and on which path).
+  CPU time, from a test build that ends the run with the highest raster
+  line a frame's work ended on (`VICX_DEMO_DEFS=SHOOT_LOAD`, x64sc
+  `-debugcart`; `SHOOT_LOAD=3` for a demo that never fires): on PAL the
+  busiest frame ends on line 252 of 312 (81% of a frame), 268 (86%) when
+  nothing is shot down; on NTSC 202 and 210 of 263 (77% and 80%); no
+  frame is lost in either. Without CTRL bit 5 and the maths unit
+  (`SHOOT_V1`, which ignores CAP_FEAT2) the PAL figure is 270 instead of
+  252, mostly the badlines' 1000 cycles. The time goes to the objects, about
+  300 cycles for each one that moves (two 24-bit additions, the window
+  test, six bytes into the sprite table), and to the table's DMA
+  transfer, which halts the CPU for a cycle a byte (624). A third test
+  build, `SHOOT_SCRIPT`, plays a scripted joystick, for checking the
+  hand-played path (ships lost, GAME OVER) in headless VICE.
 - Not built: "Nothing breaks" (needs well-known games and demos;
   `tests/stock-compat.py` covers VICE's own VIC-II test programs meanwhile).
