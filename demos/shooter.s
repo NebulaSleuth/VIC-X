@@ -48,22 +48,25 @@
 ; which path; it is copied from XRAM to RAM with the level).
 ;
 ; The demo plays itself behind a menu on a framed panel: 1 PLAYER, 2 PLAYER,
-; VOLUME (either stick up and down, fire to choose; on VOLUME left and right
-; set it).  The panel is six 64x64 sprites, two patterns and their mirror
-; images, in the last text entry and the five after it, in front of every
-; object; the explosions that own those five move, while the menu shows, to
-; entries the demo does not use (the second ship's and four of its shots').  One player uses the joystick in port 2 or
-; the keys W A S D or the cursor keys and space (1 and 2 choose in the
-; menu); with two, both ships fly at once, the second
-; (red wings) on port 1 or I J K L and return, each with its own score and
-; ships.  Three ships each, one more at every
+; LEVEL, VOLUME (either stick up and down, fire to choose; on LEVEL and
+; VOLUME left and right set it).  LEVEL is the level a game starts at; the
+; demo behind the menu shows it when it changes, and otherwise moves on to
+; the next level every half minute.  The panel is six 64x64 sprites, two
+; patterns and their mirror images, in the last text entry and the five
+; after it, in front of every object; the explosions that own those five
+; move, while the menu shows, to entries the demo does not use (the second
+; ship's and four of its shots').  One player uses the joystick in port 2
+; or the keys W A S D or the cursor keys and space (1 and 2 choose in the
+; menu); with two, both ships fly at once, the second (red wings) on port 1
+; or I J K L and return, each with its own score and ships.  Three ships
+; each, one more at every
 ; 20,000 points; a lost ship takes the enemies and bullets in the window
 ; with it, so the next one starts in the clear; when no ship is left, GAME
 ; OVER and the menu again.  The artwork is drawn by tools/gen_shooter.py.
 ;
 ; Test builds: -D SHOOT_SCRIPT plays a scripted joystick in port 2 (the
 ; hand-played path: the menu, ships lost, GAME OVER; =2 chooses two players,
-; =3 turns the volume down); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
+; =3 turns the volume down, =4 starts at level 3); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
 ; the divide in software); -D SHOOT_LOAD ends the run after the level with
 ; the busiest frame's load as VICE's exit code (see load_line);
 ; -D SHOOT_LEVEL=n starts at level n.
@@ -88,6 +91,7 @@ SPR16_V     = $1CC00            ; three 16x16 patterns
 SPR8_V      = $1CF00            ; four 8x8 patterns
 HUD_V       = $1D000            ; the seven text sprites' patterns, 64x8 (512 bytes) each
 PANEL_V     = $1DE00            ; the menu's panel: two 64x64 patterns, to $1FE00
+LVL_V       = $1FE00            ; the menu's LEVEL line, one more text pattern
 WAVES_RAM   = $C400             ; the level's wave script, in C64 RAM (up to 3 KB)
 .repeat NLEVELS, I
   .assert .ident(.sprintf("GND%d_TILES_LEN", I + 1)) <= GND_MAP_V - GND_TILES_V, error, "ground tiles overrun the ground map"
@@ -103,6 +107,7 @@ WAVES_RAM   = $C400             ; the level's wave script, in C64 RAM (up to 3 K
 .assert SPR16_LEN <= SPR8_V - SPR16_V, error, "16x16 patterns too long"
 .assert SPR8_LEN <= HUD_V - SPR8_V, error, "8x8 patterns too long"
 .assert HUD_V + 7 * 512 <= PANEL_V, error, "text patterns overrun the panel"
+.assert PANEL_V + 2 * 4096 = LVL_V .and LVL_V + 512 = $20000, error, "the level line's pattern"
 .assert PANEL_LEN = 2 * 4096, error, "the panel is not two 64x64 patterns"
 
 P_SHIP   = SPR32_V              ; patterns
@@ -166,6 +171,7 @@ M_GAME   = 0                    ; what the text sprites show
 M_MENU   = 1
 PANEL_X  = (WIDTH - 192) / 2    ; the menu's panel, 192x128
 PANEL_Y  = 36
+DEMO_TIME = 6                   ; the demo's next level after this many * 256 frames
 
 ST_PLAY  = 0                    ; game states
 ST_CLEAR = 1
@@ -450,6 +456,16 @@ font:   jsr render
         sta jprev
         lda #$FF
         sta ban_req
+.ifdef SHOOT_LEVEL
+        lda #SHOOT_LEVEL - 1
+        sta slevel
+        lda #<(SHOOT_LEVEL - 2)
+.else
+        lda #0
+        sta slevel
+        lda #$FF                        ; the demo's first level is the one after
+.endif
+        sta dlevel
         jsr goto_menu
 
 loop:
@@ -556,7 +572,7 @@ load_line:
 
 ; --- a new game -----------------------------------------------------------
 
-; The menu, over a demo that starts again from the first level.
+; The menu, over a demo of the next level.
 goto_menu:
         lda #1
         sta auto
@@ -580,7 +596,8 @@ start_game:
         jsr print5
         ; falls into new_game
 
-; Scores and ships for nplayers, and the first level.
+; Scores and ships for nplayers, and the level: the one chosen in the menu,
+; or for the demo the one after its last.
 new_game:
         ldx #1
 :       lda #0
@@ -604,12 +621,21 @@ new_game:
 :       sta shown,x
         dex
         bpl :-
-.ifdef SHOOT_LEVEL
-        lda #SHOOT_LEVEL - 1
-.else
         lda #0
-.endif
-        sta level
+        sta dtime
+        sta dtime + 1
+        lda auto
+        beq @game
+        ldx dlevel
+        inx
+        cpx #NLEVELS
+        bcc @demo
+        ldx #0
+@demo:  stx dlevel
+        txa
+        bpl @set
+@game:  lda slevel
+@set:   sta level
 
 ; Level `level' (0 the first) starts: its ground and wave script from XRAM,
 ; its numbers, everything off, the ground at the bottom of its map.
@@ -1542,13 +1568,27 @@ input:
 ; --- the menu -----------------------------------------------------------------
 
 ; Either stick (or the keys) moves the menu's cursor; fire starts a game, or
-; on the volume line steps it up and round, where left and right also change
-; it.  Nothing while a game is on.
+; on the level and volume lines steps it up and round, where left and right
+; also change it.  The demo behind goes on to its next level every DEMO_TIME
+; * 256 frames.  Nothing while a game is on.
 menu_run:
         lda mode
-        bne :+
-@out:   rts
-:       lda stk                         ; what was pressed since the last frame
+        bne @menu
+        rts
+@menu:
+.ifndef SHOOT_LOAD
+        inc dtime
+        bne @keys
+        inc dtime + 1
+        lda dtime + 1
+        cmp #DEMO_TIME
+        bcc @keys
+        lda level
+        sta dlevel
+        jmp new_game
+@keys:
+.endif
+        lda stk                         ; what was pressed since the last frame
         ora stk + 1
         tax
         lda jprev
@@ -1569,7 +1609,7 @@ menu_run:
         and #JOY_DOWN
         beq :+
         lda msel
-        cmp #2
+        cmp #3
         bcs :+
         inc msel
 :       ldx msel                        ; the cursor: a gnat beside the line
@@ -1583,14 +1623,45 @@ menu_run:
         adc #<(P_GNAT / 32)
         sta SPRTAB + S_CURSOR * 8 + VICX_S_PAT
         cpx #2
+        beq @lvl
+        cpx #3
         beq @vol
         lda jedge
         and #JOY_FIRE
-        beq @out
+        beq @done
         inx                             ; 1 or 2 players
         txa
         jmp start_game
 @done:  rts
+@lvl:   lda jedge
+        and #JOY_LEFT
+        beq :+
+        lda slevel
+        beq @done
+        dec slevel
+        bpl @lset
+:       lda jedge
+        and #JOY_RIGHT
+        beq :+
+        lda slevel
+        cmp #NLEVELS - 1
+        bcs @done
+        inc slevel
+        bne @lset
+:       lda jedge
+        and #JOY_FIRE
+        beq @done
+        inc slevel
+        lda slevel
+        cmp #NLEVELS
+        bcc @lset
+        lda #0
+        sta slevel
+@lset:  jsr lvl_show                    ; and the demo shows that level
+        ldx slevel
+        dex
+        stx dlevel
+        jmp new_game
 @vol:   lda jedge
         and #JOY_LEFT
         beq :+
@@ -1632,6 +1703,17 @@ vol_show:
         ora #$30
         jmp blit_g
 
+; The starting level's digit in the menu.
+lvl_show:
+        lda #<(LVL_V + 7 * 8)
+        sta tdst
+        lda #>(LVL_V + 7 * 8)
+        sta tdst + 1
+        lda slevel
+        clc
+        adc #$31
+        jmp blit_g
+
 ; The text sprites become the menu, on its panel (the demo goes on behind).
 show_menu:
         lda #M_MENU
@@ -1643,7 +1725,19 @@ show_menu:
         sta pp
         lda #>txt_menu
         sta pp + 1
-        jsr print5
+        jsr print5                      ; the title's sprite (four patterns high) and VOLUME
+        lda #5                          ; the other lines: the banner's patterns
+        jsr print8
+        lda #6
+        jsr print8
+        lda #(LVL_V - HUD_V) / 512      ; and one more
+        jsr print8
+        lda #<(HUD_V + 11 * 64)         ; the title's second row, 3 lines below the first
+        sta tdst
+        lda #>(HUD_V + 11 * 64)
+        sta tdst + 1
+        jsr print_t
+        jsr lvl_show
         jsr vol_show
         lda #1                          ; the panel takes the explosions' entries
         jsr remap
@@ -2586,6 +2680,18 @@ set_layout:
         sta SPRTAB + S_CURSOR * 8 + VICX_S_PAT
         lda #>(P_GNAT / 32)
         sta SPRTAB + S_CURSOR * 8 + VICX_S_PAT + 1
+        lda tpat_lo + 5                 ; the title is one sprite, the first
+        sta SPRTAB + 1 * 8 + VICX_S_PAT ; four patterns high; the lines' text
+        lda tpat_hi + 5                 ; is in the banner's two, a pattern
+        sta SPRTAB + 1 * 8 + VICX_S_PAT + 1     ; of its own, and the fifth
+        lda tpat_lo + 6
+        sta SPRTAB + 2 * 8 + VICX_S_PAT
+        lda tpat_hi + 6
+        sta SPRTAB + 2 * 8 + VICX_S_PAT + 1
+        lda #<(LVL_V / 32)
+        sta SPRTAB + 3 * 8 + VICX_S_PAT
+        lda #>(LVL_V / 32)
+        sta SPRTAB + 3 * 8 + VICX_S_PAT + 1
         rts
 :       cmp #M_GAME
         bne :+
@@ -2749,6 +2855,7 @@ print8: asl
         sta tdst + 1
         lda #<HUD_V
         sta tdst
+print_t:                                ; (or at tdst)
         lda #0
         sta pi
 :       ldy pi
@@ -3044,14 +3151,14 @@ layout: ROW 8, T64, 4, A8               ; a game: the first player's score
         ROW WIDTH - 72, T64, 0, A8
         ROW 128, T64, 255, A8           ; the banner, when there is one
         ROW 192, T64, 255, A8
-        ROW MENU_X, T64, 52, AD         ; the menu: the title, double width
-        ROW MENU_X, T64, 64, AD
-        ROW MENU_X, T64, 96, AD         ; the three lines
-        ROW MENU_X, T64, 110, AD
-        ROW MENU_X, T64, 124, AD
-        ROW MENU_X - 24, VICX_SW_16 | VICX_SH_16, 92, A8     ; the cursor
+        ROW MENU_X, VICX_SW_64 | VICX_SH_32, 52, AD     ; the menu: the title, two rows, double width
+        ROW MENU_X, T64, 88, AD         ; the four lines
+        ROW MENU_X, T64, 102, AD
+        ROW MENU_X, T64, 116, AD
+        ROW MENU_X, T64, 130, AD
+        ROW MENU_X - 24, VICX_SW_16 | VICX_SH_16, 84, A8     ; the cursor
         ROW 0, T64, 255, A8             ; (a piece of the panel: panel_on)
-menu_y: .byte 96, 110, 124
+menu_y: .byte 88, 102, 116, 130
 vol_tab: .byte 0, 2, 3, 5, 7, 8, 10, 12, 13, 15       ; the SID's volume for 0-9
 
 ; the panel's six pieces (entries NTEXT - 1 and up): where, and which pattern
@@ -3121,12 +3228,16 @@ txt_banner:                             ; 16 characters each
         .byte "   LEVEL 1      "
         .byte "   STAGE CLEAR  "
         .byte "    GAME OVER   "
-txt_menu:                               ; text sprites 0-4 in the menu
-        .byte " VIC-X  "
-        .byte "SHOOTER "
-        .byte "1 PLAYER"
-        .byte "2 PLAYER"
+txt_menu:                               ; the menu's text (show_menu)
+        .byte " VIC-X  "                ; the title's sprite: patterns 0-3
+        .byte "        "
+        .byte "        "
+        .byte "        "
         .byte "VOLUME 9"
+        .byte "1 PLAYER"                ; patterns 5 and 6
+        .byte "2 PLAYER"
+        .byte "LEVEL  1"                ; LVL_V
+        .byte "SHOOTER "                ; the title's second row
 
 msg_nospr:
 .ifdef SPR64
@@ -3142,9 +3253,14 @@ msg_nospr:
 ; frames, stick (port 2); a frames byte of 0 ends it (then nothing is held)
 script: .byte 100, 0
   .if SHOOT_SCRIPT = 3                  ; the volume, down three
-        .byte 2, JOY_DOWN, 10, 0, 2, JOY_DOWN, 10, 0
+        .byte 2, JOY_DOWN, 10, 0, 2, JOY_DOWN, 10, 0, 2, JOY_DOWN, 10, 0
         .byte 2, JOY_LEFT, 10, 0, 2, JOY_LEFT, 10, 0, 2, JOY_LEFT
   .else
+    .if SHOOT_SCRIPT = 4                ; level 3, one player
+        .byte 2, JOY_DOWN, 10, 0, 2, JOY_DOWN, 10, 0
+        .byte 2, JOY_RIGHT, 40, 0, 2, JOY_RIGHT, 40, 0
+        .byte 2, JOY_UP, 10, 0, 2, JOY_UP, 10, 0
+    .endif
     .if SHOOT_SCRIPT = 2                ; two players
         .byte 2, JOY_DOWN, 10, 0
     .endif
@@ -3220,7 +3336,10 @@ shown:      .res NPLACES        ; the digits on screen
 nplayers:   .res 1
 mode:       .res 1              ; M_GAME, M_MENU
 volume:     .res 1              ; 0-9
-msel:       .res 1              ; the menu's cursor, 0-2
+msel:       .res 1              ; the menu's cursor, 0-3
+slevel:     .res 1              ; the level a game starts at (the menu)
+dlevel:     .res 1              ; the demo's last level
+dtime:      .res 2              ; frames the demo has shown its level
 stk:        .res 2              ; the sticks this frame: port 2, port 1
 kcol:       .res 7              ; the keyboard's columns this frame (col_sel)
 mkey:       .res 1              ; 1 or 2 while that key is down (the menu)
