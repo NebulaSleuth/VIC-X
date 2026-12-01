@@ -280,7 +280,7 @@ the REU, a demo says what is missing and stops.
   ships, GAME OVER after the last, and the demo again. The level takes
   about 80 seconds (the ground map is 4096 pixels long, one pixel a frame)
   and ends with the large enemy on the metal deck; after STAGE CLEAR it
-  starts again. The frame is 384x272 on PAL and 384x224 on NTSC. Sprite
+  starts again. The frame is 384x272 on PAL and 384x223 on NTSC. Sprite
   entries are fixed by kind (text 0-7, explosions, 32 enemy bullets, the
   ship, 7 shots, 20 enemies, the large enemy as one 64x64 pattern and its
   mirror image), so an entry number in the collision list says what was
@@ -304,5 +304,11 @@ the REU, a demo says what is missing and stops.
   the normal demo; `VICX_DEMO_DEFS=SPR64` assembles it for 64 entries (6
   explosions, 24 enemy bullets, 6 shots, 18 enemies). In the `SHOOT_LOAD`
   build `load_ovf` counts the frames in which a line dropped sprites.
+  On a C64 Ultimate (TRX64 core with VIC-X v1: 64 entries, 16 sprites a
+  line, 60 Hz) the SPR64 build plays the whole level: no frame lost, no
+  line overflowed, the busiest frame ending on line 228 of 263. The NTSC
+  window stops 11 lines below the 200, not 12: the HDL engine publishes
+  the collision list on the line after the window's last, and a window
+  that reaches the frame's last line never gets one.
 - Not built: "Nothing breaks" (needs well-known games and demos;
   `tests/stock-compat.py` covers VICE's own VIC-II test programs meanwhile).
