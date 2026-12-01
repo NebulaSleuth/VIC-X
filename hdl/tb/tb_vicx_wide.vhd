@@ -789,8 +789,11 @@ begin
             variable bad : natural := 0;
             variable at_line : natural := 270;
         begin
-            -- a line after the list is published and before the next
-            -- window: 270 is past the frame's end in a short frame
+            -- a line where the list read is the one the reference holds:
+            -- 270, which a window with the bottom edge 20 lines down or
+            -- more is still showing (the list is then the frame before's),
+            -- or line 4 in a short frame, which has no line 270 and
+            -- publishes at line 0 when the window runs to its end
             if LINES <= 290 then
                 at_line := 4;
             end if;
@@ -998,10 +1001,13 @@ begin
         frame_check("back to 320x200");
 
         -- the bottom edge 12 lines down: raster line 262, the last line of
-        -- an NTSC frame.  Two sprites overlap in those 12 lines, and the
-        -- list, the status and the IRQ still come.
-        set_spr(120, 100, 203, 0, 0, 0, true, false, 1, 0, 0, false, false, 1);
-        set_spr(121, 104, 205, 0, 0, 0, true, false, 1, 0, 0, false, false, 1);
+        -- an NTSC frame.  Two sprites overlap on that line only (window
+        -- line 211: the last row of one, the first of the other), so the
+        -- pair is found on the frame's last line, and the list, the status
+        -- and the IRQ still come.  The second sprite's other rows are below
+        -- the window: one of them is the line after the last.
+        set_spr(120, 100, 204, 0, 0, 0, true, false, 1, 0, 0, false, false, 1);
+        set_spr(121, 104, 211, 0, 0, 0, true, false, 1, 0, 0, false, false, 1);
         set_wide(0, 0, 0, 12);
         frame_check("bottom edge on raster line 262");
         check_coll("bottom edge on raster line 262", some => true);
@@ -1010,6 +1016,11 @@ begin
         set_wide(0, 0, 0, 37);
         frame_check("bottom edge on raster line 287");
         check_coll("bottom edge on raster line 287", some => true);
+        -- the frames after: in a short frame the line after the last was
+        -- never shown, and nothing of it may show in the next frame
+        frame_check("bottom edge on raster line 287, next frame");
+        check_coll("bottom edge on raster line 287, next frame", some => true);
+        frame_check("bottom edge on raster line 287, third frame");
 
         checking <= false;
         idle(10);
