@@ -14,7 +14,7 @@ counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 | `wide` | The parallax world switching every 5 seconds between the 320x200 window and the whole visible frame; in full-frame mode the text bar moves to the top of the frame | wide window, edges latched per line and per frame, scroll offsets that keep the scene still, a sprite-engine text bar, layer order |
 | `sixteen` | A plain C64 multicolour bitmap, alternating between the stock palette and 16 colours picked for the picture | VIC-II colour remap (CTRL bit 3) |
 | `blitter` | One scene per optional blitter operation, read from CAP_BLIT: so far expand (a sine scroller of 16x16 letters stamped over a picture with masked expand, and a scrolling text panel, a colour per line, with expand) remap (the picture dimmed to greys through a 256-byte table, with a spotlight in full colour moving over it) scaled copy (one 32x32 ship drawn at any size: a big one zooming and turning like a card, six small ones in orbit sized by depth) and direction (a box panning over the picture that scrolls over itself with the backwards bit, its mirror image, and a rippling reflection drawn upside down through a negative stride), and lists in VRAM (four snakes of 48 balls: one fill and 192 masked copies a frame from one list, started by one DMA_CMD write; the lists sit below a 184-row playfield, hidden by a raster-IRQ split); scenes the build lacks say NOT IN THIS BUILD; a one-minute soundtrack streamed from XRAM plays throughout | blitter expand, masked expand, remap, scaled copy, mirror and backwards, lists in VRAM, signed strides, CAP_BLIT, double-buffered 8-bit bitmap, fonts built from the character ROM at one bit per pixel in XRAM, XRAM windows (96 KB of SID music) |
-| `shooter` | A vertical shooter in four levels that fills the whole visible frame, for one player or two at once (joysticks in ports 2 and 1): waves of enemies on scripted paths that aim their bullets at the ships, explosions, scores, extra ships and an end-of-level enemy, over ground that scrolls to a metal deck under clouds that move faster; a menu and credits over a demo that plays itself; up to 85 sprites at 50 frames a second on the 1 MHz CPU | two scrolling tile layers (8-bit 16x16 tiles; 4-bit 8x8 tiles in a palette bank), wide window, sprite engine (8 to 64 pixels, flips, double width), the collision list with groups and hit masks, DMA table updates, all text as 2D DMA blits from a font in VRAM, a level's ground and script from XRAM by DMA, CTRL bit 5 (no badlines) and the maths unit where CAP_FEAT2 has them |
+| `shooter` | A vertical shooter in four levels that fills the whole visible frame, for one player or two at once (joysticks in ports 2 and 1): waves of enemies on scripted paths that aim their bullets at the ships, explosions, scores, extra ships and an end-of-level enemy, over ground that scrolls to a metal deck under clouds that move faster; a menu on a framed panel over a demo that plays itself; joysticks or the keyboard; up to 79 sprites at 50 frames a second on the 1 MHz CPU | two scrolling tile layers (8-bit 16x16 tiles; 4-bit 8x8 tiles in a palette bank), wide window, sprite engine (8 to 64 pixels, flips, double width), the collision list with groups and hit masks, DMA table updates, all text as 2D DMA blits from a font in VRAM, a level's ground and script from XRAM by DMA, CTRL bit 5 (no badlines) and the maths unit where CAP_FEAT2 has them |
 | `desktop` | A GEOS-style desktop: icons, menus, overlapping windows (notes that type themselves, a photo, the palette, an About box) dragged with a mouse or joystick | a double-buffered 8-bit bitmap redrawn by 2D DMA copies and fills from XRAM (only what changed), VIC-II text in front, sprite pointer, XRAM window (the CPU writes text into the pictures), palette rotation |
 | `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; SID music as a register stream, written from an NMI), X8 no badlines where the build has it, a 16 MB REU |
 
@@ -274,11 +274,15 @@ the REU, a demo says what is missing and stops.
   (16 MB) from USB instead, and the MiSTer launcher (`video.mgl`) preloads
   it. A disk load writes the same signature as the whole image, so XRAM
   that holds either is played as it is.
-- `shooter`: the demo plays itself behind a menu; either joystick moves
-  the cursor and fire chooses 1 PLAYER, 2 PLAYER or CREDITS. One player
-  uses the joystick in port 2. With two, both ships fly at once, the
-  second (red wings) on port 1, each with its own score and ships; the
-  enemies aim at one ship each. Three ships each, one more at every
+- `shooter`: the demo plays itself behind a menu on a framed panel;
+  either joystick moves the cursor and fire chooses 1 PLAYER or 2 PLAYER;
+  on VOLUME left and right set the SID's volume, 0 to 9. One player uses
+  the joystick in port 2, or the keys W A S D and space. With two, both
+  ships fly at once, the second (red wings) on the joystick in port 1 or
+  I J K L and return, each with its own score and ships; the enemies aim
+  at one ship each. The keys work in the menu too. (The keyboard's rows
+  are port 1's lines: the demo reads them once with no column chosen and
+  leaves out of the keys what that joystick holds low.) Three ships each, one more at every
   20,000 points; a lost ship takes the enemies and bullets in the window
   with it; when no ship is left, GAME OVER and the menu again. There are
   four levels (islands, ice, desert, lava), each a ground map 4096 pixels
@@ -291,41 +295,44 @@ the REU, a demo says what is missing and stops.
   arrives when, where and on which path). A level's ground (tiles, map,
   colours) and script are copied from XRAM when it starts. The frame is
   384x272 on PAL and 384x223 on NTSC. Sprite entries are fixed by kind
-  (text 0-6, explosions, 32 enemy bullets, the two ships, 7 shots each,
+  (text 0-6, explosions, 28 enemy bullets, the two ships, 6 shots each,
   20 enemies, the large enemy as one 64x64 pattern and its mirror image),
   so an entry number in the collision list says what was hit and whose
   shot it was; nothing is compared in software. All text is blitted from
   a font of 64 glyphs made from the character ROM at the start: a score
   digit that changes is one 8x8 blit, the menu's lines are the same
-  sprites at double width.
+  sprites at double width. The menu's panel (192x128) is six 64x64
+  sprites, two patterns and their mirror images, in entries the demo does
+  not use: the last text sprite, the second ship and four of its shots.
   CPU time, from a test build that ends the run with the highest raster
   line a frame's work ended on (`VICX_DEMO_DEFS=SHOOT_LOAD`, x64sc
   `-debugcart`; `SHOOT_LOAD=3` for a demo that never fires,
   `SHOOT_LEVEL=n` to start at level n): with the demo playing all four
-  levels the busiest frame ends on line 292 of 312 on PAL (94% of a
-  frame) and 220 of 263 on NTSC, and no frame is lost (the four or so
+  levels the busiest frame ends on line 298 of 312 on PAL (96% of a
+  frame) and 234 of 263 on NTSC, and no frame is lost (the four or so
   frames a level takes to load are not counted). The time goes to the
   objects, about 300 cycles for each one that moves (two 24-bit
   additions, the window test, the bytes into the sprite table; 250 for a
   bullet), and to the table's DMA transfer, which halts the CPU for a
-  cycle a byte (680). A second player adds a ship and its shots; that is
+  cycle a byte (632). A second player adds a ship and its shots; that is
   not measured. `SHOOT_SCRIPT` plays a scripted joystick in port 2
-  (`=2` chooses two players, `=3` the credits), for checking the menu and
+  (`=2` chooses two players, `=3` turns the volume down), for checking the menu and
   the hand-played path in headless VICE; `SHOOT_V1` ignores CAP_FEAT2
   (badlines on, the divide in software).
-  A build of VIC-X with fewer than 85 sprite entries gets a message from
+  A build of VIC-X with fewer than 79 sprite entries gets a message from
   the normal demo; `VICX_DEMO_DEFS=SPR64` assembles it for 64 entries (5
   explosions, 20 enemy bullets, 4 shots a ship). In VICE as an NTSC
   machine without v2 features, that build's busiest frame ends on line
-  256 of 263 with no frame lost, and one frame is lost in the last level
+  234 of 263 with no frame lost, and one frame is lost in the last level
   when nothing is shot down. In the `SHOOT_LOAD` build `load_ovf` counts
   the frames in which a line dropped sprites, to read from RAM on a
   board. On a C64 Ultimate (TRX64 core with VIC-X v1: 64 entries, 16
   sprites a line, 60 Hz) the SPR64 build lost no frame and overflowed no
   line: the demo through levels three and four ended its busiest frame
-  on line 224 of 263 (85%), and six minutes of the menu, the credits,
-  the first two levels and one-player games on line 202. Two players
-  have not been measured there. The NTSC window stops 11 lines below the 200, not
+  on line 224 of 263 (85%), and six minutes of the menu, the first two
+  levels and one-player games on line 202 (the build of 2026-11-30,
+  before the menu's panel and the keyboard). Two players and the keyboard
+  have not been tried there. The NTSC window stops 11 lines below the 200, not
   12: the HDL engine publishes the collision list on the line after the
   window's last, and a window that reaches the frame's last line never
   gets one.

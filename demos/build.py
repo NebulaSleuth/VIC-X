@@ -71,14 +71,16 @@ CONVERSIONS = [
     ("parallax_back_wide", ART, ["--mode", "tiles8", "--palbase", "16", "--colours", "96"]),
     ("parallax_front_wide", ART, ["--mode", "tiles8", "--palbase", "112", "--colours", "96"]),
     ("bigworld", ART, ["--mode", "bitmap8", "--palbase", "16", "--colours", "240"]),
-    # the shooter: ground 16-127, clouds in bank 8 (129-143), sprites from 144
+    # the shooter: ground 16-127, clouds in bank 8 (129-143), sprites from 144,
+    # the menu's panel 248-253 (254 and 255 are the text's)
 ] + [(f"shooter_ground{n}", GEN, ["--mode", "tiles8", "--tile", "16", "--palbase", "16", "--colours", "112"])
      for n in range(1, 5)] + [
     ("shooter_clouds", GEN, ["--mode", "tiles4", "--bank", "8"]),
     ("shooter_spr32", GEN, ["--mode", "sprites8", "--sprite", "32x32", "--palbase", "144", "--colours", "56"]),
     ("shooter_spr16", GEN, ["--mode", "sprites8", "--sprite", "16x16", "--palbase", "200", "--colours", "16"]),
     ("shooter_spr8", GEN, ["--mode", "sprites8", "--sprite", "8x8", "--palbase", "216", "--colours", "8"]),
-    ("shooter_boss", GEN, ["--mode", "sprites8", "--sprite", "64x64", "--palbase", "224", "--colours", "28"]),
+    ("shooter_boss", GEN, ["--mode", "sprites8", "--sprite", "64x64", "--palbase", "224", "--colours", "24"]),
+    ("shooter_panel", GEN, ["--mode", "sprites8", "--sprite", "64x64", "--palbase", "248", "--colours", "6"]),
 ] + [(f"gallery{i}", ART, ["--mode", "bitmap8", "--palbase", "16", "--colours", "240", "--fades", "16"])
      for i in range(4)]
 
@@ -134,6 +136,7 @@ DEMOS = {
         ("SPR16", "shooter_spr16.spr"), ("SPR16_PAL", "shooter_spr16.pal"),
         ("SPR8", "shooter_spr8.spr"), ("SPR8_PAL", "shooter_spr8.pal"),
         ("BOSS", "shooter_boss.spr"), ("BOSS_PAL", "shooter_boss.pal"),
+        ("PANEL", "shooter_panel.spr"), ("PANEL_PAL", "shooter_panel.pal"),
     ],
 }
 

@@ -26,6 +26,9 @@ run writes the same pictures:
   shooter_spr8.png    four 8x8 frames: enemy bullets, two colours, two sizes
   shooter_boss.png    64x64: the left half of the end-of-level enemy (the
                       demo draws it again mirrored for the right half)
+  shooter_panel.png   two 64x64 pieces of the menu's 192x128 framed panel:
+                      its top left corner and the middle of its top (the
+                      demo mirrors them for the other four pieces)
 """
 
 import math
@@ -680,6 +683,47 @@ def boss():
     return cv.rows()
 
 
+PANEL_FILL = (10, 14, 44)               # the text sprites' background (HUD_BG in shooter.s)
+
+
+def panel():
+    """The menu's panel, 192x128, the same when mirrored left to right or top
+    to bottom: rounded corners, a bevelled frame, an inner line with a notch
+    in the middle of the top and bottom, a stud in each corner.  Returns
+    its top left 64x64 and the 64x64 right of that."""
+    w, h = 192, 128
+    edge, mid, light, line, stud = (4, 6, 22), (64, 84, 150), (150, 182, 238), (56, 214, 226), (240, 250, 255)
+
+    def colour(x, y):
+        x, y = min(x, w - 1 - x), min(y, h - 1 - y)     # into the top left quarter
+        cx = w // 2 - 1 - x                             # 0 at the middle column
+        if x < 7 and y < 7 and math.hypot(6.5 - x, 6.5 - y) > 7:
+            return None                                 # outside the round corner
+        d = min(x, y)
+        if x < 7 and y < 7:
+            d = int(7 - math.hypot(6.5 - x, 6.5 - y))
+        if d <= 0:
+            return edge
+        if d == 1:
+            return light
+        if d in (2, 3):
+            return mid
+        if d == 4:
+            return edge
+        if math.hypot(x - 11, y - 11) <= 2.2:
+            return stud if math.hypot(x - 10.5, y - 10.5) <= 1.2 else light
+        notch = max(0, 6 - abs(cx - 10)) if cx < 17 else 0     # the line dips at the middle
+        if y == 8 + (notch if cx >= 10 else 6) and x >= 17:
+            return line
+        if x == 8 and y >= 17:
+            return line
+        return PANEL_FILL
+
+    rows = [[(colour(x, y) or (0, 0, 0)) + ((255,) if colour(x, y) else (0,)) for x in range(128)]
+            for y in range(64)]
+    return rows
+
+
 def sheet(frames):
     """Frames side by side."""
     h = len(frames[0])
@@ -697,6 +741,7 @@ def main():
         ("shooter_spr8", lambda: sheet([bullet((255, 120, 20), 2.9), bullet((255, 190, 40), 3.6),
                                         bullet((255, 60, 190), 2.9), bullet((255, 130, 230), 3.6)])),
         ("shooter_boss", boss),
+        ("shooter_panel", panel),
     ]
     for name, fn in jobs:
         rows = fn()

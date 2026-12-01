@@ -19,14 +19,14 @@
 ; Sprite entries (a lower entry is in front), groups and hit masks:
 ;    0-6    text: 64x8 sprites whose patterns the blitter fills from a font
 ;           (scores, ships, frame rate and the banner; or the menu, double
-;           width; or the credits); no group
+;           width, and its cursor); no group
 ;    7-14   explosions; no group
-;   15-46   enemy bullets      group 2, hit group 1
-;   47-48   the two ships      group 1, hit groups 2 and 3
-;   49-62   their shots        group 4, hit group 3 (7 a ship)
-;   63-82   enemies            group 3, hit groups 1 and 4
-;   83-84   the end-of-level enemy: one 64x64 pattern, and again mirrored
-; A build of VIC-X with fewer entries than 85 needs the demo assembled with
+;   15-42   enemy bullets      group 2, hit group 1
+;   43-44   the two ships      group 1, hit groups 2 and 3
+;   45-56   their shots        group 4, hit group 3 (6 a ship)
+;   57-76   enemies            group 3, hit groups 1 and 4
+;   77-78   the end-of-level enemy: one 64x64 pattern, and again mirrored
+; A build of VIC-X with fewer entries than 79 needs the demo assembled with
 ; -D SPR64: 64 entries (5 explosions, 20 bullets, 4 shots a ship).
 ; so the collision list holds only bullet/ship, ship/enemy and shot/enemy
 ; pairs, and the entry numbers say which, and whose.  The list is read at the start of
@@ -47,17 +47,21 @@
 ; which also makes each level's wave script: what arrives when, where and on
 ; which path; it is copied from XRAM to RAM with the level).
 ;
-; The demo plays itself behind a menu: 1 PLAYER, 2 PLAYER, CREDITS (either
-; stick up and down, fire to choose).  One player uses the joystick in port
-; 2; with two, both ships fly at once, the second (red wings) on port 1,
-; each with its own score and ships.  Three ships each, one more at every
+; The demo plays itself behind a menu on a framed panel: 1 PLAYER, 2 PLAYER,
+; VOLUME (either stick up and down, fire to choose; on VOLUME left and right
+; set it).  The panel is six 64x64 sprites, two patterns and their mirror
+; images, in entries the demo does not use: the last text sprite, the second
+; ship and its first four shots.  One player uses the joystick in port 2 or
+; the keys W A S D and space; with two, both ships fly at once, the second
+; (red wings) on port 1 or I J K L and return, each with its own score and
+; ships.  Three ships each, one more at every
 ; 20,000 points; a lost ship takes the enemies and bullets in the window
 ; with it, so the next one starts in the clear; when no ship is left, GAME
 ; OVER and the menu again.  The artwork is drawn by tools/gen_shooter.py.
 ;
 ; Test builds: -D SHOOT_SCRIPT plays a scripted joystick in port 2 (the
 ; hand-played path: the menu, ships lost, GAME OVER; =2 chooses two players,
-; =3 the credits); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
+; =3 turns the volume down); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
 ; the divide in software); -D SHOOT_LOAD ends the run after the level with
 ; the busiest frame's load as VICE's exit code (see load_line);
 ; -D SHOOT_LEVEL=n starts at level n.
@@ -79,8 +83,9 @@ CLD_MAP_V   = $17000            ; 64 x 64 entries
 SPR32_V     = $19000            ; eleven 32x32 patterns
 BOSS_V      = $1BC00            ; 64x64
 SPR16_V     = $1CC00            ; three 16x16 patterns
-SPR8_V      = $1D000            ; four 8x8 patterns
-HUD_V       = $1D400            ; the seven text sprites' patterns, 64x8 (512 bytes) each
+SPR8_V      = $1CF00            ; four 8x8 patterns
+HUD_V       = $1D000            ; the seven text sprites' patterns, 64x8 (512 bytes) each
+PANEL_V     = $1DE00            ; the menu's panel: two 64x64 patterns, to $1FE00
 WAVES_RAM   = $C400             ; the level's wave script, in C64 RAM (up to 3 KB)
 .repeat NLEVELS, I
   .assert .ident(.sprintf("GND%d_TILES_LEN", I + 1)) <= GND_MAP_V - GND_TILES_V, error, "ground tiles overrun the ground map"
@@ -95,6 +100,8 @@ WAVES_RAM   = $C400             ; the level's wave script, in C64 RAM (up to 3 K
 .assert BOSS_LEN <= SPR16_V - BOSS_V, error, "boss pattern too long"
 .assert SPR16_LEN <= SPR8_V - SPR16_V, error, "16x16 patterns too long"
 .assert SPR8_LEN <= HUD_V - SPR8_V, error, "8x8 patterns too long"
+.assert HUD_V + 7 * 512 <= PANEL_V, error, "text patterns overrun the panel"
+.assert PANEL_LEN = 2 * 4096, error, "the panel is not two 64x64 patterns"
 
 P_SHIP   = SPR32_V              ; patterns
 P_BANK   = SPR32_V + 1 * 1024
@@ -124,8 +131,8 @@ NEBUL    = 20
 NSHOT    = 4                    ; a ship
 .else
 NEXPL    = 8
-NEBUL    = 32
-NSHOT    = 7
+NEBUL    = 28
+NSHOT    = 6
 .endif
 NENEMY   = 20
 S_EXPL   = NTEXT
@@ -135,7 +142,7 @@ S_SHOT   = S_PLAYER + 2         ; the first ship's, then the second's
 S_ENEMY  = S_SHOT + 2 * NSHOT
 S_BOSS_L = S_ENEMY + NENEMY
 S_BOSS_R = S_BOSS_L + 1
-NSPR     = S_BOSS_R + 1         ; 85, or 64
+NSPR     = S_BOSS_R + 1         ; 79, or 64
 
 G_PLAYER = %0001                ; collision groups
 G_EBUL   = %0010
@@ -155,8 +162,8 @@ NPLACES  = 17
 
 M_GAME   = 0                    ; what the text sprites show
 M_MENU   = 1
-M_CRED   = 2
-CRED_FRAMES = 170               ; a page of the credits stays this long
+PANEL_X  = (WIDTH - 192) / 2    ; the menu's panel, 192x128
+PANEL_Y  = 36
 
 ST_PLAY  = 0                    ; game states
 ST_CLEAR = 1
@@ -203,7 +210,9 @@ main:
         sta $D020
         sta $D021
         sta $DC02                       ; CIA 1 ports all inputs: the joysticks
-        sta $DC03
+        sta $DC03                       ; (sticks makes port A outputs for the keys)
+        lda #9
+        sta volume
         sta VICX_CTRL
         ldx #0                          ; an empty text screen
 :       lda #$20
@@ -554,6 +563,17 @@ goto_menu:
 ; A game for A players.
 start_game:
         sta nplayers
+        ldx #5                          ; the panel's entries are objects again
+:       ldy panel_e,x
+        lda tab_lo,y
+        sta ptr
+        lda tab_hi,y
+        sta ptr + 1
+        lda hit_tab,y
+        ldy #VICX_S_HITS
+        sta (ptr),y
+        dex
+        bpl :-
         lda #0
         sta auto
         sta mode                        ; M_GAME
@@ -689,7 +709,10 @@ start_level:
         sta expl_next
         lda ctrl_on
         sta VICX_CTRL
-        lda #150                        ; "LEVEL n", for three seconds
+        lda mode                        ; (the panel uses object entries)
+        beq :+
+        jsr panel_on
+:       lda #150                        ; "LEVEL n", for three seconds
         sta ban_t
         lda #1
         jmp banner
@@ -917,6 +940,8 @@ collisions:
         sec
         sbc #S_PLAYER
         tay
+        cpy nplayers                    ; (the second ship's entry may be a
+        bcs @next                       ; piece of the menu's panel)
         lda INV,y
         bne @next
         sty hitp
@@ -934,6 +959,8 @@ collisions:
         sec
         sbc #S_PLAYER
         tax
+        cpx nplayers
+        bcs @next
         lda INV,x
         bne @next
         stx hitp
@@ -1346,8 +1373,11 @@ fire_shot:
         sta YL,x
         jmp sfx_shot
 
-; The sticks, once a frame, a 1 for each direction held: stk for the
-; joystick in port 2 (the first player), stk + 1 for port 1.
+; The sticks, once a frame, a 1 for each direction held: stk for the first
+; player (the joystick in port 2, or the keys W A S D and space), stk + 1
+; for the second (port 1, or I J K L and return).  The keyboard's rows are
+; port 1's lines, so what reads low with no column chosen is that joystick,
+; and those lines are left out of the keys.
 sticks:
 .ifdef SHOOT_SCRIPT
         lda scr_n                       ; test build: port 2 from a script
@@ -1370,11 +1400,43 @@ sticks:
         and #$1F
 .endif
         sta stk
+        lda #$FF                        ; port A drives the keyboard's columns
+        sta $DC02
+        sta $DC00                       ; none chosen
         lda $DC01
         eor #$FF
+        sta t0                          ; the lines the joystick holds low
         and #$1F
         sta stk + 1
-        rts
+        lda #$FF                        ; the six columns the keys are in; most
+        sta t1                          ; frames none of them has a key down
+        ldx #NCOLS - 1
+:       lda col_sel,x
+        sta $DC00
+        lda $DC01
+        ora t0
+        sta kcol,x
+        and t1
+        sta t1
+        dex
+        bpl :-
+        lda #0                          ; port A inputs again, for the joystick
+        sta $DC02
+        lda t1
+        cmp #$FF
+        beq @done
+        ldx #NKEYS - 1                  ; which keys, then
+:       ldy key_col,x
+        lda kcol,y
+        and key_row,x
+        bne :+                          ; not down
+        ldy key_who,x
+        lda stk,y
+        ora key_joy,x
+        sta stk,y
+:       dex
+        bpl :--
+@done:  rts
 
 ; `joy' for ship `pl': its stick; or, while the demo plays, the first ship
 ; steers under the lowest enemy above it and holds fire.
@@ -1453,14 +1515,15 @@ input:
         sta joy
         rts
 
-; --- the menu and the credits ---------------------------------------------------
+; --- the menu -----------------------------------------------------------------
 
-; Either stick moves the menu's cursor and fire chooses; in the credits fire
-; goes back.  Nothing while a game is on.
+; Either stick (or the keys) moves the menu's cursor; fire starts a game, or
+; on the volume line steps it up and round, where left and right also change
+; it.  Nothing while a game is on.
 menu_run:
         lda mode
         bne :+
-        rts
+@out:   rts
 :       lda stk                         ; what was pressed since the last frame
         ora stk + 1
         tax
@@ -1469,10 +1532,6 @@ menu_run:
         stx jprev
         and jprev
         sta jedge
-        lda mode
-        cmp #M_CRED
-        beq credits
-        lda jedge
         and #JOY_UP
         beq :+
         lda msel
@@ -1495,66 +1554,57 @@ menu_run:
         clc
         adc #<(P_GNAT / 32)
         sta SPRTAB + S_CURSOR * 8 + VICX_S_PAT
+        cpx #2
+        beq @vol
         lda jedge
         and #JOY_FIRE
-        bne :+
-        rts
-:       cpx #2
-        beq :+
+        beq @out
         inx                             ; 1 or 2 players
         txa
         jmp start_game
-:       lda #M_CRED                     ; the credits, from their first page
-        sta mode
-        jsr set_layout
-        lda #0
-        sta cred_t
-        sta cred_page
-        lda #<txt_credits
-        sta cred_p
-        lda #>txt_credits
-        sta cred_p + 1
-        rts
-
-; A page of three lines of 16 characters, one line drawn a frame; after the
-; last page, or on fire, the menu again.
-credits:
-        lda jedge
+@done:  rts
+@vol:   lda jedge
+        and #JOY_LEFT
+        beq :+
+        lda volume
+        beq @done
+        dec volume
+        bpl vol_set
+:       lda jedge
+        and #JOY_RIGHT
+        beq :+
+        lda volume
+        cmp #9
+        bcs @done
+        inc volume
+        bne vol_set
+:       lda jedge
         and #JOY_FIRE
-        bne show_menu
-        lda cred_t
-        cmp #3
-        bcs :+
-        asl                             ; line n: text sprites 2n and 2n + 1
-        pha
-        lda cred_p
-        sta pp
-        lda cred_p + 1
-        sta pp + 1
-        pla
-        pha
-        jsr print8
-        pla
-        clc
-        adc #1
-        jsr print8
-        lda pp
-        sta cred_p
-        lda pp + 1
-        sta cred_p + 1
-:       inc cred_t
-        lda cred_t
-        cmp #CRED_FRAMES
-        bne :+
+        beq @done
+        inc volume
+        lda volume
+        cmp #10
+        bcc vol_set
         lda #0
-        sta cred_t
-        inc cred_page
-        lda cred_page
-        cmp #CRED_PAGES
-        beq show_menu
-:       rts
+        sta volume
 
-; The text sprites become the menu (the demo goes on behind it).
+; The SID's volume from `volume' (0-9), a sound to hear it by, and its digit
+; in the menu.
+vol_set:
+        ldx volume
+        lda vol_tab,x
+        sta $D418
+        jsr sfx_extra
+vol_show:
+        lda #<(HUD_V + 4 * 512 + 7 * 8)
+        sta tdst
+        lda #>(HUD_V + 4 * 512 + 7 * 8)
+        sta tdst + 1
+        lda volume
+        ora #$30
+        jmp blit_g
+
+; The text sprites become the menu, on its panel (the demo goes on behind).
 show_menu:
         lda #M_MENU
         sta mode
@@ -1565,7 +1615,49 @@ show_menu:
         sta pp
         lda #>txt_menu
         sta pp + 1
-        ; falls into print5
+        jsr print5
+        jsr vol_show
+        ; falls into panel_on
+
+; The menu's panel: six 64x64 sprites behind the text, in entries the demo
+; leaves free (a new level turns them off, so it calls this again; a game
+; gives them their hit masks back, start_game).
+panel_on:
+        lda #5
+        sta t0
+@piece: ldx t0
+        ldy panel_e,x
+        lda tab_lo,y
+        sta ptr
+        lda tab_hi,y
+        sta ptr + 1
+        ldy #0
+        lda panel_x,x
+        sta (ptr),y
+        iny
+        lda panel_xh,x
+        sta (ptr),y
+        iny
+        lda panel_y,x
+        sta (ptr),y
+        iny
+        lda #VICX_S_ON
+        sta (ptr),y
+        iny
+        lda panel_pl,x
+        sta (ptr),y
+        iny
+        lda panel_ph,x
+        sta (ptr),y
+        iny
+        lda #VICX_S_8BIT
+        sta (ptr),y
+        iny
+        lda #0                          ; in no group and hitting none: the
+        sta (ptr),y                     ; panel never comes up in the list
+        dec t0
+        bpl @piece
+        rts
 
 ; Five lines of 8 characters at (pp) into text sprites 0-4.
 print5: lda #0
@@ -1955,7 +2047,7 @@ enemy_fire:
         jmp spawn_bullet
 
 ; A bullet at (bx, by) with velocity (bvx, bvy), colour bcol (0 or 4), in the
-; next free entry; none if all 32 are flying.  Keeps X.
+; next free entry; none if all NEBUL are flying.  Keeps X.
 spawn_bullet:
         stx t0
         ldy #NEBUL
@@ -2380,8 +2472,8 @@ hide:   lda tab_lo,x
 
 ; --- the text sprites -------------------------------------------------------
 
-; The seven text sprites for mode A (M_GAME, M_MENU, M_CRED): where each is,
-; its size, on or off.
+; The seven text sprites for mode A (M_GAME, M_MENU): where each is, its size,
+; on or off.
 set_layout:
         tax
         lda lay_ofs,x
@@ -2812,6 +2904,8 @@ assets: ASSET CLD_TILES, CLD_TILES_V, CLD_TILES_LEN
         ASSET SPR16_PAL, VICX_PALETTE + 200 * 4, SPR16_PAL_LEN
         ASSET SPR8_PAL, VICX_PALETTE + 216 * 4, SPR8_PAL_LEN
         ASSET BOSS_PAL, VICX_PALETTE + 224 * 4, BOSS_PAL_LEN
+        ASSET PANEL, PANEL_V, PANEL_LEN
+        ASSET PANEL_PAL, VICX_PALETTE + 248 * 4, PANEL_PAL_LEN
 assets_end:
 ; and with each level: its ground's tiles, map and colours (entries 16-127)
 ; to VRAM, its wave script to RAM; 32 bytes a level
@@ -2882,7 +2976,7 @@ T64 = VICX_SW_64 | VICX_SH_8
 A8  = VICX_S_8BIT
 AD  = VICX_S_8BIT | VICX_S_DOUBLE
 MENU_X = (WIDTH - 128) / 2
-lay_ofs: .byte 0, NTEXT * 4, NTEXT * 8
+lay_ofs: .byte 0, NTEXT * 4
 layout: ROW 8, T64, 4, A8               ; a game: the first player's score
         ROW WIDTH - 72, T64, 4, A8      ; the second's
         ROW 160, T64, 4, A8             ; the frame rate
@@ -2892,19 +2986,44 @@ layout: ROW 8, T64, 4, A8               ; a game: the first player's score
         ROW 192, T64, 255, A8
         ROW MENU_X, T64, 52, AD         ; the menu: the title, double width
         ROW MENU_X, T64, 64, AD
-        ROW MENU_X, T64, 92, AD         ; the three choices
-        ROW MENU_X, T64, 106, AD
-        ROW MENU_X, T64, 120, AD
-        ROW MENU_X - 24, VICX_SW_16 | VICX_SH_16, 88, A8     ; the cursor
-        ROW 0, T64, 255, A8
-        ROW 128, T64, 84, A8            ; the credits: three lines of two
-        ROW 192, T64, 84, A8
-        ROW 128, T64, 98, A8
-        ROW 192, T64, 98, A8
-        ROW 128, T64, 112, A8
-        ROW 192, T64, 112, A8
-        ROW 0, T64, 255, A8
-menu_y: .byte 92, 106, 120
+        ROW MENU_X, T64, 96, AD         ; the three lines
+        ROW MENU_X, T64, 110, AD
+        ROW MENU_X, T64, 124, AD
+        ROW MENU_X - 24, VICX_SW_16 | VICX_SH_16, 92, A8     ; the cursor
+        ROW 0, T64, 255, A8             ; (a piece of the panel: panel_on)
+menu_y: .byte 96, 110, 124
+vol_tab: .byte 0, 2, 3, 5, 7, 8, 10, 12, 13, 15       ; the SID's volume for 0-9
+
+; the panel's six pieces: the entry each is in, where, and which pattern
+; which way round
+P64 = VICX_SW_64 | VICX_SH_64
+.macro PIECE xpos, flips
+        .byte (>(xpos)) | P64 | (flips)
+.endmacro
+panel_e:  .byte NTEXT - 1, S_PLAYER + 1, S_SHOT + NSHOT, S_SHOT + NSHOT + 1, S_SHOT + NSHOT + 2, S_SHOT + NSHOT + 3
+panel_x:  .byte <PANEL_X, <(PANEL_X + 64), <(PANEL_X + 128), <PANEL_X, <(PANEL_X + 64), <(PANEL_X + 128)
+panel_xh: PIECE PANEL_X, 0
+          PIECE PANEL_X + 64, 0
+          PIECE PANEL_X + 128, VICX_S_FLIPX
+          PIECE PANEL_X, VICX_S_FLIPY
+          PIECE PANEL_X + 64, VICX_S_FLIPY
+          PIECE PANEL_X + 128, VICX_S_FLIPX | VICX_S_FLIPY
+panel_y:  .byte PANEL_Y, PANEL_Y, PANEL_Y, PANEL_Y + 64, PANEL_Y + 64, PANEL_Y + 64
+panel_pl: .byte <(PANEL_V / 32), <((PANEL_V + 4096) / 32), <(PANEL_V / 32), <(PANEL_V / 32), <((PANEL_V + 4096) / 32), <(PANEL_V / 32)
+panel_ph: .byte >(PANEL_V / 32), >((PANEL_V + 4096) / 32), >(PANEL_V / 32), >(PANEL_V / 32), >((PANEL_V + 4096) / 32), >(PANEL_V / 32)
+.assert NSHOT >= 4, error, "the panel needs four of the second ship's shot entries"
+
+; the keys: the keyboard matrix columns to read (port A, a 0 chooses one),
+; then for each key its column (an index into col_sel), its row (port B),
+; whose stick and which direction
+NCOLS = 6
+col_sel: .byte $FE, $FD, $FB, $EF, $DF, $7F     ; columns 0, 1, 2, 4, 5, 7
+NKEYS = 10
+key_col: .byte 1, 1, 1, 2, 5, 3, 3, 3, 4, 0
+key_row: .byte $02, $20, $04, $04, $10, $02, $20, $04, $04, $02
+key_who: .byte 0, 0, 0, 0, 0, 1, 1, 1, 1, 1
+key_joy: .byte JOY_UP, JOY_DOWN, JOY_LEFT, JOY_RIGHT, JOY_FIRE   ; W S A D space
+         .byte JOY_UP, JOY_DOWN, JOY_LEFT, JOY_RIGHT, JOY_FIRE   ; I K J L return
 
 ; the digits on screen (blit's places): in the text sprites' patterns
 SC_A = HUD_V + 2 * 8                    ; "1:000000"
@@ -2944,47 +3063,14 @@ txt_menu:                               ; text sprites 0-4 in the menu
         .byte "SHOOTER "
         .byte "1 PLAYER"
         .byte "2 PLAYER"
-        .byte "CREDITS "
-txt_credits:                            ; pages of three lines of 16
-        .byte " VIC-X SHOOTER  "
-        .byte "A DEMO FOR VIC-X"
-        .byte " ON A 1 MHZ C64 "
-
-        .byte "GAME, CODE, ART:"
-        .byte "MICHAEL HARTMAN "
-        .byte "AND CLAUDE CODE "
-
-        .byte "ALL ART IS DRAWN"
-        .byte "BY A PROGRAM:   "
-        .byte "GEN-SHOOTER.PY  "
-
-        .byte "NO OUTSIDE ART, "
-        .byte "MUSIC OR CODE IS"
-        .byte "IN THIS GAME.   "
-
-        .byte "TEXT: THE C64'S "
-        .byte "CHARACTER ROM.  "
-        .byte "SOUND: THE SID. "
-
-        .byte "LOADER, PACKER: "
-        .byte "THE VIC-X DEMOS'"
-        .byte "OWN LIBRARY.    "
-
-        .byte "BUILT WITH CC65,"
-        .byte "TESTED IN VICE  "
-        .byte "AND ON A C64U.  "
-
-        .byte "(C) 2026        "
-        .byte "MICHAEL HARTMAN "
-        .byte "GPL-3.0-OR-LATER"
-CRED_PAGES = (* - txt_credits) / 48
+        .byte "VOLUME 9"
 
 msg_nospr:
 .ifdef SPR64
         .byte "THIS BUILD OF VIC-X HAS FEWER THAN 64", 13
         .byte "SPRITE ENTRIES; THE SHOOTER NEEDS 64.", 0
 .else
-        .byte "THIS BUILD OF VIC-X HAS FEWER THAN 85", 13
+        .byte "THIS BUILD OF VIC-X HAS FEWER THAN 79", 13
         .byte "SPRITE ENTRIES. USE THE SHOOTER BUILT", 13
         .byte "FOR 64: VICX_DEMO_DEFS=SPR64.", 0
 .endif
@@ -2992,8 +3078,9 @@ msg_nospr:
 .ifdef SHOOT_SCRIPT
 ; frames, stick (port 2); a frames byte of 0 ends it (then nothing is held)
 script: .byte 100, 0
-  .if SHOOT_SCRIPT = 3                  ; the credits
-        .byte 2, JOY_DOWN, 10, 0, 2, JOY_DOWN, 10, 0, 2, JOY_FIRE
+  .if SHOOT_SCRIPT = 3                  ; the volume, down three
+        .byte 2, JOY_DOWN, 10, 0, 2, JOY_DOWN, 10, 0
+        .byte 2, JOY_LEFT, 10, 0, 2, JOY_LEFT, 10, 0, 2, JOY_LEFT
   .else
     .if SHOOT_SCRIPT = 2                ; two players
         .byte 2, JOY_DOWN, 10, 0
@@ -3066,14 +3153,13 @@ INV:        .res 2              ; frames left after a hit
 COOL:       .res 2              ; frames to the next shot
 shown:      .res NPLACES        ; the digits on screen
 nplayers:   .res 1
-mode:       .res 1              ; M_GAME, M_MENU, M_CRED
+mode:       .res 1              ; M_GAME, M_MENU
+volume:     .res 1              ; 0-9
 msel:       .res 1              ; the menu's cursor, 0-2
 stk:        .res 2              ; the sticks this frame: port 2, port 1
+kcol:       .res 6              ; the keyboard's columns this frame (col_sel)
 jprev:      .res 1              ; menu: the sticks last frame, and what is new
 jedge:      .res 1
-cred_t:     .res 1              ; credits: frames into the page, the page, its text
-cred_page:  .res 1
-cred_p:     .res 2
 gch:        .res 1              ; the font: the character being drawn
 ban_req:    .res 1              ; the banner asked for ($FF: none)
 bsel:       .res 1

@@ -110,7 +110,7 @@ Step 6 (first part):
 - demo `desktop`: a GEOS-style desktop with windows drawn by the DMA blitter
   from XRAM
 - demo `shooter`: a vertical shooter in four levels for one or two players,
-  50 frames a second with up to 85 sprites, collisions from the list alone
+  50 frames a second with up to 79 sprites, collisions from the list alone
 
 Next: "Nothing breaks" (needs well-known games and demos), music for Big
 world, and running the tests on FPGA simulation and hardware.
