@@ -19,7 +19,10 @@
 -- one of two line buffers: per pixel a front and a behind palette index (a
 -- lower entry stays in front) and a mask of the sprites drawn there.  The
 -- display reads the other buffer (q_* one clock after x, like the layers)
--- and clears each pixel as it is shown (x_done).
+-- and clears each pixel as it is shown (x_done).  The window's width can
+-- change from one line to the next, after the line was prepared: a line is
+-- drawn to the widest window (384 pixels), and as it starts to show the
+-- pixels past its width are cleared, since the display will not reach them.
 --
 -- Collisions: as line y shows, each pixel where two or more sprites were
 -- drawn goes into a queue (a pixel with the same sprites as the one before
@@ -87,7 +90,7 @@ architecture rtl of vicx_sprites is
     constant LBW    : natural := 16 + N_LINE;   -- line buffer: mask, behind, front
     constant FW     : natural := N_LINE + 2;    -- collision queue: list, mask
 
-    signal l_width   : natural range 0 to 511 := 320;  -- the prepared line's width
+    constant MAXW    : natural := 384;       -- the widest window: 320 and 32 each side
 
     type byte_ram is array (0 to ENT_HI) of std_logic_vector(7 downto 0);
     type entry_ram is array (0 to ENT_HI) of std_logic_vector(63 downto 0);
@@ -236,6 +239,9 @@ architecture rtl of vicx_sprites is
     signal pcount    : natural range 0 to 127 := 0;
     signal collfull  : std_logic := '0';
     signal overflow  : std_logic := '0';
+    signal was_in    : std_logic := '0';     -- the line before was a window line
+    signal swp_on    : std_logic := '0';     -- clearing a line buffer that was never shown
+    signal swp_a     : natural range 0 to 511 := 0;
     -- pairs seen this frame: row e1, bit e2
     signal seen      : seen_ram := (others => (others => '0'));
     signal seen_ra   : natural range 0 to ENT_HI := 0;
@@ -644,7 +650,7 @@ begin
                                 c := e(51 downto 48) & c(3 downto 0);
                             end if;
                         end if;
-                        if to_integer(sx) < l_width and c /= x"00" then
+                        if to_integer(sx) < MAXW and c /= x"00" then
                             d_ra    <= to_integer(sx);
                             dp1_v   <= '1';
                             dp1_sx  <= to_integer(sx);
@@ -662,6 +668,22 @@ begin
                         dst <= D_WAIT;
                     end if;
             end case;
+
+            -- clear what the display will not: a line is prepared a line
+            -- ahead, before its width is known, so it is drawn to the
+            -- widest window and the pixels past this line's width are
+            -- cleared here as the line starts.  A window that ran past the
+            -- frame's last line had its next line prepared, and that line
+            -- never shows: all of it is cleared, in line 0.
+            if swp_on = '1' and x_done = '0' and line_start = '0' then
+                s_we <= '1';
+                s_wa <= swp_a;
+                if swp_a = MAXW - 1 then
+                    swp_on <= '0';
+                else
+                    swp_a <= swp_a + 1;
+                end if;
+            end if;
 
             -- display: pixel x is shown this clock; clear it, and queue its
             -- mask for the collision check (unless the pixel before had the
@@ -791,7 +813,6 @@ begin
                     waiting <= '1';
                 end if;
                 py <= resize(raster_y, 10) + 1 - resize(win_first, 10);
-                l_width <= to_integer(width);
                 if raster_y + 1 >= win_first and raster_y + 1 <= win_last then
                     st <= P_SEL;
                 else
@@ -799,10 +820,30 @@ begin
                 end if;
             end if;
 
-            -- after the window: publish status, count and pairs
+            -- after the window: publish status, count and pairs.  That
+            -- is the line after win_last, or line 0 when the window ran to
+            -- the frame's last line (win_last on it or past it: an NTSC
+            -- frame with the bottom edge 12 lines down or more), where the
+            -- line after win_last never comes.
+            if line_start = '1' then
+                if raster_y >= win_first and raster_y <= win_last then
+                    was_in <= '1';
+                else
+                    was_in <= '0';
+                end if;
+                swp_on <= '0';
+                if was_in = '1' and raster_y < win_first then
+                    swp_on <= '1';
+                    swp_a  <= 0;
+                elsif to_integer(width) < MAXW then
+                    swp_on <= '1';
+                    swp_a  <= to_integer(width);
+                end if;
+            end if;
             case pst is
                 when W_IDLE =>
-                    if line_start = '1' and raster_y = win_last + 1 then
+                    if line_start = '1' and
+                       (raster_y = win_last + 1 or (was_in = '1' and raster_y < win_first)) then
                         pst <= W_WAIT;
                     end if;
                 when W_WAIT =>
@@ -870,6 +911,8 @@ begin
                 dst      <= D_DONE;
                 cst      <= C_IDLE;
                 pst      <= W_IDLE;
+                was_in   <= '0';
+                swp_on   <= '0';
                 preq_r   <= '0';
                 req_r    <= '0';
                 pcount   <= 0;

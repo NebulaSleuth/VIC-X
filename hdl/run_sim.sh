@@ -56,6 +56,8 @@ run tb_vicx_step4 -gEXT=true
 run tb_vicx_step4 -gNENT=64 -gNLINE=16
 run tb_vicx_step4 -gEXT=true -gNENT=64 -gNLINE=16
 run tb_vicx_wide -gEXT=true
+run tb_vicx_wide -gLINES=263
+run tb_vicx_wide -gEXT=true -gLINES=263
 run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=16
 run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=40
 run tb_vicx_v2 -gNOBADL=false
