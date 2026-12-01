@@ -138,20 +138,34 @@ does it, by the host writing C64 RAM, not by the chip. The XRAM image, the
 from the spec (basic-extension.md section 11 is superseded), so the core
 needs no install sequencer.
 
-- **What the host does.** Writes the image's body to `$C000` and its
-  12-byte vector block to `$0300-$030B` (the same image as `VXBASIC.PRG`
-  after its stub has run), once BASIC's cold start has set its own
-  vectors, so they are not overwritten.
-- **MiSTer.** An OSD entry "Install VIC-X BASIC" that loads `vxbasic.bin`
-  from the SD card through the core's existing RAM injection (the PRG
-  loader's path), and a setting to do it after every reset. The PRG
-  loader already waits for the KERNAL to reach `$FFCF` after its reset,
-  which is the point to install at. Until then, loading `VXBASIC.PRG` from
-  the OSD with "Reset & Run PRG" does the same.
-- **VICE.** A resource and command-line option naming the image, installed
-  after every reset once BASIC is ready (the autostart code's READY
-  check), and a menu entry later. Until then, `-autostart VXBASIC.PRG`
-  does the same.
+- **The image** (decided 2026-11-29). `basic/build/vxbasic.bin`: a load
+  address, `$9800`, then 14,080 bytes up to `$CEFF`, the wedge as it sits
+  in RAM. The back end is at `$9800`, `$A000-$BFFF` (RAM under the BASIC
+  ROM) is zeros, and the front end is at `$C000`, starting with its 12-byte
+  vector block. One file rather than two, so each host loads one file;
+  writing zeros under the BASIC ROM right after a reset harms nothing.
+- **What the host does.** Once BASIC's cold start has set its own vectors,
+  it writes the image at its load address, then copies the 12 bytes at
+  `$C000` to `$0300-$030B`. BASIC's top of memory has to drop to `$9800`
+  too, but the wedge's tokeniser does that before the first typed line
+  runs, so the host need not touch BASIC's pointers.
+- **MiSTer** (C64X_MiSTer `c64.sv`). The OSD's main page has "VIC-X
+  BASIC image" (a remembered file, so it loads again when the core
+  starts; on the main page because an MGL can only load files there) and
+  "VIC-X BASIC" Off/On. The core keeps the image in SDRAM at `0x100000`.
+  With the option on, it installs after every reset and when the image
+  loads, at the KERNAL's next `$FFCF` (READY waiting for input, the PRG
+  loader's own point), through the PRG loader's I/O slots: a byte from
+  SDRAM, then the byte into C64 RAM, the vector block last, about 28 ms.
+  The HPS download waits during the copy, so "Reset & Run PRG" goes in
+  after it.
+- **VICE** (vice-vicx `src/vicx/vicx.c`). `-vicxbasic <file>`, resource
+  `VICXBasicImage`. After every machine reset, as soon as all 12 bytes at
+  `$0300` hold BASIC's stock vectors (the cold start has copied them; the
+  RAM test is over), it writes the image into RAM and the vector block to
+  `$0300`. Setting it installs at once. `tests/basic/b19` runs through it.
+- **`SYS 64738`** is software: neither host sees it as a reset, and it
+  restores the stock vectors, so the wedge is gone until the next reset.
 - **Not a chip feature.** Nothing in the register map reports it. A
   program checks `PEEK(776)`/`PEEK(777)` (IGONE, `$0308`) for `$C0xx`.
 

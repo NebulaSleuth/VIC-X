@@ -1,6 +1,8 @@
 # VIC-X BASIC, the 80-column editor, Kawari compatibility and the cartridge: design draft
 
-Draft 4, 2026-11-25. Nothing is built yet. Sections 1-10 fix the BASIC
+Draft 5, 2026-11-29. Sections 1-10 are built: VIC-X BASIC is
+`basic/vxbasic.s` ([basic/README.md](../basic/README.md)), with its tests in
+`tests/basic/`. The rest is not built yet. Sections 1-10 fix the BASIC
 extension's command set, syntax and hooks into BASIC V2. Section 11 adds a
 built-in install from XRAM. Section 12 makes Kawari compatibility a thin
 front-end on the one VIC-X engine, with eight optional VIC-X additions.
@@ -32,17 +34,20 @@ structured programming). Those can come later on the same token range.
 | Item | Choice |
 |------|--------|
 | File | `VXBASIC.PRG`, built from `basic/vxbasic.s` with ca65/ld65, like the demos |
-| Load | Three routes, all opt-in: the `.prg` (below), a cartridge image, and the built-in install from XRAM (section 11). `.prg`: `LOAD"VXBASIC",8` then `RUN`. A BASIC stub at $0801 copies the code to $C000, sets the vectors, prints a banner, then runs `NEW`. A second `RUN` after a reset is safe: it checks whether it is already installed. |
-| Code | $C000-$CEFF (3.75 KB). Estimated 3-3.5 KB, see section 9. |
+| Load | Three routes, all opt-in: the `.prg` (below), a cartridge image, and an install by the host (v2-plan.md section 1.4; it replaces the XRAM install of section 11). `.prg`: `LOAD"VXBASIC",8` then `RUN`. A BASIC stub at $0801 copies the two parts into place, sets the vectors, lowers BASIC's top of memory, prints a banner, then runs `NEW`. Running it again just installs it again. |
+| Code | Two parts, 5.8 KB in all (section 9). The front end at $C000-$CEFF (3.75 KB): vectors, tokeniser, `LIST`, dispatch, argument parsing, the setup, palette, layer, sprite, memory and blitter commands, and the functions. The back end at $9800-$9FFF (2 KB): `VCLS`, `PLOT`, `LINE`, `BOX`, `SPRITE`, `VX`, the `VMODE` tables and the variables. |
 | Buffer | $CF00-$CFFF: the 256-byte `VLOAD` buffer and scratch for `XPOKE`/`XPEEK`. |
 | Zero page | $FB-$FE (free under BASIC), plus BASIC's own temporaries during a statement. |
 | VIC-X port | **Port 1** only. The wedge sets the port-1 address at the start of every command. Port 0 stays free for the user's own POKEs and for IRQ code. |
 | DMA | **Descriptor 3** only. Descriptors 0-2 stay free for the user. Every wedge DMA waits until the blitter is idle before it starts, and again before the statement returns. |
-| BASIC memory | Untouched: $0801-$9FFF stays free, so `FRE(0)` is unchanged. |
+| BASIC memory | $0801-$97FF. The installer sets BASIC's top of memory (MEMSIZ `$37/$38`, and the KERNAL's `$0283/$0284`) to $9800, so `FRE(0)` is 36863 instead of 38911. After a host install the tokeniser does it, before the first typed line runs, whenever the top is above $98FF. |
 
-**[decide]** Leave $C000 free for programs that already use it, by putting
-the wedge under the BASIC ROM at $A000-$BFFF? That costs a bank switch on
-every call (about 30 cycles). The recommendation is $C000 for v1.
+**Decided 2026-11-29: $C000 plus 2 KB below $A000.** The full command set
+came to 5.8 KB, more than $C000-$CEFF holds. Of the two ways to find the
+room, lowering BASIC's top by 2 KB was chosen over running a back end in
+the RAM under the BASIC ROM: it costs 2 KB of `FRE(0)`, but no bank switch,
+and it does not clash with programs that keep a bitmap, charset or data at
+$A000-$BFFF (common in VIC bank 2), which would fail silently.
 
 Other packaging:
 
@@ -68,12 +73,14 @@ and most wedges work.
 | $0308 IGONE | $A7E4 | Statement dispatch: tokens $CC-$E4 run our handlers; everything else goes to ROM. |
 | $030A IEVAL | $AE86 | Function dispatch (tokens $E5-$E9), plus hex constants (`$1F40`, see section 6). |
 
-ROM entry points used. These are the commonly published BASIC V2 addresses
-and have to be checked against the ROM disassembly before coding:
-`CHRGET $0073`, `CHRGOT $0079`, `FRMNUM $AD8A`, `CHKCOM $AEFD`,
-`CHKOPN $AEFA`, `CHKCLS $AEF7`, `GETBYT $B79E`, `GETADR $B7F7`,
-`QINT $BC9B`, `GIVAYF $B391`, `SNERR $AF08`, `FCERR $B248`, `ERROR $A437`,
-`NEWSTT $A7AE`.
+ROM entry points used, checked against the ROM (901226-01):
+`CHRGET $0073`, `CHRGOT $0079`, `FRMNUM $AD8A`, `FRMEVL $AD9E`,
+`CHKCOM $AEFD`, `PARCHK $AEF1`, `QINT $BC9B`, `SNERR $AF08`,
+`FCERR $B248`, `ERROR $A437`, `NEWSTT $A7AE`. Two re-entry points matter:
+`IGONE` hands ROM tokens to `$A7E7` (after GONE's own `CHRGET`), and
+`IEVAL` hands everything that is not ours to `$AE8D`, after EVAL's own
+`CHRGET` at `$AE8A` (entering at `$AE8A` skips the operand's first
+character).
 
 **Values above 65535.** Port and XRAM addresses go up to $3FFFF and
 $FFFFFF, beyond `GETADR`. The wedge evaluates with `FRMNUM`, then converts
@@ -83,9 +90,9 @@ numbers and out-of-range values give `ILLEGAL QUANTITY`.
 **RUN/STOP-RESTORE.** The BASIC warm start does not reset $0300-$030B, so
 the wedge stays installed. VIC-X itself stays unlocked and keeps showing its
 layers.
-**[decide]** Should RUN/STOP-RESTORE also run `VXOFF`, so a crashed program
-gives you a clean screen back? That needs an NMI hook and is about
-40 bytes. The recommendation is yes.
+**Deferred (2026-11-29):** RUN/STOP-RESTORE does not run `VXOFF`. It needs
+an NMI hook (about 40 bytes), and both parts of the wedge are full. Type
+`VXOFF` instead.
 
 ## 4. Presence and safety
 
@@ -115,7 +122,7 @@ are the descriptor's own codes.
 |-----------|--------|
 | `VXON` | Unlock and check, as in section 4. |
 | `VXOFF` | CTRL = 0, then relock. The C64 is a plain C64 again. |
-| `VMODE m [,layer]` | Picks a preset screen (below). Sets up the layer, switches it on in CTRL, sets the "drawing layer" for `PLOT`/`LINE`/`BOX`/`VCLS`, and clears it. `layer` defaults to 0. |
+| `VMODE m [,layer[,base]]` | Picks a preset screen (below). Sets up the layer, switches it on in CTRL together with CTRL bit 16 (VIC-II background transparent, so the layer shows behind the text), sets the "drawing layer" for `PLOT`/`LINE`/`BOX`/`VCLS`, and clears it. `layer` defaults to 0, `base` to 0 (layer 0) or $10000 (layer 1). |
 | `VCTRL n` | Writes CTRL directly. Adds up as in the spec: 1 layer 0, 2 layer 1, 4 sprites, 8 palette-mapped VIC-II colours, 16 transparent VIC-II background. |
 | `PRIO l0,l1,vic,spr` | Layer order: a priority of 0-3 for each source, higher in front ($20840). |
 | `WIDE l,r,t,b` | Wide window: pixels or lines into the border on each side ($20842-45); 255 = all of it. |
@@ -128,12 +135,19 @@ are the descriptor's own codes.
 | 1 | 320x200 bitmap, 8-bit | 64,000 bytes at 0 (layer 0) or 65,536 (layer 1) |
 | 2 | 320x200 bitmap, 4-bit, palette bank 0 | 32,000 bytes |
 | 3 | 160x200 bitmap, 8-bit, double-width pixels | 32,000 bytes |
-| 4 | 40x25 tile map, 8x8 tiles, 8-bit (tiles at +$2000) | map 2 KB + tiles |
+| 4 | 64x32 tile map, 8x8 tiles, 8-bit (tiles at +$2000) | map 4 KB + tiles |
+| 5 | 640x200 bitmap, 4-bit (hires, X1) | 64,000 bytes |
+| 6 | 320x200 bitmap, 2-bit (X2) | 16,000 bytes |
+| 7 | 640x200 bitmap, 2-bit (hires, X1 + X2) | 32,000 bytes |
+| 8 | 640x200 bitmap, 1-bit (hires, X1 + X3) | 16,000 bytes |
+| 9 | 320x200 bitmap, 1-bit, foreground entry 1 (X3) | 8,000 bytes |
 
-**[decide]** Preset VRAM addresses: two 8-bit screens take almost all of
-VRAM (128,000 of 131,072 bytes), so mode 1 on both layers leaves no room
-for sprites. The proposal: `VMODE m,layer,base` with an optional base
-address, and the presets above as defaults.
+Presets 5-9 need the v2 features in brackets (`CAP_FEAT2`), and give
+`ILLEGAL QUANTITY` without them.
+
+**Decided 2026-11-29:** an optional base, `VMODE m,layer,base`, with the
+defaults above. Two 8-bit screens take almost all of VRAM (128,000 of
+131,072 bytes), so mode 1 on both layers leaves no room for sprites.
 
 ### Palette
 
@@ -143,8 +157,8 @@ address, and the presets above as defaults.
 | `PALSAVE` | Copies the whole palette (1 KB) to VRAM $1FC00-$1FFFF by DMA. |
 | `PALFADE first,last,level` | Sets entries first-last to the saved colours times level/16 (0 = black, 16 = saved). Write it in a loop with `VSYNC` for a fade. About one frame of CPU time for all 256 entries. |
 
-**[decide]** `PALSAVE` takes the top 1 KB of VRAM. It could use $CF00 plus
-XRAM instead, but XRAM may be absent. The recommendation is VRAM, documented.
+**Decided 2026-11-29:** `PALSAVE` takes the top 1 KB of VRAM
+($1FC00-$1FFFF), since XRAM may be absent.
 
 ### Layers
 
@@ -187,7 +201,7 @@ time.
 | `BLIT ss,src,ds,dst,len[,h,sstride,dstride[,trans]]` | One DMA job, waited for. Without h it is a linear copy of len bytes. With h it is 2D (len = width). With trans it is a masked copy: bytes equal to trans are skipped. |
 | `BFILL ds,dst,len,v[,h,dstride]` | Fill, linear or 2D. |
 | `VSYNC [n]` | Waits for n frame changes (default 1), using FRAME $D04B. |
-| `VLOAD "name",dev,ds,dst` | Loads a file straight into VRAM or XRAM, 256 bytes at a time through $CF00, so pictures bigger than C64 RAM load. Skips the 2-byte load address if the file has one. **[decide]** Always skip it, or add a flag? |
+| `VLOAD "name",dev,ds,dst[,skip]` | Loads a file straight into VRAM or XRAM, 256 bytes at a time through $CF00, so pictures bigger than C64 RAM load. Skips the first `skip` bytes, default 2 (a load address); `skip` 0 loads the whole file. KERNAL errors (`FILE NOT FOUND`, `DEVICE NOT PRESENT`) stop the program as for `LOAD`. Decided 2026-11-29: the optional argument rather than a guess. |
 
 Optional blitter operations (expand, remap, scaled, mirror, lists) are left
 for v2. `BLIT` could take an operation code later without breaking v1
@@ -209,8 +223,12 @@ programs.
 `VPOKE $20000,255,0,0`. Stock BASIC treats `$` in that position as a syntax
 error, so no working program changes meaning.
 
-**[decide]** Add `%` for binary? It is useful for CTRL bits and sprite
-patterns, and costs about 40 bytes.
+A `$` right after a letter or digit is part of a name (`A$`), not a
+constant. The tokeniser copies the digits after a constant's `$` as they
+are, so `$DEF` is not crunched to `DEF`.
+
+**Decided 2026-11-29:** no `%` binary constants for now. They would cost
+about 40 bytes, and both parts of the wedge are full.
 
 ## 7. Tokens
 
@@ -247,6 +265,11 @@ Tokeniser rules, checked against the ROM keyword list:
 - No ROM keyword is a prefix of any of ours, and none of ours is a prefix
   of a ROM keyword, so no existing keyword changes. (Checked by script against
   all 76 ROM keywords; rerun the check whenever the table changes.)
+- Our keywords have no abbreviations (letter plus shifted letter). Three
+  of the ROM's would otherwise become ours, because our table is searched
+  first: `lI` (`LIST`) would be `LINE`, `pR` (`PRINT#`) `PRIO`, and `sP`
+  (`SPC(`) `SPRITE`. A program with only ROM keywords, abbreviated or not,
+  crunches to exactly the bytes stock BASIC gives (`tests/basic/b14`).
 - As with any BASIC keyword, a variable name can no longer contain one:
   `BOXES` becomes `BOX` + `ES`, `PALE` becomes `PAL` + `E`. This goes in the
   documentation.
@@ -302,7 +325,25 @@ These are inferences, not measurements.
 Effort: about 1-2 weeks for everything above except `VLOAD`, `PALFADE` and
 the drawing commands, which add about a week.
 
+**Measured (2026-11-29):** 5,779 bytes, 3,752 at $C000 and 2,027 at $9800,
+with the v2 presets and depths. The estimate missed by 70%. The largest
+routines are `SPRITE` (351 bytes), `VMODE` (about 330), the filled `BOX`
+(314), `LINE`'s Bresenham (290), `VLOAD` (279), `LAYER` (255), the
+tokeniser (279) and the pixel address for every depth (226).
+
 ## 10. Testing
+
+**Built (2026-11-29):** `tests/run-basic.py` runs the `tests/basic/b*.bas`
+programs in the VICE fork. It autostarts `VXBASIC.PRG`, types the program
+with `-keybuf`, and reads the result from the debug cartridge. There are
+19 runs: install (by the PRG and by VICE's host install), the top of
+memory after a host install, tokeniser (every keyword, and the stock bytes for ROM
+lines), `LIST`, the three errors, drawing at every depth, setup, sprites,
+memory and blitter, `VLOAD`, and the three examples of section 8 with
+screenshot pixels. Still to do: the other spec examples, the run on the
+MiSTer, and the stock-compat run with the wedge loaded.
+
+The plan was:
 
 - A `tests/basic/` set of BASIC programs: the spec's six examples rewritten,
   plus one test per command. Each is run headless in the VICE fork with an
@@ -750,12 +791,15 @@ itself.
 
 ## 15. Open questions
 
-1. $C000, or under the BASIC ROM? (section 2)
-2. RUN/STOP-RESTORE runs `VXOFF`? (section 3)
-3. `VMODE` default VRAM layout, and an optional base. (section 5)
-4. `PALSAVE` in the top 1 KB of VRAM? (section 5)
-5. `VLOAD` and the 2-byte load address. (section 5)
-6. `%` binary constants? (section 6)
+1. ~~$C000, or under the BASIC ROM?~~ Decided: $C000 plus $9800-$9FFF,
+   BASIC 2 KB smaller. (section 2)
+2. ~~RUN/STOP-RESTORE runs `VXOFF`?~~ Deferred: no room. (section 3)
+3. ~~`VMODE` default VRAM layout, and an optional base.~~ Decided: optional
+   base. (section 5)
+4. ~~`PALSAVE` in the top 1 KB of VRAM?~~ Decided: yes. (section 5)
+5. ~~`VLOAD` and the 2-byte load address.~~ Decided: optional skip count,
+   default 2. (section 5)
+6. ~~`%` binary constants?~~ Decided: not now. (section 6)
 7. Name style: `V`-prefixed (`VPOKE`, `VCLS`) for anything that would
    otherwise read like a ROM or C128 keyword, plain words (`PLOT`, `BOX`,
    `SPRITE`) where there's no clash. Keep that, or prefix everything with
@@ -784,7 +828,9 @@ Section 12 (Kawari compatibility):
 
 Section 13 (80-column editor):
 
-15. VX80 at $9000 with BASIC lowered by 4 KB, or somewhere else?
+15. VX80 at $9000 with BASIC lowered by 4 KB, or somewhere else? VIC-X
+    BASIC now takes $9800-$9FFF, so with both, VX80 would sit at
+    $8800-$97FF and BASIC would end at $8800.
 
 Section 14 (cartridge):
 
