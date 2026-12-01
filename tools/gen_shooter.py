@@ -18,8 +18,9 @@ run writes the same pictures:
                       blue sea, ice, a desert, and rock in a lake of lava
   shooter_clouds.png  512x512, a few clouds on transparent, seamless both
                       ways, in 15 colours (one 4-bit palette bank)
-  shooter_spr32.png   nine 32x32 frames: the ship level and banking, two
-                      enemies, five explosion frames
+  shooter_spr32.png   eleven 32x32 frames: the ship level and banking, two
+                      enemies, five explosion frames, the second player's
+                      ship level and banking
   shooter_spr16.png   three 16x16 frames: a small enemy (two frames), the
                       ship's shot
   shooter_spr8.png    four 8x8 frames: enemy bullets, two colours, two sizes
@@ -494,11 +495,18 @@ def mix(c, k):
     return tuple(int(clamp(v * k, 0, 255)) for v in c)
 
 
-def ship(bank=False):
-    """The player's ship, nose up: a slim hull, swept wings with a forward
+SHIP_COLOURS = [                        # wings (front, back), fins, canopy (top, bottom)
+    ((36, 170, 176), (14, 84, 116), (24, 110, 140), (150, 246, 255), (16, 96, 190)),
+    ((240, 120, 44), (140, 36, 24), (170, 60, 30), (236, 255, 170), (70, 150, 40)),
+]
+
+
+def ship(bank=False, player=0):
+    """A player's ship, nose up: a slim hull, swept wings with a forward
     prong each, a canopy and two engine flames.  Banking squeezes the left
-    side more than the right."""
+    side more than the right.  The second player's has red wings."""
     cv = Canvas(32, 32)
+    wing_a, wing_b, fin, can_a, can_b = SHIP_COLOURS[player]
 
     def u_of(x):                                        # distance from the centre line, unbanked
         d = x - 16
@@ -511,18 +519,18 @@ def ship(bank=False):
 
     cv.paint(lambda x, y: 11.5 <= y <= 25 and abs(u_of(x)) <= 3 + (y - 11.5) * 0.86 and
              abs(u_of(x)) <= 14.6 and (y >= 14 + abs(u_of(x)) * 0.50),
-             lambda x, y: mix(lerp((36, 170, 176), (14, 84, 116), clamp((y - 12) / 13)), hull_light(x, y)))
+             lambda x, y: mix(lerp(wing_a, wing_b, clamp((y - 12) / 13)), hull_light(x, y)))
     cv.paint(lambda x, y: 10.4 <= abs(u_of(x)) <= 12.6 and 9 <= y <= 24,
              lambda x, y: (232, 244, 250) if y < 11 else mix((70, 82, 104), hull_light(x, y)))
     cv.paint(lambda x, y: 4 <= abs(u_of(x)) <= 9.5 and abs(y - (17.2 + abs(u_of(x)) * 0.55)) < 0.8,
              lambda x, y: (236, 246, 250))
     cv.paint(lambda x, y: 23.5 <= y <= 29.5 and 1.5 <= abs(u_of(x)) <= 6.2 - (29.5 - y) * 0.1
              and abs(u_of(x)) <= 1.5 + (y - 22.5) * 0.9,
-             lambda x, y: mix((24, 110, 140), hull_light(x, y)))
+             lambda x, y: mix(fin, hull_light(x, y)))
     cv.paint(lambda x, y: (u_of(x) / 3.5) ** 2 + ((y - 15) / 13.4) ** 2 <= 1,
              lambda x, y: mix((214, 222, 232), hull_light(x, y) - 0.06 * abs(u_of(x))))
     cv.paint(lambda x, y: (u_of(x) / 1.9) ** 2 + ((y - 10.5) / 3.6) ** 2 <= 1,
-             lambda x, y: lerp((150, 246, 255), (16, 96, 190), clamp((y - 7.5) / 6)))
+             lambda x, y: lerp(can_a, can_b, clamp((y - 7.5) / 6)))
     cv.paint(lambda x, y: ((abs(u_of(x)) - 3.6) / 1.5) ** 2 + ((y - 29.2) / 2.4) ** 2 <= 1,
              lambda x, y: lerp((255, 246, 190), (255, 120, 30), clamp((y - 27.4) / 3.4)))
     return cv.rows()
@@ -683,7 +691,8 @@ def main():
     os.makedirs(out, exist_ok=True)
     jobs = [(f"shooter_ground{k + 1}", lambda k=k: ground(k)) for k in range(len(THEMES))] + [
         ("shooter_clouds", clouds),
-        ("shooter_spr32", lambda: sheet([ship(), ship(bank=True), wing(), pod()] + [explosion(k) for k in range(5)])),
+        ("shooter_spr32", lambda: sheet([ship(), ship(bank=True), wing(), pod()] + [explosion(k) for k in range(5)]
+                                         + [ship(player=1), ship(bank=True, player=1)])),
         ("shooter_spr16", lambda: sheet([gnat(0), gnat(45), shot()])),
         ("shooter_spr8", lambda: sheet([bullet((255, 120, 20), 2.9), bullet((255, 190, 40), 3.6),
                                         bullet((255, 60, 190), 2.9), bullet((255, 130, 230), 3.6)])),

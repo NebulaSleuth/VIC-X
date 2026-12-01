@@ -474,7 +474,7 @@ SHOOTER_LEVELS = [
     dict(density=0.45, flip=False, fire=(150, 96, 64, 34), boss_hp=50),
     dict(density=0.70, flip=True, fire=(104, 66, 44, 27), boss_hp=80),
     dict(density=1.00, flip=False, fire=(80, 50, 32, 22), boss_hp=110),
-    dict(density=1.15, flip=True, fire=(66, 42, 28, 18), boss_hp=140),
+    dict(density=1.10, flip=True, fire=(70, 44, 28, 19), boss_hp=140),
 ]
 
 

@@ -17,18 +17,19 @@
 ; the ground).
 ;
 ; Sprite entries (a lower entry is in front), groups and hit masks:
-;    0-7    score, frame rate, ships, DEMO and the banner: 64x8 sprites with
-;           text drawn from the character ROM; no group
-;    8-15   explosions; no group
-;   16-47   enemy bullets      group 2, hit group 1
-;   48      the ship           group 1, hits groups 2 and 3
-;   49-55   the ship's shots   group 4, hit group 3
-;   56-75   enemies            group 3, hit groups 1 and 4
-;   76-77   the end-of-level enemy: one 64x64 pattern, and again mirrored
-; A build of VIC-X with fewer entries than 78 needs the demo assembled with
-; -D SPR64: 64 entries (6 explosions, 24 bullets, 6 shots, 18 enemies).
+;    0-6    text: 64x8 sprites whose patterns the blitter fills from a font
+;           (scores, ships, frame rate and the banner; or the menu, double
+;           width; or the credits); no group
+;    7-14   explosions; no group
+;   15-46   enemy bullets      group 2, hit group 1
+;   47-48   the two ships      group 1, hit groups 2 and 3
+;   49-62   their shots        group 4, hit group 3 (7 a ship)
+;   63-82   enemies            group 3, hit groups 1 and 4
+;   83-84   the end-of-level enemy: one 64x64 pattern, and again mirrored
+; A build of VIC-X with fewer entries than 85 needs the demo assembled with
+; -D SPR64: 64 entries (5 explosions, 20 bullets, 4 shots a ship).
 ; so the collision list holds only bullet/ship, ship/enemy and shot/enemy
-; pairs, and the entry numbers say which.  The list is read at the start of
+; pairs, and the entry numbers say which, and whose.  The list is read at the start of
 ; a frame, for the frame that just ended; that frame showed the table built
 ; two game steps ago, so an object younger than two steps is left out (its
 ; entry may have been something else).
@@ -36,22 +37,27 @@
 ; A frame: wait for FRAME to change (line 0, where the engine latches the
 ; sprite table), write the scroll positions, read the collision list, move
 ; everything and build the next sprite table in RAM, then one DMA transfer
-; copies it to $20400.  A changed score digit is one 8x8 blit (2D DMA) from
-; the digit patterns into the score sprite's pattern.  Enemy bullets are
+; copies it to $20400.  All text is 8x8 blits (2D DMA) from a font of 64
+; glyphs in VRAM, made from the character ROM at the start, into the text
+; sprites' patterns: a changed score digit is one blit.  Enemy bullets are
 ; aimed with a divide: the maths unit's where the build has it, a loop
 ; otherwise.
 ;
 ; Enemies follow paths made of straight pieces (tables.inc, from build.py,
 ; which also makes each level's wave script: what arrives when, where and on
-; which path; it is copied from XRAM to RAM with the level).  The demo plays
-; itself, without losing ships, until the joystick in port 2 moves or fires;
-; then a new game: three ships, one more at every 20,000 points, and back to
-; the demo after the last.  A lost ship takes the enemies and bullets in the
-; window with it, so the next one starts in the clear.  The artwork is drawn
-; by tools/gen_shooter.py.
+; which path; it is copied from XRAM to RAM with the level).
 ;
-; Test builds: -D SHOOT_SCRIPT plays a scripted joystick (the hand-played
-; path: ships lost, GAME OVER); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
+; The demo plays itself behind a menu: 1 PLAYER, 2 PLAYER, CREDITS (either
+; stick up and down, fire to choose).  One player uses the joystick in port
+; 2; with two, both ships fly at once, the second (red wings) on port 1,
+; each with its own score and ships.  Three ships each, one more at every
+; 20,000 points; a lost ship takes the enemies and bullets in the window
+; with it, so the next one starts in the clear; when no ship is left, GAME
+; OVER and the menu again.  The artwork is drawn by tools/gen_shooter.py.
+;
+; Test builds: -D SHOOT_SCRIPT plays a scripted joystick in port 2 (the
+; hand-played path: the menu, ships lost, GAME OVER; =2 chooses two players,
+; =3 the credits); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
 ; the divide in software); -D SHOOT_LOAD ends the run after the level with
 ; the busiest frame's load as VICE's exit code (see load_line);
 ; -D SHOOT_LEVEL=n starts at level n.
@@ -67,15 +73,14 @@ LD_IN        = $3800                ; the loader's buffer, above this program
 ; --- VRAM ---------------------------------------------------------------
 GND_TILES_V = $00000            ; ground tiles, 8-bit 16x16 (up to 64 KB)
 GND_MAP_V   = $10000            ; 32 x 256 entries
-CLD_TILES_V = $14000            ; cloud tiles, 4-bit 8x8 (up to 12 KB)
+CLD_TILES_V = $14000            ; cloud tiles, 4-bit 8x8 (up to 8 KB)
+FONT_V      = $16000            ; 64 glyphs, 8x8 8-bit, for the text blits
 CLD_MAP_V   = $17000            ; 64 x 64 entries
-SPR32_V     = $19000            ; nine 32x32 patterns
-BOSS_V      = $1B800            ; 64x64
-SPR16_V     = $1C800            ; three 16x16 patterns
-SPR8_V      = $1CC00            ; four 8x8 patterns
-DIGITS_V    = $1D000            ; 0-9 and a blank, 8x8 each, for the blits
-HUD_V       = $1D400            ; text sprites, 64x8 (512 bytes) each:
-BAN_V       = HUD_V + 5 * 512   ;   score (2), frame rate, ships, DEMO; then three banners (2 each)
+SPR32_V     = $19000            ; eleven 32x32 patterns
+BOSS_V      = $1BC00            ; 64x64
+SPR16_V     = $1CC00            ; three 16x16 patterns
+SPR8_V      = $1D000            ; four 8x8 patterns
+HUD_V       = $1D400            ; the seven text sprites' patterns, 64x8 (512 bytes) each
 WAVES_RAM   = $C400             ; the level's wave script, in C64 RAM (up to 3 KB)
 .repeat NLEVELS, I
   .assert .ident(.sprintf("GND%d_TILES_LEN", I + 1)) <= GND_MAP_V - GND_TILES_V, error, "ground tiles overrun the ground map"
@@ -84,24 +89,25 @@ WAVES_RAM   = $C400             ; the level's wave script, in C64 RAM (up to 3 K
   .assert .ident(.sprintf("WAVES%d_LEN", I + 1)) <= $0C00, error, "the wave script is over 3 KB"
 .endrepeat
 .assert NLEVELS <= 8, error, "level tables are indexed with a byte"
-.assert CLD_TILES_LEN <= CLD_MAP_V - CLD_TILES_V, error, "cloud tiles overrun the cloud map"
+.assert CLD_TILES_LEN <= FONT_V - CLD_TILES_V, error, "cloud tiles overrun the font"
 .assert CLD_MAP_LEN = 64 * 64 * 2, error, "the cloud map is not 64 x 64"
 .assert SPR32_LEN <= BOSS_V - SPR32_V, error, "32x32 patterns overrun the boss"
 .assert BOSS_LEN <= SPR16_V - BOSS_V, error, "boss pattern too long"
 .assert SPR16_LEN <= SPR8_V - SPR16_V, error, "16x16 patterns too long"
-.assert SPR8_LEN <= DIGITS_V - SPR8_V, error, "8x8 patterns too long"
+.assert SPR8_LEN <= HUD_V - SPR8_V, error, "8x8 patterns too long"
 
 P_SHIP   = SPR32_V              ; patterns
 P_BANK   = SPR32_V + 1 * 1024
 P_WING   = SPR32_V + 2 * 1024
 P_POD    = SPR32_V + 3 * 1024
 P_EXPL   = SPR32_V + 4 * 1024   ; five frames
+P_SHIP2  = SPR32_V + 9 * 1024   ; the second player's
+P_BANK2  = SPR32_V + 10 * 1024
 P_GNAT   = SPR16_V              ; two frames
 P_SHOT   = SPR16_V + 2 * 256
 P_BULLET = SPR8_V               ; two colours, two frames each
 .assert <(P_GNAT / 32) < 248, error, "the gnat's frames cross a page of pattern numbers"
 .assert <(P_BULLET / 32) < 248, error, "the bullets' frames cross a page of pattern numbers"
-.assert <(P_BANK / 32) <> 0, error, "player: the branch after P_BANK needs a low byte that is not 0"
 
 HUD_BG  = 254                   ; palette entries for the text
 HUD_FG  = 255
@@ -109,30 +115,27 @@ CHARS   = $C000                 ; screen codes $00-$3F from the character ROM
 ORDER   = (3 << VICX_ORDER_SPR) | (2 << VICX_ORDER_L0) | (1 << VICX_ORDER_L1)
 
 ; --- sprite entries -------------------------------------------------------
-S_FPS    = 2
-S_SHIPS  = 3
-S_DEMO   = 4
+NTEXT    = 7                    ; text entries 0-6
 S_BANNER = 5                    ; and 6
-.ifdef SPR64                      ; for a build with 64 entries: fewer of each
-S_EXPL   = 7
-NEXPL    = 6
-NEBUL    = 24
-NSHOT    = 6
-NENEMY   = 18
+S_CURSOR = 5                    ; in the menu
+.ifdef SPR64                    ; for a build with 64 entries: fewer of each
+NEXPL    = 5
+NEBUL    = 20
+NSHOT    = 4                    ; a ship
 .else
-S_EXPL   = 8
 NEXPL    = 8
 NEBUL    = 32
 NSHOT    = 7
-NENEMY   = 20
 .endif
+NENEMY   = 20
+S_EXPL   = NTEXT
 S_EBUL   = S_EXPL + NEXPL
-S_PLAYER = S_EBUL + NEBUL
-S_SHOT   = S_PLAYER + 1
-S_ENEMY  = S_SHOT + NSHOT
+S_PLAYER = S_EBUL + NEBUL       ; and the second ship
+S_SHOT   = S_PLAYER + 2         ; the first ship's, then the second's
+S_ENEMY  = S_SHOT + 2 * NSHOT
 S_BOSS_L = S_ENEMY + NENEMY
 S_BOSS_R = S_BOSS_L + 1
-NSPR     = S_BOSS_R + 1         ; 78, or 64
+NSPR     = S_BOSS_R + 1         ; 85, or 64
 
 G_PLAYER = %0001                ; collision groups
 G_EBUL   = %0010
@@ -144,6 +147,16 @@ JOY_DOWN  = 2
 JOY_LEFT  = 4
 JOY_RIGHT = 8
 JOY_FIRE  = 16
+
+PL_SHIPS = 12                   ; blit's places: 0-5 and 6-11 the scores, 12 and 13 the ships
+PL_FPS   = 14                   ; 14, 15 the frame rate
+PL_LEVEL = 16                   ; the level in its banner
+NPLACES  = 17
+
+M_GAME   = 0                    ; what the text sprites show
+M_MENU   = 1
+M_CRED   = 2
+CRED_FRAMES = 170               ; a page of the credits stays this long
 
 ST_PLAY  = 0                    ; game states
 ST_CLEAR = 1
@@ -174,35 +187,23 @@ ex      = $32                   ; a new explosion's centre
 ey      = $34
 adx     = $36                   ; aim: |dx|, |dy|
 ady     = $38
-px      = $3A                   ; the ship
-py      = $3C
-frame   = $3D
-joy     = $3E
-den     = $3F
-
-; A 64x8 text sprite in the table: x, the pattern, y from `hy'; on.
-.macro HUDENT slot, xpos, pat
-        lda #<(xpos)
-        sta SPRTAB + (slot) * 8 + VICX_S_XL
-        lda #(>(xpos)) | VICX_SW_64 | VICX_SH_8
-        sta SPRTAB + (slot) * 8 + VICX_S_XH
-        lda hy
-        sta SPRTAB + (slot) * 8 + VICX_S_YL
-        lda hy + 1
-        ora #VICX_S_ON
-        sta SPRTAB + (slot) * 8 + VICX_S_YH
-        lda #<((pat) / 32)
-        sta SPRTAB + (slot) * 8 + VICX_S_PAT
-        lda #>((pat) / 32)
-        sta SPRTAB + (slot) * 8 + VICX_S_PAT + 1
-.endmacro
+pxl     = $3A                   ; the two ships: x low, x high, y
+pxh     = $3C
+pyy     = $3E
+frame   = $40
+joy     = $41                   ; the stick of the ship being moved
+den     = $42
+tdst    = $43                   ; where the next glyph goes (VRAM, bank of HUD_V)
+pl      = $45                   ; the ship being moved
+pi      = $46
 
 .code
 main:
         lda #0
         sta $D020
         sta $D021
-        sta $DC02                       ; CIA 1 port A all inputs: the joystick in port 2
+        sta $DC02                       ; CIA 1 ports all inputs: the joysticks
+        sta $DC03
         sta VICX_CTRL
         ldx #0                          ; an empty text screen
 :       lda #$20
@@ -314,41 +315,23 @@ main:
         bne :-
         pla
         sta $01
-        VICX_P0_SET DIGITS_V, VICX_STEP_1       ; 0-9 and a blank, one after another
-        lda #<txt_digits
+        VICX_P0_SET FONT_V, VICX_STEP_1 ; the font: glyph 0 a solid blank (it
+        lda #HUD_BG                     ; wipes a digit), then screen codes 1-63
+        P0_FILL 64                      ; one after another, the space a gap
+        lda #<gch
         sta pp
-        lda #>txt_digits
+        lda #>gch
         sta pp + 1
         lda #1
         sta nchr
-        lda #$A0                        ; here a space is solid: it wipes a digit
+        sta gch
+        lda #$20
         sta space
-@digit: jsr render
-        inc pp
-        bne :+
-        inc pp + 1
-:       lda pp
-        cmp #<(txt_digits + 11)
-        bne @digit
-        lda #$20                        ; in the sprites it is a gap
-        sta space
-        VICX_P0_SET HUD_V, VICX_STEP_1  ; the eleven 64x8 patterns, one after another
-        lda #<txt_hud
-        sta pp
-        lda #>txt_hud
-        sta pp + 1
-        lda #8
-        sta nchr
-:       jsr render
-        clc
-        lda pp
-        adc #8
-        sta pp
-        bcc :+
-        inc pp + 1
-:       lda pp
-        cmp #<(txt_hud + 11 * 8)
-        bne :--
+font:   jsr render
+        inc gch
+        lda gch
+        cmp #64
+        bne font
 
         ; the sprite table: all off, 8-bit patterns, each entry's hit mask
         DMA_DESC 0, VICX_DMA_FILL, VICX_DMA_DST_VRAM, 0, VICX_SPRITES, 1024, 0, 0, 0, 0, 0, VICX_DMA_NONE
@@ -387,17 +370,20 @@ main:
         inx
         cpx #S_EXPL + NEXPL
         bne :-
-:       lda #VICX_SW_8 | VICX_SH_8      ; X = S_EBUL
-        sta SZ,x
-        lda #VICX_S_ON | (G_EBUL << 4)
-        sta FL,x
+:       lda tab_lo,x                    ; X = S_EBUL: bullets write their own
+        sta ptr                         ; entries (bullets); the pattern's
+        lda tab_hi,x                    ; high byte once, here
+        sta ptr + 1
+        ldy #VICX_S_PAT + 1
         lda #>(P_BULLET / 32)
-        sta PH,x
+        sta (ptr),y
         inx
         cpx #S_EBUL + NEBUL
         bne :-
-        lda #VICX_S_ON | (G_PLAYER << 4)        ; X = S_PLAYER
+        lda #VICX_S_ON | (G_PLAYER << 4)        ; X = S_PLAYER: both ships
         sta FL,x
+        sta FL + 1,x
+        inx
         inx
 :       lda #VICX_SW_16 | VICX_SH_16
         sta SZ,x
@@ -408,7 +394,7 @@ main:
         lda #>(P_SHOT / 32)
         sta PH,x
         inx
-        cpx #S_SHOT + NSHOT
+        cpx #S_SHOT + 2 * NSHOT
         bne :-
 :       lda #VICX_S_ON | (G_ENEMY << 4) ; X = S_ENEMY
         sta FL,x
@@ -424,33 +410,10 @@ main:
         lda #>(BOSS_V / 32)
         sta PH + S_BOSS_R
 
-        ; the text sprites: score top left, frame rate top right, ships and
-        ; DEMO at the bottom, the banner in the middle
-        lda #4
-        sta hy
-        lda #0
-        sta hy + 1
-        HUDENT 0, 8, HUD_V
-        HUDENT 1, 72, HUD_V + 512
-        HUDENT S_FPS, WIDTH - 56, HUD_V + 2 * 512
-        lda #96
-        sta hy
-        HUDENT S_BANNER, 128, BAN_V
-        HUDENT S_BANNER + 1, 192, BAN_V + 512
-        lda ybot
-        sta hy
-        lda ybot + 1
-        sta hy + 1
-        HUDENT S_SHIPS, 8, HUD_V + 3 * 512
-        HUDENT S_DEMO, WIDTH - 72, HUD_V + 4 * 512
-        lda ybot + 1
-        ora #VICX_S_ON
-        sta demo_on
-
         ; DMA descriptor 1: the sprite table, RAM -> $20400, every frame.
-        ; 2: an 8x8 blit from the digit patterns into a 64-wide pattern.
+        ; 2: an 8x8 blit from the font into a 64-wide pattern.
         DMA_DESC 1, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM, SPRTAB, VICX_SPRITES, NSPR * 8, 0, 0, 0, 0, 0, VICX_DMA_NONE
-        DMA_DESC 2, VICX_DMA_COPY, VICX_DMA_SRC_VRAM | VICX_DMA_DST_VRAM | VICX_DMA_2D, DIGITS_V, HUD_V, 8, 8, 8, 64, 0, 0, VICX_DMA_NONE
+        DMA_DESC 2, VICX_DMA_COPY, VICX_DMA_SRC_VRAM | VICX_DMA_DST_VRAM | VICX_DMA_2D, FONT_V, HUD_V, 8, 8, 8, 64, 0, 0, VICX_DMA_NONE
 
         lda #0
         sta frame
@@ -470,9 +433,11 @@ main:
         lda #VICX_CTRL_L0 | VICX_CTRL_L1 | VICX_CTRL_SPR | VICX_CTRL_BGTRANS
         ora ctrl_x8
         sta ctrl_on
-        lda #1
-        sta auto
-        jsr new_game
+        lda #0
+        sta jprev
+        lda #$FF
+        sta ban_req
+        jsr goto_menu
 
 loop:
         lda VICX_FRAME                  ; the next frame: the engine has just
@@ -483,6 +448,8 @@ loop:
 .endif
         jsr scroll
         jsr collisions
+        jsr sticks
+        jsr menu_run
         jsr state_run
         jsr player
         jsr shots
@@ -506,7 +473,8 @@ loop:
 ; over, VICE's debug cartridge ($D7FF, -debugcart) ends the run with the
 ; result as its exit code: the highest raster line a frame's work ended on,
 ; halved (PAL 156 = a whole frame); or, if work ever ran into the next
-; frame, 200 + the number of frames lost (up to 55).  load_ovf counts the
+; frame, 200 + the number of frames lost (up to 55; not counting the
+; frames a level takes to start).  load_ovf counts the
 ; frames in which a line had more sprites than the engine draws (on a
 ; board, read it and load_max from RAM; shooter.lbl has their addresses).
 load_frames:
@@ -517,7 +485,12 @@ load_frames:
         stx load_f
         ldy load_on                     ; (the first step only notes FRAME)
         beq :++
-        cmp #2
+        ldy state_t                     ; (nor do a level's first frames count,
+        bne @count                      ; while its ground is copied and its
+        ldy ban_t                       ; banner drawn: about four frames)
+        cpy #140
+        bcs :+
+@count: cmp #2
         bcc :+
         lda load_lost
         cmp #55
@@ -570,17 +543,49 @@ load_line:
 
 ; --- a new game -----------------------------------------------------------
 
-new_game:
+; The menu, over a demo that starts again from the first level.
+goto_menu:
+        lda #1
+        sta auto
+        sta nplayers
+        jsr show_menu
+        jmp new_game
+
+; A game for A players.
+start_game:
+        sta nplayers
         lda #0
-        sta score
-        sta score + 1
-        sta score + 2
-        lda #3
-        sta lives
+        sta auto
+        sta mode                        ; M_GAME
+        jsr set_layout
+        lda #<txt_game
+        sta pp
+        lda #>txt_game
+        sta pp + 1
+        jsr print5
+        ; falls into new_game
+
+; Scores and ships for nplayers, and the first level.
+new_game:
+        ldx #1
+:       lda #0
+        sta SC0,x
+        sta SC1,x
+        sta SC2,x
+        sta LIVES,x
         lda #EXTRA_AT
-        sta next_ext
+        sta NEXT,x
+        dex
+        bpl :-
+        lda #3
+        sta LIVES
+        ldx nplayers
+        dex
+        beq :+
+        sta LIVES + 1
+:       sta sc_dirty
         lda #$FF                        ; draw every digit again
-        ldx #8
+        ldx #NPLACES - 1
 :       sta shown,x
         dex
         bpl :-
@@ -598,8 +603,10 @@ start_level:
         sta VICX_CTRL                   ; nothing shows while the ground changes
         sta state
         sta state_t
-        sta inv
-        sta cool
+        sta INV
+        sta INV + 1
+        sta COOL
+        sta COOL + 1
         sta gstop
         sta wv_t
         sta bphase
@@ -656,14 +663,22 @@ start_level:
         lda #>4096
         sbc scr_h + 1
         sta gy + 1
-        lda #<((WIDTH - 32) / 2)
-        sta px
+        lda #<((WIDTH - 32) / 2)        ; one ship in the middle; two side by side
+        ldx nplayers
+        dex
+        beq :+
+        lda #112
+:       sta pxl
         sta tgt
+        lda #240
+        sta pxl + 1
         lda #0
-        sta px + 1
+        sta pxh
+        sta pxh + 1
         sta tgt + 1
         lda pymax
-        sta py
+        sta pyy
+        sta pyy + 1
         lda #<WAVES_RAM
         sta wv
         lda #>WAVES_RAM
@@ -674,12 +689,7 @@ start_level:
         sta expl_next
         lda ctrl_on
         sta VICX_CTRL
-        ldx level                       ; "LEVEL n", for three seconds
-        inx
-        txa
-        ldy #9
-        jsr blit
-        lda #150
+        lda #150                        ; "LEVEL n", for three seconds
         sta ban_t
         lda #1
         jmp banner
@@ -752,26 +762,26 @@ clear_field:
         bne :-
         rts
 
-; An extra ship each time the score passes another 20,000 (nine at most;
-; not while the demo plays).  Keeps X and Y.
+; An extra ship for player X each time the score passes another 20,000
+; (nine at most; not while the demo plays).  Keeps X and Y.
 extra_ship:
         lda auto
         bne @out
-        lda score + 2
-        cmp next_ext
+        lda SC2,x
+        cmp NEXT,x
         bcc @out
         sed
         clc
-        lda next_ext
+        lda NEXT,x
         adc #EXTRA_AT
         cld
         bcc :+
         lda #$FF                        ; past 980,000: no more
-:       sta next_ext
-        lda lives
+:       sta NEXT,x
+        lda LIVES,x
         cmp #9
         bcs @out
-        inc lives
+        inc LIVES,x
         jmp sfx_extra
 @out:   rts
 
@@ -798,9 +808,24 @@ scroll:
         sta cy
         bcs :+
         dec cy + 1
-:       lda px + 1
+:       lda pxl                         ; the ship's x, or with two ships the
+        sta t0                          ; middle between them
+        lda pxh
+        sta t1
+        lda nplayers
+        cmp #2
+        bcc :+
+        clc
+        lda t0
+        adc pxl + 1
+        sta t0
+        lda t1
+        adc pxh + 1
         lsr
-        lda px
+        sta t1
+        ror t0
+:       lsr t1
+        lda t0
         ror
         sta t0                          ; x / 2
         lsr
@@ -846,7 +871,11 @@ collisions:
         sty hit_b
         cpy #S_PLAYER
         beq @bullet
+        cpy #S_PLAYER + 1
+        beq @bullet
         cpx #S_PLAYER
+        beq @ram
+        cpx #S_PLAYER + 1
         beq @ram
         cpx #S_SHOT                     ; a shot and an enemy
         bcc @next
@@ -862,40 +891,60 @@ collisions:
         lda AGE,y
         cmp #2
         bcc @next
+        lda #0                          ; whose shot: the score goes there
+        cpx #S_SHOT + NSHOT
+        bcc :+
+        lda #1
+:       sta hitp
         jsr kill
         ldx hit_b
         lda #1
         jsr damage
-        jmp @next
+@next:  dec ccount
+        bne @pair
+        rts
 @bullet:
-        cpx #S_EBUL                     ; an enemy bullet and the ship
+        cpx #S_EBUL                     ; an enemy bullet and a ship
         bcc @next
+        cpx #S_PLAYER
+        bcs @next
         lda ST,x
         beq @next
         lda AGE,x
         cmp #2
         bcc @next
-        lda inv
+        tya
+        sec
+        sbc #S_PLAYER
+        tay
+        lda INV,y
         bne @next
+        sty hitp
         jsr kill
         jsr player_hit
         jmp @next
-@ram:   lda ST,y                        ; the ship and an enemy
+@ram:   cpy #S_ENEMY                    ; a ship and an enemy
+        bcc @next
+        lda ST,y
         beq @next
         lda AGE,y
         cmp #2
         bcc @next
-        lda inv
+        txa
+        sec
+        sbc #S_PLAYER
+        tax
+        lda INV,x
         bne @next
+        stx hitp
         ldx hit_b
         lda #4
         jsr damage
         jsr player_hit
-@next:  dec ccount
-        bne @pair
-        rts
+        jmp @next
 
-; Take A off the hit points of the enemy in entry X; at 0 it blows up.
+; Take A off the hit points of the enemy in entry X; at 0 it blows up, and
+; player `hitp' scores.
 damage:
         sta t0
         cpx #S_BOSS_R
@@ -910,20 +959,24 @@ damage:
         beq @dead
         bcc @dead
 @out:   rts
-@dead:  ldy KIND,x
+@dead:  stx dead_e
+        ldy KIND,x
+        ldx hitp
         sed                             ; the score, in BCD
         clc
-        lda score
+        lda SC0,x
         adc k_sclo,y
-        sta score
-        lda score + 1
+        sta SC0,x
+        lda SC1,x
         adc k_schi,y
-        sta score + 1
-        lda score + 2
+        sta SC1,x
+        lda SC2,x
         adc #0
-        sta score + 2
+        sta SC2,x
         cld
+        inc sc_dirty
         jsr extra_ship
+        ldx dead_e
         clc                             ; an explosion on its centre
         lda XL,x
         adc k_hx,y
@@ -959,21 +1012,23 @@ damage:
         sta state_t
         rts
 
-; The ship is hit: an explosion, a pause, and (when a person plays) the
-; enemies and bullets go and there is a ship less; the last one ends the game.
+; Player `hitp''s ship is hit: an explosion, a pause, and (in a game) the
+; enemies and bullets go and there is a ship less; when neither player has
+; one left the game is over.
 player_hit:
-        lda inv
+        ldx hitp
+        lda INV,x
         ora state
         bne @out
         clc
-        lda px
+        lda pxl,x
         adc #16
         sta ex
-        lda px + 1
+        lda pxh,x
         adc #0
         sta ex + 1
         clc
-        lda py
+        lda pyy,x
         adc #16
         sta ey
         lda #0
@@ -982,11 +1037,14 @@ player_hit:
         jsr spawn_expl
         jsr sfx_hurt
         lda #INV_TIME
-        sta inv
+        sta INV,x
         lda auto
         bne @out
         jsr clear_field
-        dec lives
+        ldx hitp
+        dec LIVES,x
+        lda LIVES
+        ora LIVES + 1
         bne @out
         lda #ST_OVER
         sta state
@@ -1001,6 +1059,7 @@ player_hit:
 
 state_run:
         inc frame
+        jsr banner_do
         lda ban_t                       ; the title goes away by itself
         beq :+
         dec ban_t
@@ -1061,34 +1120,84 @@ state_run:
 @over:  lda state_t
         cmp #250
         bne @out
-        lda #1                          ; back to the demo
-        sta auto
-        jmp new_game
+        jmp goto_menu                   ; back to the menu and the demo
 
-; Show banner A (1 the level, 2 stage clear, 3 game over), or none (0).
-banner:
+; Show banner A (1 the level, 2 stage clear, 3 game over), or none (0): at
+; the next state_run (the collision list is read through port 0, and the
+; text needs it too).
+banner: sta ban_req
+        rts
+
+banner_do:
+        lda ban_req
+        bpl :+
+@out:   rts
+:       ldx #$FF
+        stx ban_req
+        ldx mode                        ; the menu has those sprites
+        bne @out
         tax
         bne :+
         sta SPRTAB + S_BANNER * 8 + VICX_S_YH
         sta SPRTAB + S_BANNER * 8 + 8 + VICX_S_YH
         rts
-:       lda ban_l0 - 1,x
-        sta SPRTAB + S_BANNER * 8 + VICX_S_PAT
-        lda ban_h0 - 1,x
-        sta SPRTAB + S_BANNER * 8 + VICX_S_PAT + 1
-        lda ban_l1 - 1,x
-        sta SPRTAB + S_BANNER * 8 + 8 + VICX_S_PAT
-        lda ban_h1 - 1,x
-        sta SPRTAB + S_BANNER * 8 + 8 + VICX_S_PAT + 1
+:       sta bsel
+        dex                             ; 16 characters a banner
+        txa
+        asl
+        asl
+        asl
+        asl
+        clc
+        adc #<txt_banner
+        sta pp
+        lda #>txt_banner
+        adc #0
+        sta pp + 1
+        lda #S_BANNER
+        jsr print8
+        lda #S_BANNER + 1
+        jsr print8
+        lda bsel
+        cmp #1
+        bne :+
+        ldx level
+        inx
+        txa
+        ldy #PL_LEVEL
+        jsr blit
+:       lda #96
+        sta SPRTAB + S_BANNER * 8 + VICX_S_YL
+        sta SPRTAB + S_BANNER * 8 + 8 + VICX_S_YL
         lda #VICX_S_ON
         sta SPRTAB + S_BANNER * 8 + VICX_S_YH
         sta SPRTAB + S_BANNER * 8 + 8 + VICX_S_YH
         rts
 
-; --- the ship ---------------------------------------------------------------
+; --- the ships -----------------------------------------------------------------
 
 player:
-        jsr input
+        lda #0
+        sta pl
+:       jsr player_one
+        inc pl
+        lda pl
+        cmp nplayers
+        bne :-
+        rts
+
+; Ship `pl': the stick, a shot, its sprite.
+player_one:
+        ldx pl
+        lda LIVES,x                     ; no ship left: not there
+        bne :+
+        txa
+        clc
+        adc #S_PLAYER
+        tax
+        jmp hide
+:       jsr input
+        ldx pl
         lda state
         cmp #ST_OVER
         bne :+
@@ -1098,117 +1207,124 @@ player:
         and #JOY_LEFT
         beq @nl
         sec
-        lda px
+        lda pxl,x
         sbc #PSPEED
-        sta px
-        lda px + 1
+        sta pxl,x
+        lda pxh,x
         sbc #0
-        sta px + 1
+        sta pxh,x
         bcs @nl
         lda #0
-        sta px
-        sta px + 1
+        sta pxl,x
+        sta pxh,x
 @nl:    lda joy
         and #JOY_RIGHT
         beq @nr
         clc
-        lda px
+        lda pxl,x
         adc #PSPEED
-        sta px
-        lda px + 1
+        sta pxl,x
+        lda pxh,x
         adc #0
-        sta px + 1
+        sta pxh,x
         beq @nr
-        lda px
+        lda pxl,x
         cmp #<PXMAX
         bcc @nr
         lda #<PXMAX
-        sta px
+        sta pxl,x
 @nr:    lda joy
         and #JOY_UP
         beq @nu
         sec
-        lda py
+        lda pyy,x
         sbc #PSPEED
         bcc :+
         cmp #PYMIN
         bcs :++
 :       lda #PYMIN
-:       sta py
+:       sta pyy,x
 @nu:    lda joy
         and #JOY_DOWN
         beq @nd
         clc
-        lda py
+        lda pyy,x
         adc #PSPEED
         bcs :+
         cmp pymax
         bcc :++
 :       lda pymax
-:       sta py
-@nd:    lda cool                        ; a shot every SHOT_GAP frames while fire is held
+:       sta pyy,x
+@nd:    lda COOL,x                      ; a shot every SHOT_GAP frames while fire is held
         beq :+
-        dec cool
+        dec COOL,x
         bne @nofire
 :       lda joy
         and #JOY_FIRE
         beq @nofire
-        lda inv
+        lda INV,x
         cmp #INV_HIDE
         bcs @nofire
         lda state
         bne @nofire
-        jsr fire_shot
         lda #SHOT_GAP
-        sta cool
+        sta COOL,x
+        jsr fire_shot
 @nofire:
-        ldx #S_PLAYER
-        lda px
+        ldy pl                          ; Y the player, X its entry
+        tya
+        clc
+        adc #S_PLAYER
+        tax
+        lda pxl,y
         sta XL,x
-        lda px + 1
+        lda pxh,y
         sta XH,x
-        lda py
+        lda pyy,y
         sta YL,x
         lda #0
         sta YH,x
-        lda #>(P_SHIP / 32)             ; level, or banking into a turn
-        sta PH,x
-        ldy #VICX_SW_32 | VICX_SH_32
-        lda joy
+        lda #VICX_SW_32 | VICX_SH_32
+        sta SZ,x
+        lda joy                         ; level, or banking into a turn
         and #JOY_LEFT | JOY_RIGHT
         beq @level
         cmp #JOY_LEFT | JOY_RIGHT
         beq @level
         cmp #JOY_RIGHT
         bne :+
-        ldy #VICX_SW_32 | VICX_SH_32 | VICX_S_FLIPX
-:       lda #>(P_BANK / 32)
-        sta PH,x
-        lda #<(P_BANK / 32)
-        bne :+
-@level: lda #<(P_SHIP / 32)
-:       sta PL,x
-        tya
+        lda #VICX_SW_32 | VICX_SH_32 | VICX_S_FLIPX
         sta SZ,x
-        lda inv                         ; after a hit: gone, then blinking
+:       lda bank_lo,y
+        sta PL,x
+        lda bank_hi,y
+        sta PH,x
+        bne @shown
+@level: lda ship_lo,y
+        sta PL,x
+        lda ship_hi,y
+        sta PH,x
+@shown: lda INV,y                       ; after a hit: gone, then blinking
         beq @show
-        ldy state
-        cpy #ST_OVER
-        beq @hide
-        dec inv
-        cmp #INV_HIDE
+        sec
+        sbc #1
+        sta INV,y
+        cmp #INV_HIDE - 1
         bcs @hide
         and #4
         bne @hide
 @show:  jmp put_spr
 @hide:  jmp hide
 
+; A shot from ship `pl', if one of its entries is free.
 fire_shot:
-        ldx #S_SHOT
+        ldy pl
+        ldx shot_base,y
+        ldy #NSHOT
 :       lda ST,x
         beq :+
         inx
-        cpx #S_SHOT + NSHOT
+        dey
         bne :-
         rts
 :       lda #1
@@ -1216,29 +1332,30 @@ fire_shot:
         lda #0
         sta AGE,x
         sta YH,x
+        ldy pl
         clc
-        lda px
+        lda pxl,y
         adc #8
         sta XL,x
-        lda px + 1
+        lda pxh,y
         adc #0
         sta XH,x
         sec
-        lda py
+        lda pyy,y
         sbc #10
         sta YL,x
         jmp sfx_shot
 
-; The stick: the joystick in port 2, a 1 for each direction held, in `joy'.
-; While nothing has been pressed the demo plays: it steers under the lowest
-; enemy above the ship and holds fire.  The first press starts a new game.
-input:
+; The sticks, once a frame, a 1 for each direction held: stk for the
+; joystick in port 2 (the first player), stk + 1 for port 1.
+sticks:
 .ifdef SHOOT_SCRIPT
-        lda scr_n                       ; test build: a scripted stick
+        lda scr_n                       ; test build: port 2 from a script
         bne @hold
+        sta scr_joy                     ; (its end: nothing held from here on)
         ldx scr_i
         lda script,x                    ; frames, then the stick
-        beq @have                       ; the end: nothing held from here on
+        beq @have
         sta scr_n
         lda script + 1,x
         sta scr_joy
@@ -1246,23 +1363,26 @@ input:
         inx
         stx scr_i
 @hold:  dec scr_n
-        lda scr_joy
-@have:
+@have:  lda scr_joy
 .else
         lda $DC00
         eor #$FF
         and #$1F
 .endif
-        beq @idle
-        ldx auto
-        beq @idle
-        ldx #0                          ; a person plays from here on: a new
-        stx auto                        ; game, from the first level
-        pha
-        jsr new_game
-        pla
-@idle:  sta joy
-        ldx auto
+        sta stk
+        lda $DC01
+        eor #$FF
+        and #$1F
+        sta stk + 1
+        rts
+
+; `joy' for ship `pl': its stick; or, while the demo plays, the first ship
+; steers under the lowest enemy above it and holds fire.
+input:
+        ldx pl
+        lda stk,x
+        sta joy
+        lda auto
         bne :+
         rts
 :       lda frame                       ; every fourth frame: choose the enemy
@@ -1279,7 +1399,7 @@ input:
         lda YH,x
         bne @no
         lda YL,x
-        cmp py
+        cmp pyy
         bcs @no
         cmp t0
         bcc @no
@@ -1310,16 +1430,17 @@ input:
         sta joy
         sec
         lda tgt
-        sbc px
+        sbc pxl
         sta t0
         lda tgt + 1
-        sbc px + 1
+        sbc pxh
         bmi @left
         bne @right                      ; 4 or more to the right
         lda t0
         cmp #4
         bcc @done
-@right: lda #JOY_FIRE | JOY_RIGHT
+@right: lda joy
+        ora #JOY_RIGHT
         sta joy
 @done:  rts
 @left:  cmp #$FF                        ; 4 or more to the left
@@ -1327,8 +1448,134 @@ input:
         lda t0
         cmp #$FD
         bcs @done
-:       lda #JOY_FIRE | JOY_LEFT
+:       lda joy
+        ora #JOY_LEFT
         sta joy
+        rts
+
+; --- the menu and the credits ---------------------------------------------------
+
+; Either stick moves the menu's cursor and fire chooses; in the credits fire
+; goes back.  Nothing while a game is on.
+menu_run:
+        lda mode
+        bne :+
+        rts
+:       lda stk                         ; what was pressed since the last frame
+        ora stk + 1
+        tax
+        lda jprev
+        eor #$FF
+        stx jprev
+        and jprev
+        sta jedge
+        lda mode
+        cmp #M_CRED
+        beq credits
+        lda jedge
+        and #JOY_UP
+        beq :+
+        lda msel
+        beq :+
+        dec msel
+:       lda jedge
+        and #JOY_DOWN
+        beq :+
+        lda msel
+        cmp #2
+        bcs :+
+        inc msel
+:       ldx msel                        ; the cursor: a gnat beside the line
+        lda menu_y,x
+        sec
+        sbc #4
+        sta SPRTAB + S_CURSOR * 8 + VICX_S_YL
+        lda frame
+        and #8
+        clc
+        adc #<(P_GNAT / 32)
+        sta SPRTAB + S_CURSOR * 8 + VICX_S_PAT
+        lda jedge
+        and #JOY_FIRE
+        bne :+
+        rts
+:       cpx #2
+        beq :+
+        inx                             ; 1 or 2 players
+        txa
+        jmp start_game
+:       lda #M_CRED                     ; the credits, from their first page
+        sta mode
+        jsr set_layout
+        lda #0
+        sta cred_t
+        sta cred_page
+        lda #<txt_credits
+        sta cred_p
+        lda #>txt_credits
+        sta cred_p + 1
+        rts
+
+; A page of three lines of 16 characters, one line drawn a frame; after the
+; last page, or on fire, the menu again.
+credits:
+        lda jedge
+        and #JOY_FIRE
+        bne show_menu
+        lda cred_t
+        cmp #3
+        bcs :+
+        asl                             ; line n: text sprites 2n and 2n + 1
+        pha
+        lda cred_p
+        sta pp
+        lda cred_p + 1
+        sta pp + 1
+        pla
+        pha
+        jsr print8
+        pla
+        clc
+        adc #1
+        jsr print8
+        lda pp
+        sta cred_p
+        lda pp + 1
+        sta cred_p + 1
+:       inc cred_t
+        lda cred_t
+        cmp #CRED_FRAMES
+        bne :+
+        lda #0
+        sta cred_t
+        inc cred_page
+        lda cred_page
+        cmp #CRED_PAGES
+        beq show_menu
+:       rts
+
+; The text sprites become the menu (the demo goes on behind it).
+show_menu:
+        lda #M_MENU
+        sta mode
+        jsr set_layout
+        lda #0
+        sta msel
+        lda #<txt_menu
+        sta pp
+        lda #>txt_menu
+        sta pp + 1
+        ; falls into print5
+
+; Five lines of 8 characters at (pp) into text sprites 0-4.
+print5: lda #0
+:       pha
+        jsr print8
+        pla
+        clc
+        adc #1
+        cmp #5
+        bne :-
         rts
 
 ; --- the ship's shots -------------------------------------------------------
@@ -1356,7 +1603,7 @@ shots:
         jmp @next
 @put:   jsr put_spr
 @next:  inx
-        cpx #S_SHOT + NSHOT
+        cpx #S_SHOT + 2 * NSHOT
         bne @loop
         rts
 
@@ -1765,15 +2012,27 @@ spawn_bullet:
         ldx t0
         rts
 
-; (bvx, bvy) = a velocity from (bx, by) toward the ship's centre: 2 pixels a
+; (bvx, bvy) = a velocity from (bx, by) toward a ship's centre: 2 pixels a
 ; frame along the longer of dx and dy, and 2 * shorter / longer along the
 ; other.  Keeps X.
 aim:
-        clc                             ; dx = ship + 12 - bx (centres: 16 - 4)
-        lda px
+        ldy #0                          ; at which ship: with two, the enemies
+        lda nplayers                    ; take one each, while both have ships
+        cmp #2
+        bcc @at
+        txa
+        and #1
+        tay
+        lda LIVES,y
+        bne @at
+        tya
+        eor #1
+        tay
+@at:    clc                             ; dx = ship + 12 - bx (centres: 16 - 4)
+        lda pxl,y
         adc #12
         sta adx
-        lda px + 1
+        lda pxh,y
         adc #0
         sta adx + 1
         sec
@@ -1793,7 +2052,7 @@ aim:
         sbc adx + 1
         sta adx + 1
 :       clc
-        lda py
+        lda pyy,y
         adc #12
         sta ady
         lda #0
@@ -1914,20 +2173,59 @@ bullets:
         cmp #2
         bcs :+
         inc AGE,x
-:       jsr move
+:       clc                             ; (move, written out: there are many)
+        lda XF,x
+        adc VXL,x
+        sta XF,x
+        lda XL,x
+        adc VXH,x
+        sta XL,x
+        lda XH,x
+        adc VXS,x
+        sta XH,x
+        clc
+        lda YF,x
+        adc VYL,x
+        sta YF,x
+        lda YL,x
+        adc VYH,x
+        sta YL,x
+        lda YH,x
+        adc VYS,x
+        sta YH,x
         jsr offscreen
         bcc :+
         jsr kill
         jmp @next
-:       clc
+:       lda tab_lo,x                    ; and its entry: 8x8, the pattern's high
+        sta ptr                         ; byte never changes
+        lda tab_hi,x
+        sta ptr + 1
+        ldy #0
+        lda XL,x
+        sta (ptr),y
+        iny
+        lda XH,x
+        and #3
+        sta (ptr),y
+        iny
+        lda YL,x
+        sta (ptr),y
+        iny
+        lda YH,x
+        and #3
+        ora #VICX_S_ON | (G_EBUL << 4)
+        sta (ptr),y
+        iny
+        clc
         lda t1
         adc BC,x
-        sta PL,x
-        jsr put_spr
+        sta (ptr),y
 @next:  inx
         cpx #S_EBUL + NEBUL
-        bne @loop
-        rts
+        beq :+
+        jmp @loop
+:       rts
 
 ; Carry set when entry X is outside the window by more than 16 pixels (left
 ; and above), or past its right or bottom edge.
@@ -2082,87 +2380,208 @@ hide:   lda tab_lo,x
 
 ; --- the text sprites -------------------------------------------------------
 
-hud:    lda #0                          ; DEMO blinks while the demo plays itself
-        ldx auto
-        beq :+
-        lda frame
-        and #$20
-        beq :+
-        lda demo_on
-:       sta SPRTAB + S_DEMO * 8 + VICX_S_YH
+; The seven text sprites for mode A (M_GAME, M_MENU, M_CRED): where each is,
+; its size, on or off.
+set_layout:
+        tax
+        lda lay_ofs,x
+        tax
+        ldy #0                          ; Y: the entry in the table, t0: the sprite
+        sty t0
+@slot:  lda layout,x
+        sta SPRTAB + VICX_S_XL,y
+        lda layout + 1,x
+        sta SPRTAB + VICX_S_XH,y
+        lda layout + 3,x
+        sta SPRTAB + VICX_S_ATTR,y
+        lda layout + 2,x                ; y: 255 off, 0 the bottom row
+        cmp #$FF
+        bne :+
+        lda #0
+        beq @yh
+:       cmp #0
+        bne :+
+        lda ybot
+        sta SPRTAB + VICX_S_YL,y
+        lda ybot + 1
+        ora #VICX_S_ON
+        bne @yh
+:       sta SPRTAB + VICX_S_YL,y
+        lda #VICX_S_ON
+@yh:    sta SPRTAB + VICX_S_YH,y
+        stx t1
+        ldx t0
+        lda tpat_lo,x
+        sta SPRTAB + VICX_S_PAT,y
+        lda tpat_hi,x
+        sta SPRTAB + VICX_S_PAT + 1,y
+        ldx t1
+        inx
+        inx
+        inx
+        inx
+        tya
+        clc
+        adc #8
+        tay
+        inc t0
+        lda t0
+        cmp #NTEXT
+        bne @slot
+        lda mode
+        cmp #M_MENU
+        bne :+
+        lda #<(P_GNAT / 32)             ; the cursor is not text
+        sta SPRTAB + S_CURSOR * 8 + VICX_S_PAT
+        lda #>(P_GNAT / 32)
+        sta SPRTAB + S_CURSOR * 8 + VICX_S_PAT + 1
+        rts
+:       cmp #M_GAME
+        bne :+
+        lda nplayers                    ; one player: no second score or ships
+        cmp #2
+        bcs :+
+        lda #0
+        sta SPRTAB + 1 * 8 + VICX_S_YH
+        sta SPRTAB + 4 * 8 + VICX_S_YH
+:       rts
 
-        lda #2                          ; the score: at most two digits a frame
+; In a game: the scores (at most two digits a frame), the ships and the frame
+; rate, each digit blitted when it has changed.
+hud:    lda mode
+        beq :+
+        rts
+:       lda sc_dirty                    ; a score has changed since the last
+        beq @ships                      ; time all its digits were right
+        lda #0
+        sta sc_dirty
+        sta hud_p
+        lda #2
         sta t0
-        ldx #0                          ; from the highest digit
-@digit: ldy sc_byte,x
+@pl:    ldx #0                          ; from the highest digit
+@digit: stx t1
+        ldy hud_p
+        lda sc_byte,x                   ; the score byte it is in
+        beq @lo
+        cmp #1
+        beq @mid
+        lda SC2,y
+        bcs @got
+@mid:   lda SC1,y
+        bcs @got
+@lo:    lda SC0,y
+@got:   pha
         txa
         lsr                             ; odd: the byte's low digit
-        lda score,y
+        pla
         bcs :+
         lsr
         lsr
         lsr
         lsr
 :       and #$0F
-        cmp shown,x
+        pha
+        lda hud_p                       ; its place: 0-5, or 6-11
+        beq :+
+        lda #6
+:       clc
+        adc t1
+        tay
+        pla
+        cmp shown,y
         beq @same
-        sta shown,x
-        stx t1
-        ldy t1
+        sta shown,y
         jsr blit
-        ldx t1
         dec t0
-        beq @ships
-@same:  inx
+        bne @same
+        inc sc_dirty                    ; the rest next frame
+        bne @ships
+@same:  ldx t1
+        inx
         cpx #6
         bne @digit
-@ships: lda lives
-        cmp shown + 6
+        inc hud_p
+        lda hud_p
+        cmp nplayers
+        bne @pl
+@ships: ldx nplayers
+        dex
+:       lda LIVES,x
+        cmp shown + PL_SHIPS,x
         beq :+
-        sta shown + 6
-        ldy #6
+        sta shown + PL_SHIPS,x
+        stx t1
+        txa
+        clc
+        adc #PL_SHIPS
+        tay
+        lda LIVES,x
         jsr blit
-:       ldx #1                          ; the frame rate: demo.inc's two digits
+        ldx t1
+:       dex
+        bpl :--
+        ldx #1                          ; the frame rate: demo.inc's two digits
 @fps:   lda CPU_TEXT + 4,x
         sec
         sbc #$30
         cmp #10
         bcc :+
         lda #10                         ; not a digit: blank
-:       cmp shown + 7,x
+:       cmp shown + PL_FPS,x
         beq :+
-        sta shown + 7,x
+        sta shown + PL_FPS,x
         stx t1
         txa
         clc
-        adc #7
+        adc #PL_FPS
         tay
-        lda shown + 7,x
+        lda shown + PL_FPS,x
         jsr blit
         ldx t1
 :       dex
         bpl @fps
         rts
 
-; Blit digit A (0-9, 10 = blank) to place Y (0-5 the score, 6 the ships, 7-8
-; the frame rate, 9 the level's banner): descriptor 2 with a new source and destination.
-blit:
-        pha
-        DMA_WAIT
+; Blit digit A (0-9, 10 = blank) to place Y (PL_*).
+blit:   cmp #10
+        bcc :+
+        lda #$D0                        ; the solid blank, glyph 0 ($D0 + $30)
+:       clc
+        adc #$30
+        tax
+        lda dst_lo,y
+        sta tdst
+        lda dst_hi,y
+        sta tdst + 1
+        txa
+        ; falls into blit_g
+
+; Blit glyph A (a screen code, 0-63) to the pattern bytes at tdst: DMA
+; descriptor 2 with a new source and destination.
+blit_g: pha
+bg_wait:
+        lda VICX_DMA_CMD
+        bmi bg_wait
         VICX_P0_SET VICX_DMADESC + 2 * 32 + VICX_D_SRC, VICX_STEP_1
         pla
+        pha
+        and #3                          ; FONT_V + 64 * glyph
         tax
-        lda dig_lo,x
+        lda quarter,x
         sta VICX_P0_DATA
-        lda dig_hi,x
+        pla
+        lsr
+        lsr
+        clc
+        adc #>FONT_V
         sta VICX_P0_DATA
-        lda #^DIGITS_V
+        lda #^FONT_V
         sta VICX_P0_DATA
         lda #0
         sta VICX_P0_DATA
-        lda dst_lo,y
+        lda tdst
         sta VICX_P0_DATA
-        lda dst_hi,y
+        lda tdst + 1
         sta VICX_P0_DATA
         lda #^HUD_V
         sta VICX_P0_DATA
@@ -2172,8 +2591,37 @@ blit:
         sta VICX_DMA_CMD
         rts
 
-; Draw `nchr' characters of the text at (pp) through port 0 (already at the
-; pattern, step 1): an 8-bit pattern nchr * 8 pixels wide and 8 high.  The
+; Eight characters at (pp) into text sprite A's pattern; pp moves on.
+print8: asl
+        clc
+        adc #>HUD_V
+        sta tdst + 1
+        lda #<HUD_V
+        sta tdst
+        lda #0
+        sta pi
+:       ldy pi
+        lda (pp),y
+        and #$3F
+        jsr blit_g
+        clc
+        lda tdst
+        adc #8
+        sta tdst
+        inc pi
+        lda pi
+        cmp #8
+        bne :-
+        clc
+        lda pp
+        adc #8
+        sta pp
+        bcc :+
+        inc pp + 1
+:       rts
+
+; (For the font.)  Draw `nchr' characters of the text at (pp) through port 0
+; (already at the pattern, step 1): an 8-bit pattern nchr * 8 pixels wide and 8 high.  The
 ; character in `space' is drawn as a gap (colour 0); others on HUD_BG.
 render:
         lda #0
@@ -2383,8 +2831,8 @@ lv_assets:
 hit_tab:
         .res S_EBUL, 0                          ; text, explosions
         .res NEBUL, G_PLAYER                    ; enemy bullets
-        .byte G_EBUL | G_ENEMY                  ; the ship
-        .res NSHOT, G_ENEMY                     ; its shots
+        .res 2, G_EBUL | G_ENEMY                ; the ships
+        .res 2 * NSHOT, G_ENEMY                 ; their shots
         .res NSPR - S_ENEMY, G_PLAYER | G_SHOT  ; enemies
 
 ; enemy kinds, in tables.inc's order: K_GNAT, K_WING, K_POD, K_BOSS
@@ -2408,69 +2856,156 @@ fan_vyh: .byte >538, >589, >538
 blast_dx: .byte <(-40), 30, 0, <(-20), 46, <(-52), 12, 0
 blast_dy: .byte <(-10), 6, <(-22), 16, <(-6), 8, 20, 0
 
-; banner n's two patterns
-ban_l0: .repeat 3, I
-        .byte <((BAN_V + I * 1024) / 32)
-        .endrepeat
-ban_h0: .repeat 3, I
-        .byte >((BAN_V + I * 1024) / 32)
-        .endrepeat
-ban_l1: .repeat 3, I
-        .byte <((BAN_V + I * 1024 + 512) / 32)
-        .endrepeat
-ban_h1: .repeat 3, I
-        .byte >((BAN_V + I * 1024 + 512) / 32)
-        .endrepeat
+; the two ships: patterns, and each one's first shot entry
+ship_lo: .byte <(P_SHIP / 32), <(P_SHIP2 / 32)
+ship_hi: .byte >(P_SHIP / 32), >(P_SHIP2 / 32)
+bank_lo: .byte <(P_BANK / 32), <(P_BANK2 / 32)
+bank_hi: .byte >(P_BANK / 32), >(P_BANK2 / 32)
+shot_base: .byte S_SHOT, S_SHOT + NSHOT
 
-; the digit patterns, and where each digit on screen is in the text patterns
-dig_lo: .repeat 11, I
-        .byte <(DIGITS_V + I * 64)
+; the text sprites' patterns
+tpat_lo: .repeat NTEXT, I
+        .byte <((HUD_V + I * 512) / 32)
         .endrepeat
-dig_hi: .repeat 11, I
-        .byte >(DIGITS_V + I * 64)
+tpat_hi: .repeat NTEXT, I
+        .byte >((HUD_V + I * 512) / 32)
         .endrepeat
-SC0 = HUD_V + 6 * 8                     ; "SCORE 00" "0000"
-SC1 = HUD_V + 512
-SHP = HUD_V + 3 * 512 + 6 * 8           ; "SHIPS 3"
-FPS = HUD_V + 2 * 512 + 4 * 8           ; "FPS 50"
-LVL = BAN_V + 512 + 8                   ; "LEVEL" " 1"
-dst_lo: .byte <SC0, <(SC0 + 8), <SC1, <(SC1 + 8), <(SC1 + 16), <(SC1 + 24), <SHP, <FPS, <(FPS + 8), <LVL
-dst_hi: .byte >SC0, >(SC0 + 8), >SC1, >(SC1 + 8), >(SC1 + 16), >(SC1 + 24), >SHP, >FPS, >(FPS + 8), >LVL
+quarter: .byte 0, 64, 128, 192
+.assert <HUD_V = 0 .and <FONT_V = 0, error, "HUD_V and FONT_V must start on a page"
+
+; where each text sprite is in each mode: x, size, y (0: the bottom row,
+; 255: off), attributes
+.macro ROW xpos, size, ypos, attr
+        .byte <(xpos), (>(xpos)) | (size), ypos, attr
+.endmacro
+T64 = VICX_SW_64 | VICX_SH_8
+A8  = VICX_S_8BIT
+AD  = VICX_S_8BIT | VICX_S_DOUBLE
+MENU_X = (WIDTH - 128) / 2
+lay_ofs: .byte 0, NTEXT * 4, NTEXT * 8
+layout: ROW 8, T64, 4, A8               ; a game: the first player's score
+        ROW WIDTH - 72, T64, 4, A8      ; the second's
+        ROW 160, T64, 4, A8             ; the frame rate
+        ROW 8, T64, 0, A8               ; ships
+        ROW WIDTH - 72, T64, 0, A8
+        ROW 128, T64, 255, A8           ; the banner, when there is one
+        ROW 192, T64, 255, A8
+        ROW MENU_X, T64, 52, AD         ; the menu: the title, double width
+        ROW MENU_X, T64, 64, AD
+        ROW MENU_X, T64, 92, AD         ; the three choices
+        ROW MENU_X, T64, 106, AD
+        ROW MENU_X, T64, 120, AD
+        ROW MENU_X - 24, VICX_SW_16 | VICX_SH_16, 88, A8     ; the cursor
+        ROW 0, T64, 255, A8
+        ROW 128, T64, 84, A8            ; the credits: three lines of two
+        ROW 192, T64, 84, A8
+        ROW 128, T64, 98, A8
+        ROW 192, T64, 98, A8
+        ROW 128, T64, 112, A8
+        ROW 192, T64, 112, A8
+        ROW 0, T64, 255, A8
+menu_y: .byte 92, 106, 120
+
+; the digits on screen (blit's places): in the text sprites' patterns
+SC_A = HUD_V + 2 * 8                    ; "1:000000"
+SC_B = HUD_V + 512 + 2 * 8              ; "2:000000"
+FPS  = HUD_V + 2 * 512 + 4 * 8          ; "FPS 50"
+SH_A = HUD_V + 3 * 512 + 6 * 8          ; "SHIPS 3"
+SH_B = HUD_V + 4 * 512 + 6 * 8
+LVL  = HUD_V + 6 * 512 + 8              ; "LEVEL" " 1"
+dst_lo: .repeat 6, I
+        .byte <(SC_A + I * 8)
+        .endrepeat
+        .repeat 6, I
+        .byte <(SC_B + I * 8)
+        .endrepeat
+        .byte <SH_A, <SH_B, <FPS, <(FPS + 8), <LVL
+dst_hi: .repeat 6, I
+        .byte >(SC_A + I * 8)
+        .endrepeat
+        .repeat 6, I
+        .byte >(SC_B + I * 8)
+        .endrepeat
+        .byte >SH_A, >SH_B, >FPS, >(FPS + 8), >LVL
 sc_byte: .byte 2, 2, 1, 1, 0, 0         ; the score byte each digit is in
+
+txt_game:                               ; text sprites 0-4 in a game
+        .byte "1:000000"
+        .byte "2:000000"
+        .byte "FPS     "
+        .byte "SHIPS 3 "
+        .byte "SHIPS 3 "
+txt_banner:                             ; 16 characters each
+        .byte "   LEVEL 1      "
+        .byte "   STAGE CLEAR  "
+        .byte "    GAME OVER   "
+txt_menu:                               ; text sprites 0-4 in the menu
+        .byte " VIC-X  "
+        .byte "SHOOTER "
+        .byte "1 PLAYER"
+        .byte "2 PLAYER"
+        .byte "CREDITS "
+txt_credits:                            ; pages of three lines of 16
+        .byte " VIC-X SHOOTER  "
+        .byte "A DEMO FOR VIC-X"
+        .byte " ON A 1 MHZ C64 "
+
+        .byte "GAME, CODE, ART:"
+        .byte "MICHAEL HARTMAN "
+        .byte "AND CLAUDE CODE "
+
+        .byte "ALL ART IS DRAWN"
+        .byte "BY A PROGRAM:   "
+        .byte "GEN-SHOOTER.PY  "
+
+        .byte "NO OUTSIDE ART, "
+        .byte "MUSIC OR CODE IS"
+        .byte "IN THIS GAME.   "
+
+        .byte "TEXT: THE C64'S "
+        .byte "CHARACTER ROM.  "
+        .byte "SOUND: THE SID. "
+
+        .byte "LOADER, PACKER: "
+        .byte "THE VIC-X DEMOS'"
+        .byte "OWN LIBRARY.    "
+
+        .byte "BUILT WITH CC65,"
+        .byte "TESTED IN VICE  "
+        .byte "AND ON A C64U.  "
+
+        .byte "(C) 2026        "
+        .byte "MICHAEL HARTMAN "
+        .byte "GPL-3.0-OR-LATER"
+CRED_PAGES = (* - txt_credits) / 48
 
 msg_nospr:
 .ifdef SPR64
         .byte "THIS BUILD OF VIC-X HAS FEWER THAN 64", 13
         .byte "SPRITE ENTRIES; THE SHOOTER NEEDS 64.", 0
 .else
-        .byte "THIS BUILD OF VIC-X HAS FEWER THAN 78", 13
+        .byte "THIS BUILD OF VIC-X HAS FEWER THAN 85", 13
         .byte "SPRITE ENTRIES. USE THE SHOOTER BUILT", 13
         .byte "FOR 64: VICX_DEMO_DEFS=SPR64.", 0
 .endif
-txt_digits:
-        .byte "0123456789 "
-txt_hud:
-        .byte "SCORE 00"                ; 0, 1: the score
-        .byte "0000    "
-        .byte "FPS     "                ; 2
-        .byte "SHIPS 3 "                ; 3
-        .byte "  DEMO  "                ; 4
-        .byte "   LEVEL"                ; the banners
-        .byte " 1      "
-        .byte "   STAGE"
-        .byte " CLEAR  "
-        .byte "    GAME"
-        .byte " OVER   "
 
 .ifdef SHOOT_SCRIPT
-; frames, stick; a frames byte of 0 ends it (then nothing is held)
+; frames, stick (port 2); a frames byte of 0 ends it (then nothing is held)
 script: .byte 100, 0
+  .if SHOOT_SCRIPT = 3                  ; the credits
+        .byte 2, JOY_DOWN, 10, 0, 2, JOY_DOWN, 10, 0, 2, JOY_FIRE
+  .else
+    .if SHOOT_SCRIPT = 2                ; two players
+        .byte 2, JOY_DOWN, 10, 0
+    .endif
+        .byte 2, JOY_FIRE, 20, 0        ; start
         .byte 50, JOY_LEFT | JOY_FIRE
         .byte 110, JOY_RIGHT | JOY_FIRE
         .byte 30, JOY_UP | JOY_FIRE
         .byte 60, JOY_LEFT | JOY_UP
         .byte 200, JOY_FIRE
         .byte 40, JOY_DOWN | JOY_RIGHT | JOY_FIRE
+  .endif
         .byte 0
 .endif
 
@@ -2508,8 +3043,6 @@ BC:     .res NSPR               ; bullets: colour (0 or 4 patterns on)
 scr_h:      .res 2              ; the window's height
 pymax:      .res 1
 ybot:       .res 2              ; the bottom text row
-hy:         .res 2
-demo_on:    .res 1
 ctrl_x8:    .res 1              ; CTRL bit 5 if the build has it
 has_math:   .res 1
 nchr:       .res 1
@@ -2517,7 +3050,6 @@ space:      .res 1
 rbg:        .res 1
 auto:       .res 1              ; the demo plays itself
 level:      .res 1              ; 0 = the first
-next_ext:   .res 1              ; score + 2 at the next extra ship
 ctrl_on:    .res 1              ; CTRL while the game shows
 kf:         .res 4              ; this level: frames between shots, by kind
 khp:        .res 4              ; and hit points
@@ -2525,11 +3057,30 @@ snd_w3:     .res 1              ; voice 3's waveform
 state:      .res 1
 state_t:    .res 1
 ban_t:      .res 1
-score:      .res 3              ; BCD, low byte first
-lives:      .res 1
-shown:      .res 9              ; the digits on screen
-inv:        .res 1              ; frames left after a hit
-cool:       .res 1              ; frames to the next shot
+SC0:        .res 2              ; per player: the score in BCD, low byte first
+SC1:        .res 2
+SC2:        .res 2
+LIVES:      .res 2              ; ships
+NEXT:       .res 2              ; SC2 at the next extra ship
+INV:        .res 2              ; frames left after a hit
+COOL:       .res 2              ; frames to the next shot
+shown:      .res NPLACES        ; the digits on screen
+nplayers:   .res 1
+mode:       .res 1              ; M_GAME, M_MENU, M_CRED
+msel:       .res 1              ; the menu's cursor, 0-2
+stk:        .res 2              ; the sticks this frame: port 2, port 1
+jprev:      .res 1              ; menu: the sticks last frame, and what is new
+jedge:      .res 1
+cred_t:     .res 1              ; credits: frames into the page, the page, its text
+cred_page:  .res 1
+cred_p:     .res 2
+gch:        .res 1              ; the font: the character being drawn
+ban_req:    .res 1              ; the banner asked for ($FF: none)
+bsel:       .res 1
+hitp:       .res 1              ; the player a hit belongs to
+dead_e:     .res 1
+hud_p:      .res 1
+sc_dirty:   .res 1              ; a score digit on screen may be out of date
 tgt:        .res 2              ; where the demo steers
 gy:         .res 2              ; ground and cloud scroll
 gstop:      .res 1
