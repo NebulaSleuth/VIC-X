@@ -1,13 +1,15 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; shooter.s - Shooter: a one-level vertical shooter on a 1 MHz 6510.
+; shooter.s - Shooter: a vertical shooter in four levels on a 1 MHz 6510.
 ;
 ; The whole visible frame is the playfield (the wide window: 384x272 on PAL,
 ; 384x223 on NTSC).  Layer 1 is the ground, 16x16 tiles in 256 colours, a
 ; map of 32x256 tiles (512x4096 pixels) that scrolls down one pixel a frame
-; from the sea at the bottom of the map to a metal deck at the top, where it
-; stops for the end-of-level enemy.  Layer 0 is clouds, 4-bit 8x8 tiles in
+; from the bottom of the map to a metal deck at the top, where it stops for
+; the end-of-level enemy.  Each of the four levels has its own ground (tiles,
+; map and colours, copied from XRAM when it starts), its own wave script,
+; and harder numbers than the one before.  Layer 0 is clouds, 4-bit 8x8 tiles in
 ; one palette bank, two pixels a frame.  Both also slide sideways with the
 ; ship, the clouds further.  Everything that moves is a sprite of the sprite
 ; engine, in front of both layers; the VIC-II shows nothing (CTRL bit 5, no
@@ -40,15 +42,19 @@
 ; otherwise.
 ;
 ; Enemies follow paths made of straight pieces (tables.inc, from build.py,
-; which also holds the wave script: what arrives when, where and on which
-; path).  The demo plays itself, without losing ships, until the joystick in
-; port 2 moves or fires; then three ships, and back to the demo after the
-; last.  The artwork is drawn by tools/gen_shooter.py.
+; which also makes each level's wave script: what arrives when, where and on
+; which path; it is copied from XRAM to RAM with the level).  The demo plays
+; itself, without losing ships, until the joystick in port 2 moves or fires;
+; then a new game: three ships, one more at every 20,000 points, and back to
+; the demo after the last.  A lost ship takes the enemies and bullets in the
+; window with it, so the next one starts in the clear.  The artwork is drawn
+; by tools/gen_shooter.py.
 ;
 ; Test builds: -D SHOOT_SCRIPT plays a scripted joystick (the hand-played
 ; path: ships lost, GAME OVER); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
 ; the divide in software); -D SHOOT_LOAD ends the run after the level with
-; the busiest frame's load as VICE's exit code (see load_line).
+; the busiest frame's load as VICE's exit code (see load_line);
+; -D SHOOT_LEVEL=n starts at level n.
 
 NEED_XRAM_MB = 2
 NEED_FEAT    = VICX_FEAT_TILES | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER
@@ -70,8 +76,14 @@ SPR8_V      = $1CC00            ; four 8x8 patterns
 DIGITS_V    = $1D000            ; 0-9 and a blank, 8x8 each, for the blits
 HUD_V       = $1D400            ; text sprites, 64x8 (512 bytes) each:
 BAN_V       = HUD_V + 5 * 512   ;   score (2), frame rate, ships, DEMO; then three banners (2 each)
-.assert GND_TILES_LEN <= GND_MAP_V - GND_TILES_V, error, "ground tiles overrun the ground map"
-.assert GND_MAP_LEN = 32 * 256 * 2, error, "the ground map is not 32 x 256"
+WAVES_RAM   = $C400             ; the level's wave script, in C64 RAM (up to 3 KB)
+.repeat NLEVELS, I
+  .assert .ident(.sprintf("GND%d_TILES_LEN", I + 1)) <= GND_MAP_V - GND_TILES_V, error, "ground tiles overrun the ground map"
+  .assert .ident(.sprintf("GND%d_TILES_LEN", I + 1)) < $10000, error, "ground tiles: more than one transfer"
+  .assert .ident(.sprintf("GND%d_MAP_LEN", I + 1)) = 32 * 256 * 2, error, "the ground map is not 32 x 256"
+  .assert .ident(.sprintf("WAVES%d_LEN", I + 1)) <= $0C00, error, "the wave script is over 3 KB"
+.endrepeat
+.assert NLEVELS <= 8, error, "level tables are indexed with a byte"
 .assert CLD_TILES_LEN <= CLD_MAP_V - CLD_TILES_V, error, "cloud tiles overrun the cloud map"
 .assert CLD_MAP_LEN = 64 * 64 * 2, error, "the cloud map is not 64 x 64"
 .assert SPR32_LEN <= BOSS_V - SPR32_V, error, "32x32 patterns overrun the boss"
@@ -141,6 +153,7 @@ WIDTH    = 384                  ; the widened window
 PSPEED   = 3                    ; the ship, pixels a frame
 PXMAX    = WIDTH - 32
 PYMIN    = 16
+EXTRA_AT = $02                  ; an extra ship every 20,000 points (BCD, in ten thousands)
 INV_TIME = 130                  ; frames after a hit: gone, then blinking
 INV_HIDE = 90                   ; gone while the count is this or more
 SHOT_GAP = 7                    ; frames between shots
@@ -273,45 +286,15 @@ main:
         sbc #0
         sta ybot + 1
 
-        ; artwork: XRAM -> VRAM and the palette, from the table `assets'
-        ldx #0
-load:   VICX_P0_SET VICX_DMADESC, VICX_STEP_1
-        lda #VICX_DMA_COPY
-        sta VICX_P0_DATA
+        ; artwork: XRAM -> VRAM and the palette (the ground comes with its level)
+        lda #<assets
+        sta pp
+        lda #>assets
+        sta pp + 1
+        lda #(assets_end - assets) / 8
+        sta t0
         lda #VICX_DMA_SRC_XRAM | VICX_DMA_DST_VRAM
-        sta VICX_P0_DATA
-        ldy #2                          ; source and destination: 3 bytes and a 0
-:       lda assets,x
-        sta VICX_P0_DATA
-        lda assets + 1,x
-        sta VICX_P0_DATA
-        lda assets + 2,x
-        sta VICX_P0_DATA
-        lda #0
-        sta VICX_P0_DATA
-        inx
-        inx
-        inx
-        dey
-        bne :-
-        lda assets,x                    ; length
-        sta VICX_P0_DATA
-        lda assets + 1,x
-        sta VICX_P0_DATA
-        inx
-        inx
-        lda #0                          ; not 2D, no fill
-        ldy #8
-:       sta VICX_P0_DATA
-        dey
-        bne :-
-        lda #VICX_DMA_NONE
-        sta VICX_P0_DATA
-        lda #0
-        sta VICX_DMA_CMD
-        DMA_WAIT
-        cpx #assets_end - assets
-        bne load
+        jsr load_tab
         SET_PAL HUD_BG, 10, 14, 44
         SET_PAL HUD_FG, 255, 255, 255
         LAYER_SET VICX_LAYER1, VICX_LMODE_TILE8 | VICX_LMODE_TILE16, VICX_MAP_W32 | VICX_MAP_H256, GND_MAP_V, GND_TILES_V, 0, 0, 0, 0
@@ -484,12 +467,12 @@ load:   VICX_P0_SET VICX_DMADESC, VICX_STEP_1
 :       sta CPU_TEXT,x
         dex
         bpl :-
+        lda #VICX_CTRL_L0 | VICX_CTRL_L1 | VICX_CTRL_SPR | VICX_CTRL_BGTRANS
+        ora ctrl_x8
+        sta ctrl_on
         lda #1
         sta auto
         jsr new_game
-        lda #VICX_CTRL_L0 | VICX_CTRL_L1 | VICX_CTRL_SPR | VICX_CTRL_BGTRANS
-        ora ctrl_x8
-        sta VICX_CTRL
 
 loop:
         lda VICX_FRAME                  ; the next frame: the engine has just
@@ -519,7 +502,7 @@ loop:
         jmp loop
 
 .ifdef SHOOT_LOAD
-; Test build: how long the busiest frame's work took.  When the level is
+; Test build: how long the busiest frame's work took.  When the last level is
 ; over, VICE's debug cartridge ($D7FF, -debugcart) ends the run with the
 ; result as its exit code: the highest raster line a frame's work ended on,
 ; halved (PAL 156 = a whole frame); or, if work ever ran into the next
@@ -558,7 +541,9 @@ load_line:
         cmp load_max
         bcc :+
         sta load_max
-:
+:       lda level                       ; in the last level:
+        cmp #NLEVELS - 1
+        bne :+
   .if SHOOT_LOAD = 3                    ; nothing dies: stop at the boss's 40th turn
         lda bphase
         cmp #40
@@ -586,15 +571,31 @@ load_line:
 ; --- a new game -----------------------------------------------------------
 
 new_game:
-        ldx #S_EXPL                     ; every object off
-:       jsr kill
-        inx
-        cpx #NSPR
-        bne :-
         lda #0
         sta score
         sta score + 1
         sta score + 2
+        lda #3
+        sta lives
+        lda #EXTRA_AT
+        sta next_ext
+        lda #$FF                        ; draw every digit again
+        ldx #8
+:       sta shown,x
+        dex
+        bpl :-
+.ifdef SHOOT_LEVEL
+        lda #SHOOT_LEVEL - 1
+.else
+        lda #0
+.endif
+        sta level
+
+; Level `level' (0 the first) starts: its ground and wave script from XRAM,
+; its numbers, everything off, the ground at the bottom of its map.
+start_level:
+        lda #0
+        sta VICX_CTRL                   ; nothing shows while the ground changes
         sta state
         sta state_t
         sta inv
@@ -607,13 +608,47 @@ new_game:
         sta snd_t1
         sta snd_t2
         sta snd_t3
+        ldx #S_EXPL                     ; every object off
+:       jsr kill
+        inx
+        cpx #NSPR
+        bne :-
+        lda level                       ; 32 bytes of lv_assets a level: three
+        asl                             ; transfers to VRAM, one to RAM
+        asl
+        asl
+        asl
+        asl
+        clc
+        adc #<lv_assets
+        sta pp
+        lda #>lv_assets
+        adc #0
+        sta pp + 1
         lda #3
-        sta lives
-        lda #$FF                        ; draw every digit again
-        ldx #8
-:       sta shown,x
-        dex
-        bpl :-
+        sta t0
+        lda #VICX_DMA_SRC_XRAM | VICX_DMA_DST_VRAM
+        jsr load_tab
+        lda #1
+        sta t0
+        lda #VICX_DMA_SRC_XRAM | VICX_DMA_DST_C64
+        jsr load_tab
+        lda level                       ; how often each kind fires here, and
+        asl                             ; what the last enemy takes
+        asl
+        tay
+        ldx #0
+:       lda lv_fire,y
+        sta kf,x
+        lda k_hp,x
+        sta khp,x
+        iny
+        inx
+        cpx #4
+        bne :-
+        ldx level
+        lda lv_bosshp,x
+        sta khp + K_BOSS
         sec                             ; the ground starts at the bottom of its map
         lda #<4096
         sbc scr_h
@@ -629,18 +664,116 @@ new_game:
         sta tgt + 1
         lda pymax
         sta py
-        lda #<waves
+        lda #<WAVES_RAM
         sta wv
-        lda #>waves
+        lda #>WAVES_RAM
         sta wv + 1
         lda #S_EBUL
         sta ebul_next
         lda #S_EXPL
         sta expl_next
-        lda #150                        ; the title, for three seconds
+        lda ctrl_on
+        sta VICX_CTRL
+        ldx level                       ; "LEVEL n", for three seconds
+        inx
+        txa
+        ldy #9
+        jsr blit
+        lda #150
         sta ban_t
         lda #1
         jmp banner
+
+; Copy from XRAM with DMA, by a table at (pp): t0 entries of source,
+; destination (3 bytes each) and length; A = the descriptor's flags.
+load_tab:
+        sta t1
+ltab_next:
+        VICX_P0_SET VICX_DMADESC, VICX_STEP_1
+        lda #VICX_DMA_COPY
+        sta VICX_P0_DATA
+        lda t1
+        sta VICX_P0_DATA
+        ldy #0
+ltab_addr:
+        lda (pp),y
+        sta VICX_P0_DATA
+        iny
+        lda (pp),y
+        sta VICX_P0_DATA
+        iny
+        lda (pp),y
+        sta VICX_P0_DATA
+        iny
+        lda #0
+        sta VICX_P0_DATA
+        cpy #6
+        bne ltab_addr
+        lda (pp),y                      ; length
+        sta VICX_P0_DATA
+        iny
+        lda (pp),y
+        sta VICX_P0_DATA
+        lda #0                          ; not 2D, no fill
+        ldx #8
+ltab_zero:
+        sta VICX_P0_DATA
+        dex
+        bne ltab_zero
+        lda #VICX_DMA_NONE
+        sta VICX_P0_DATA
+        lda #0
+        sta VICX_DMA_CMD
+ltab_wait:
+        lda VICX_DMA_CMD
+        bmi ltab_wait
+        clc
+        lda pp
+        adc #8
+        sta pp
+        bcc :+
+        inc pp + 1
+:       dec t0
+        bne ltab_next
+        rts
+
+; Enemies and their bullets off (not the end-of-level enemy): after a ship
+; is lost, so the next one starts in the clear.
+clear_field:
+        ldx #S_EBUL
+:       jsr kill
+        inx
+        cpx #S_EBUL + NEBUL
+        bne :-
+        ldx #S_ENEMY
+:       jsr kill
+        inx
+        cpx #S_ENEMY + NENEMY
+        bne :-
+        rts
+
+; An extra ship each time the score passes another 20,000 (nine at most;
+; not while the demo plays).  Keeps X and Y.
+extra_ship:
+        lda auto
+        bne @out
+        lda score + 2
+        cmp next_ext
+        bcc @out
+        sed
+        clc
+        lda next_ext
+        adc #EXTRA_AT
+        cld
+        bcc :+
+        lda #$FF                        ; past 980,000: no more
+:       sta next_ext
+        lda lives
+        cmp #9
+        bcs @out
+        inc lives
+        jmp sfx_extra
+@out:   rts
 
 ; --- scrolling --------------------------------------------------------------
 ; The ground one pixel a frame until its map's top row is at the top of the
@@ -790,6 +923,7 @@ damage:
         adc #0
         sta score + 2
         cld
+        jsr extra_ship
         clc                             ; an explosion on its centre
         lda XL,x
         adc k_hx,y
@@ -825,8 +959,8 @@ damage:
         sta state_t
         rts
 
-; The ship is hit: an explosion, a pause, and (when a person plays) a ship
-; less; the last one ends the game.
+; The ship is hit: an explosion, a pause, and (when a person plays) the
+; enemies and bullets go and there is a ship less; the last one ends the game.
 player_hit:
         lda inv
         ora state
@@ -851,6 +985,7 @@ player_hit:
         sta inv
         lda auto
         bne @out
+        jsr clear_field
         dec lives
         bne @out
         lda #ST_OVER
@@ -914,9 +1049,15 @@ state_run:
         bne :+
         lda #2
         jmp banner
-:       cmp #255                        ; five seconds, then again
-        bne @out
-        jmp new_game
+:       cmp #255                        ; five seconds, then the next level
+        bne @out                        ; (after the last, the first again)
+        inc level
+        lda level
+        cmp #NLEVELS
+        bcc :+
+        lda #0
+        sta level
+:       jmp start_level
 @over:  lda state_t
         cmp #250
         bne @out
@@ -924,7 +1065,7 @@ state_run:
         sta auto
         jmp new_game
 
-; Show banner A (1 the title, 2 stage clear, 3 game over), or none (0).
+; Show banner A (1 the level, 2 stage clear, 3 game over), or none (0).
 banner:
         tax
         bne :+
@@ -1090,7 +1231,7 @@ fire_shot:
 
 ; The stick: the joystick in port 2, a 1 for each direction held, in `joy'.
 ; While nothing has been pressed the demo plays: it steers under the lowest
-; enemy above the ship and holds fire.
+; enemy above the ship and holds fire.  The first press starts a new game.
 input:
 .ifdef SHOOT_SCRIPT
         lda scr_n                       ; test build: a scripted stick
@@ -1112,10 +1253,15 @@ input:
         eor #$FF
         and #$1F
 .endif
-        beq :+
-        ldx #0                          ; a person plays from here on
-        stx auto
-:       sta joy
+        beq @idle
+        ldx auto
+        beq @idle
+        ldx #0                          ; a person plays from here on: a new
+        stx auto                        ; game, from the first level
+        pha
+        jsr new_game
+        pla
+@idle:  sta joy
         ldx auto
         bne :+
         rts
@@ -1287,9 +1433,9 @@ spawn_enemy:
         sta PL,x
         lda k_phi,y
         sta PH,x
-        lda k_hp,y
+        lda khp,y
         sta HP,x
-        lda k_fire,y                    ; the first shot: half the wait, and a
+        lda kf,y                        ; the first shot: half the wait, and a
         lsr                             ; little more for each entry
         sta t0
         txa
@@ -1359,7 +1505,7 @@ enemies:
         dec FT,x
         bne @nofire
         ldy KIND,x
-        lda k_fire,y
+        lda kf,y
         sta FT,x
         jsr enemy_fire
 @nofire:
@@ -1999,7 +2145,7 @@ hud:    lda #0                          ; DEMO blinks while the demo plays itsel
         rts
 
 ; Blit digit A (0-9, 10 = blank) to place Y (0-5 the score, 6 the ships, 7-8
-; the frame rate): descriptor 2 with a new source and destination.
+; the frame rate, 9 the level's banner): descriptor 2 with a new source and destination.
 blit:
         pha
         DMA_WAIT
@@ -2113,7 +2259,27 @@ sfx_boom:                               ; voice 2: falling noise
         sta snd_t2
         rts
 
+sfx_extra:                              ; voice 3: a high triangle, falling slowly
+        lda #$60
+        sta snd_f3
+        sta $D40F
+        lda #$00
+        sta $D413
+        lda #$F9
+        sta $D414
+        lda #$10
+        sta $D412
+        lda #$11
+        sta $D412
+        lda #30
+        sta snd_t3
+        lda #$10
+        sta snd_w3
+        rts
+
 sfx_hurt:                               ; voice 3: low noise, longer
+        lda #$80
+        sta snd_w3
         lda #$0A
         sta snd_f3
         sta $D40F
@@ -2156,7 +2322,7 @@ sound:
         beq @out
         dec snd_t3
         bne :+
-        lda #$80
+        lda snd_w3                      ; its waveform, gate off
         sta $D412
         rts
 :       lda snd_t3
@@ -2187,21 +2353,31 @@ tab_hi: .repeat NSPR, I
         .word len
   .endif
 .endmacro
-assets: ASSET GND_TILES, GND_TILES_V, GND_TILES_LEN
-        ASSET GND_MAP, GND_MAP_V, GND_MAP_LEN
-        ASSET CLD_TILES, CLD_TILES_V, CLD_TILES_LEN
+assets: ASSET CLD_TILES, CLD_TILES_V, CLD_TILES_LEN
         ASSET CLD_MAP, CLD_MAP_V, CLD_MAP_LEN
         ASSET SPR32, SPR32_V, SPR32_LEN
         ASSET SPR16, SPR16_V, SPR16_LEN
         ASSET SPR8, SPR8_V, SPR8_LEN
         ASSET BOSS, BOSS_V, BOSS_LEN
-        ASSET GND_PAL, VICX_PALETTE + 16 * 4, GND_PAL_LEN     ; ground: entries 16-127
         ASSET CLD_PAL, VICX_PALETTE + 129 * 4, CLD_PAL_LEN    ; clouds: bank 8
         ASSET SPR32_PAL, VICX_PALETTE + 144 * 4, SPR32_PAL_LEN
         ASSET SPR16_PAL, VICX_PALETTE + 200 * 4, SPR16_PAL_LEN
         ASSET SPR8_PAL, VICX_PALETTE + 216 * 4, SPR8_PAL_LEN
         ASSET BOSS_PAL, VICX_PALETTE + 224 * 4, BOSS_PAL_LEN
 assets_end:
+; and with each level: its ground's tiles, map and colours (entries 16-127)
+; to VRAM, its wave script to RAM; 32 bytes a level
+lv_assets:
+.repeat NLEVELS, I
+        .faraddr .ident(.sprintf("GND%d_TILES", I + 1)), GND_TILES_V
+        .word .ident(.sprintf("GND%d_TILES_LEN", I + 1))
+        .faraddr .ident(.sprintf("GND%d_MAP", I + 1)), GND_MAP_V
+        .word .ident(.sprintf("GND%d_MAP_LEN", I + 1))
+        .faraddr .ident(.sprintf("GND%d_PAL", I + 1)), VICX_PALETTE + 16 * 4
+        .word .ident(.sprintf("GND%d_PAL_LEN", I + 1))
+        .faraddr .ident(.sprintf("WAVES%d", I + 1)), WAVES_RAM
+        .word .ident(.sprintf("WAVES%d_LEN", I + 1))
+.endrepeat
 
 ; +7 of each entry: the groups it hits
 hit_tab:
@@ -2218,10 +2394,9 @@ k_phi:  .byte >(P_GNAT / 32), >(P_WING / 32), >(P_POD / 32), >(BOSS_V / 32)
 k_h:    .byte 16, 32, 32, 64                    ; height
 k_hx:   .byte 8, 16, 16, 64                     ; centre (the boss: of both halves)
 k_hy:   .byte 8, 16, 16, 40
-k_hp:   .byte 1, 3, 8, 90                       ; shots it takes
+k_hp:   .byte 1, 3, 8, 0                        ; shots it takes (the boss: lv_bosshp)
 k_sclo: .byte $10, $30, $80, $00                ; score, BCD: 10, 30, 80, 5000
 k_schi: .byte $00, $00, $00, $50
-k_fire: .byte 80, 50, 32, 22                    ; frames between its shots
 
 ; the end-of-level enemy's three-way shot: (-0.9, 2.1), (0, 2.3), (0.9, 2.1)
 fan_vxl: .byte <(-230), 0, <230
@@ -2258,8 +2433,9 @@ SC0 = HUD_V + 6 * 8                     ; "SCORE 00" "0000"
 SC1 = HUD_V + 512
 SHP = HUD_V + 3 * 512 + 6 * 8           ; "SHIPS 3"
 FPS = HUD_V + 2 * 512 + 4 * 8           ; "FPS 50"
-dst_lo: .byte <SC0, <(SC0 + 8), <SC1, <(SC1 + 8), <(SC1 + 16), <(SC1 + 24), <SHP, <FPS, <(FPS + 8)
-dst_hi: .byte >SC0, >(SC0 + 8), >SC1, >(SC1 + 8), >(SC1 + 16), >(SC1 + 24), >SHP, >FPS, >(FPS + 8)
+LVL = BAN_V + 512 + 8                   ; "LEVEL" " 1"
+dst_lo: .byte <SC0, <(SC0 + 8), <SC1, <(SC1 + 8), <(SC1 + 16), <(SC1 + 24), <SHP, <FPS, <(FPS + 8), <LVL
+dst_hi: .byte >SC0, >(SC0 + 8), >SC1, >(SC1 + 8), >(SC1 + 16), >(SC1 + 24), >SHP, >FPS, >(FPS + 8), >LVL
 sc_byte: .byte 2, 2, 1, 1, 0, 0         ; the score byte each digit is in
 
 msg_nospr:
@@ -2279,8 +2455,8 @@ txt_hud:
         .byte "FPS     "                ; 2
         .byte "SHIPS 3 "                ; 3
         .byte "  DEMO  "                ; 4
-        .byte "   VIC-X"                ; the banners
-        .byte " SHOOTER"
+        .byte "   LEVEL"                ; the banners
+        .byte " 1      "
         .byte "   STAGE"
         .byte " CLEAR  "
         .byte "    GAME"
@@ -2340,6 +2516,12 @@ nchr:       .res 1
 space:      .res 1
 rbg:        .res 1
 auto:       .res 1              ; the demo plays itself
+level:      .res 1              ; 0 = the first
+next_ext:   .res 1              ; score + 2 at the next extra ship
+ctrl_on:    .res 1              ; CTRL while the game shows
+kf:         .res 4              ; this level: frames between shots, by kind
+khp:        .res 4              ; and hit points
+snd_w3:     .res 1              ; voice 3's waveform
 state:      .res 1
 state_t:    .res 1
 ban_t:      .res 1

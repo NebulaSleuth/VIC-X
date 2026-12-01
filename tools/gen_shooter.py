@@ -9,10 +9,13 @@
 Everything is drawn here from shapes and noise, with a fixed seed, so every
 run writes the same pictures:
 
-  shooter_ground.png  512x4096, the whole level from above: sea, islands,
-                      grassland, highlands and a metal deck at the top.  It
-                      is put together from 32x32 blocks (four 16x16 tiles
-                      each), so png2vicx finds about 250 different tiles
+  shooter_ground1-4.png  512x4096 each, a whole level from above: low
+                      ground at the bottom rising to highlands and a metal
+                      deck at the top.  Put together from 32x32 blocks
+                      (four 16x16 tiles each), so png2vicx finds about 200
+                      different tiles.  The four levels differ in their
+                      layout (a seed each) and their colours: islands in a
+                      blue sea, ice, a desert, and rock in a lake of lava
   shooter_clouds.png  512x512, a few clouds on transparent, seamless both
                       ways, in 15 colours (one 4-bit palette bank)
   shooter_spr32.png   nine 32x32 frames: the ship level and banking, two
@@ -76,13 +79,43 @@ def speck(x, y, seed):
 
 # ---------------------------------------------------------------- the ground
 
-WATER = ramp([(0, (10, 28, 92)), (0.45, (22, 78, 160)), (0.8, (70, 170, 205)), (1, (215, 245, 250))], 20)
-SAND = ramp([(0, (140, 108, 66)), (0.6, (214, 186, 128)), (1, (246, 232, 184))], 12)
-GRASS = ramp([(0, (18, 62, 30)), (0.5, (52, 128, 50)), (1, (150, 204, 92))], 16)
-ROCK = ramp([(0, (38, 34, 44)), (0.5, (112, 102, 100)), (1, (206, 198, 186))], 16)
 METAL = ramp([(0, (22, 26, 40)), (0.5, (78, 90, 112)), (1, (196, 206, 220))], 14)
 LAMP_RED, LAMP_AMBER, LAMP_GREEN = (255, 84, 60), (255, 208, 76), (84, 250, 190)
-RAMPS = [WATER, SAND, GRASS, ROCK, METAL]
+
+
+def theme(seed, low, shore, mid, high):
+    """A level: the seed of its layout and the colours of its four classes of
+    ground, lowest first (the code calls them water, sand, grass and rock,
+    after the first level)."""
+    return dict(seed=seed, ramps=[ramp([(0, low[0]), (0.45, low[1]), (0.8, low[2]), (1, low[3])], 20),
+                                  ramp([(0, shore[0]), (0.6, shore[1]), (1, shore[2])], 12),
+                                  ramp([(0, mid[0]), (0.5, mid[1]), (1, mid[2])], 16),
+                                  ramp([(0, high[0]), (0.5, high[1]), (1, high[2])], 16), METAL])
+
+
+THEMES = [
+    theme(4242,                                         # islands in a blue sea
+          ((10, 28, 92), (22, 78, 160), (70, 170, 205), (215, 245, 250)),
+          ((140, 108, 66), (214, 186, 128), (246, 232, 184)),
+          ((18, 62, 30), (52, 128, 50), (150, 204, 92)),
+          ((38, 34, 44), (112, 102, 100), (206, 198, 186))),
+    theme(1717,                                         # ice: dark water, snow, tundra, blue rock
+          ((6, 34, 58), (18, 96, 126), (112, 196, 216), (240, 250, 255)),
+          ((150, 172, 204), (224, 234, 246), (255, 255, 255)),
+          ((40, 72, 82), (92, 132, 138), (174, 204, 194)),
+          ((30, 36, 58), (92, 102, 134), (192, 202, 228))),
+    theme(9001,                                         # desert: a green river, dunes, red earth, mesas
+          ((34, 56, 40), (62, 108, 78), (128, 172, 120), (224, 238, 204)),
+          ((152, 92, 40), (226, 162, 82), (250, 216, 152)),
+          ((92, 40, 30), (162, 82, 52), (216, 142, 92)),
+          ((50, 24, 24), (122, 70, 60), (216, 172, 142))),
+    theme(666,                                          # lava, ash, scorched ground, basalt
+          ((120, 18, 0), (222, 70, 10), (255, 172, 40), (255, 250, 204)),
+          ((40, 38, 42), (86, 80, 84), (142, 134, 134)),
+          ((30, 22, 28), (72, 50, 52), (122, 96, 90)),
+          ((14, 12, 20), (54, 48, 62), (122, 112, 130))),
+]
+RAMPS = list(THEMES[0]["ramps"])        # the level being drawn
 
 N8 = [Noise(11 + k, BLOCK, 8) for k in range(5)]        # per class, period 32
 N4 = [Noise(31 + k, BLOCK, 4) for k in range(5)]
@@ -275,12 +308,12 @@ def deck_edge():
     return rows
 
 
-def level_classes():
+def level_classes(seed):
     """The class (0 water to 3 rock) at each block corner, from noise that
     drifts from sea at the bottom to highlands at the top.  The field is
     smoothed until no block spans a whole class step, so each block holds
     one class or two neighbouring ones."""
-    r = random.Random(4242)
+    r = random.Random(seed)
     gw, gh = COLS // 4 + 3, ROWS // 4 + 3
     grid = [[r.random() for _ in range(gw)] for _ in range(gh)]
     stops = [(0.0, -0.25), (0.08, -0.1), (0.25, 0.75), (0.5, 1.6), (0.72, 2.3), (0.86, 3.6), (1.0, 3.6)]
@@ -327,12 +360,13 @@ def level_classes():
     return [[int(clamp(round(x), 0, 3)) for x in row] for row in v]
 
 
-def ground():
-    cls = level_classes()
+def ground(level):
+    RAMPS[:] = THEMES[level]["ramps"]
+    cls = level_classes(THEMES[level]["seed"])
     for j in range(DECK_ROWS, DECK_ROWS + 3):           # rock under the deck's wall
         assert all(c == 3 for c in cls[j]), "the highlands do not reach the deck"
     cache = {}
-    r = random.Random(99)
+    r = random.Random(99 + level)
     rows = []
     for by in range(ROWS):
         blocks = []
@@ -360,7 +394,7 @@ def ground():
             for b in blocks:
                 row += b[y]
             rows.append(row)
-    print(f"  ground: {len(cache)} different blocks")
+    print(f"  ground {level + 1}: {len(cache)} different blocks")
     return rows
 
 
@@ -647,8 +681,7 @@ def sheet(frames):
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
-    jobs = [
-        ("shooter_ground", ground),
+    jobs = [(f"shooter_ground{k + 1}", lambda k=k: ground(k)) for k in range(len(THEMES))] + [
         ("shooter_clouds", clouds),
         ("shooter_spr32", lambda: sheet([ship(), ship(bank=True), wing(), pod()] + [explosion(k) for k in range(5)])),
         ("shooter_spr16", lambda: sheet([gnat(0), gnat(45), shot()])),

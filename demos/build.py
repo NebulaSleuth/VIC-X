@@ -72,7 +72,8 @@ CONVERSIONS = [
     ("parallax_front_wide", ART, ["--mode", "tiles8", "--palbase", "112", "--colours", "96"]),
     ("bigworld", ART, ["--mode", "bitmap8", "--palbase", "16", "--colours", "240"]),
     # the shooter: ground 16-127, clouds in bank 8 (129-143), sprites from 144
-    ("shooter_ground", GEN, ["--mode", "tiles8", "--tile", "16", "--palbase", "16", "--colours", "112"]),
+] + [(f"shooter_ground{n}", GEN, ["--mode", "tiles8", "--tile", "16", "--palbase", "16", "--colours", "112"])
+     for n in range(1, 5)] + [
     ("shooter_clouds", GEN, ["--mode", "tiles4", "--bank", "8"]),
     ("shooter_spr32", GEN, ["--mode", "sprites8", "--sprite", "32x32", "--palbase", "144", "--colours", "56"]),
     ("shooter_spr16", GEN, ["--mode", "sprites8", "--sprite", "16x16", "--palbase", "200", "--colours", "16"]),
@@ -124,9 +125,9 @@ DEMOS = {
       + [("NOTES_CLEAN", "desk_win0.img")]
       + [(f"MENU{i}_{k}", f"desk_menu{i}{s}.img") for i in range(3) for k, s in (("IMG", ""), ("INV", "i"))],
     "video": [("VIDEO", "video.bin")],          # first: the player reads its header at XRAM 0
-    "shooter": [
-        ("GND_TILES", "shooter_ground.tiles"), ("GND_MAP", "shooter_ground.map"),
-        ("GND_PAL", "shooter_ground.pal"),
+    "shooter": [x for n in range(1, 5) for x in (
+        (f"GND{n}_TILES", f"shooter_ground{n}.tiles"), (f"GND{n}_MAP", f"shooter_ground{n}.map"),
+        (f"GND{n}_PAL", f"shooter_ground{n}.pal"), (f"WAVES{n}", f"shooter_waves{n}.bin"))] + [
         ("CLD_TILES", "shooter_clouds.tiles"), ("CLD_MAP", "shooter_clouds.map"),
         ("CLD_PAL", "shooter_clouds.pal"),
         ("SPR32", "shooter_spr32.spr"), ("SPR32_PAL", "shooter_spr32.pal"),
@@ -281,7 +282,8 @@ def video_files():
             f"; the disk holds the first {info['disk_frames']} frames ({info['disk_seconds']} s)"]
 
 
-PREPACK = {"bigworld": world_files, "blitter": blitter_files, "video": video_files}
+PREPACK = {"bigworld": world_files, "blitter": blitter_files, "video": video_files,
+           "shooter": lambda: shooter_files()}
 
 
 def run(cmd, **kw):
@@ -459,9 +461,21 @@ def blitter_tables(path):
     path.write_text("\n".join(lines) + "\n", newline="\n")
 
 
-# --- the shooter's level: enemy paths and the order the enemies arrive in ---
+# --- the shooter's levels: enemy paths and the order the enemies arrive in ---
 
 SHOOTER_KINDS = ["GNAT", "WING", "POD", "BOSS"]     # the order of shooter.s's k_ tables
+SHOOTER_EV = {"MIRROR": 0x80, "LOW": 0x40, "NOP": 0x3D, "SCROLL": 0x3E, "END": 0x3F}
+# A level: how much of the full wave script arrives (`density'; above 1 the
+# columns get longer), whether it is flipped left to right, the frames
+# between shots of a gnat, a wing, a pod and the end-of-level enemy, and
+# the shots that one takes.  The ground is ../tools/gen_shooter.py's
+# THEMES, in the same order.
+SHOOTER_LEVELS = [
+    dict(density=0.45, flip=False, fire=(150, 96, 64, 34), boss_hp=50),
+    dict(density=0.70, flip=True, fire=(104, 66, 44, 27), boss_hp=80),
+    dict(density=1.00, flip=False, fire=(80, 50, 32, 22), boss_hp=110),
+    dict(density=1.15, flip=True, fire=(66, 42, 28, 18), boss_hp=140),
+]
 
 
 def shooter_paths():
@@ -513,24 +527,39 @@ def shooter_paths():
     }
 
 
-def shooter_waves():
-    """The level: (frame, kind, x, path, mirrored, low) for every enemy, in
+def shooter_waves(level):
+    """A level: (frame, kind, x, path, mirrored, low) for every enemy, in
     the order they arrive.  x is the sprite's left edge (the window is 384
     wide); `low' starts it at y 40 instead of above the window, for paths
-    that come in from the side; `mirrored' flips the path left to right."""
+    that come in from the side; `mirrored' flips the path left to right.
+    The script below is the full one; a level takes its `density' of it:
+    shorter columns, fewer of a row, and only some of the single enemies."""
+    lv = SHOOTER_LEVELS[level]
+    dens, flip = lv["density"], lv["flip"]
     ev = []
+    acc = [0.5]
 
-    def add(t, kind, x, path, mirror=False, low=False):
+    def put(t, kind, x, path, mirror=False, low=False):
+        if flip:                                        # the whole level, left to right
+            x, mirror = WIDE - (16 if kind == "GNAT" else 32) - x, not mirror
         ev.append((t, kind, x, path, mirror, low))
 
+    def add(t, kind, x, path, **kw):                    # one: every 1/density-th
+        acc[0] += min(1.0, dens)
+        if acc[0] >= 1:
+            acc[0] -= 1
+            put(t, kind, x, path, **kw)
+
     def column(t, kind, x, path, n, gap, **kw):         # one after another
-        for i in range(n):
-            add(t + i * gap, kind, x, path, **kw)
+        for i in range(max(2, round(n * dens))):
+            put(t + i * gap, kind, x, path, **kw)
 
     def row(t, kind, xs, path, **kw):                   # side by side
-        for x in xs:
-            add(t, kind, x, path, **kw)
+        keep = max(1, min(len(xs), round(len(xs) * dens)))
+        for k in range(keep):
+            put(t, kind, xs[(2 * k + 1) * len(xs) // (2 * keep)], path, **kw)
 
+    WIDE = 384
     column(120, "GNAT", 96, "WEAVE", 6, 14)
     column(230, "GNAT", 280, "WEAVE", 6, 14, mirror=True)
     row(360, "WING", (64, 176, 288), "DOWN")
@@ -580,21 +609,49 @@ def shooter_waves():
     return sorted(ev, key=lambda e: e[0])
 
 
+def shooter_files():
+    """build/shooter_waves<n>.bin, a level's wave script: 4 bytes an event
+    (frames since the one before, kind and flags, x in 2 pixels from 64 left
+    of the window, path).  The demo copies it from XRAM to RAM when the
+    level starts."""
+    names = list(shooter_paths())
+    for level in range(len(SHOOTER_LEVELS)):
+        out = bytearray()
+
+        def event(delay, kind, x=0, p=0):
+            while delay > 255:                          # a longer wait: fill with NOPs
+                out.extend((255, SHOOTER_EV["NOP"], 0, 0))
+                delay -= 255
+            out.extend((delay, kind, x, p))
+
+        last = 0
+        for (t, kind, x, p, mirror, low) in shooter_waves(level):
+            xb = (x + 64) // 2
+            assert 0 <= xb < 256, x
+            event(t - last, SHOOTER_KINDS.index(kind) | (SHOOTER_EV["MIRROR"] if mirror else 0)
+                  | (SHOOTER_EV["LOW"] if low else 0), xb, names.index(p))
+            last = t
+        event(0, SHOOTER_EV["SCROLL"])
+        event(80, SHOOTER_KINDS.index("BOSS"), (128 + 64) // 2, names.index("BOSS"))
+        event(0, SHOOTER_EV["END"])
+        (BUILD / f"shooter_waves{level + 1}.bin").write_bytes(bytes(out))
+    return [f"NLEVELS       = {len(SHOOTER_LEVELS)}"]
+
+
 def shooter_tables(path):
     """tables.inc for the shooter: the paths (5 bytes a segment: frames, vx,
     vy; a frames byte of 0 ends a path, followed by the address to go on
-    from, or 0 to remove the enemy) and the wave script (4 bytes an event:
-    frames since the one before, kind and flags, x, path)."""
+    from, or 0 to remove the enemy) and what changes with the level."""
     paths = shooter_paths()
     names = list(paths)
-    lines = ["; tables.inc - the shooter's level (generated by build.py)", ""]
+    lines = ["; tables.inc - the shooter's paths and levels (generated by build.py)", ""]
     lines += [f"K_{k:<6}= {i}" for i, k in enumerate(SHOOTER_KINDS)]
-    lines += ["EV_MIRROR = $80                 ; flags in an event's kind byte",
-              "EV_LOW    = $40",
-              "EV_NOP    = $3D                 ; kinds that are not enemies: only wait",
-              "EV_SCROLL = $3E                 ; wait until the ground has stopped",
-              "EV_END    = $3F                 ; the end of the script",
-              "", ".pushseg", ".rodata"]
+    lines += [f"EV_{k:<7}= ${v:02X}" for k, v in SHOOTER_EV.items()]
+    lines += ["", ".pushseg", ".rodata",
+              "lv_fire:                        ; a level's frames between shots, by kind"]
+    lines += ["        .byte " + ", ".join(str(v) for v in lv["fire"]) for lv in SHOOTER_LEVELS]
+    lines += ["lv_bosshp:                      ; and the shots its last enemy takes",
+              "        .byte " + ", ".join(str(lv["boss_hp"]) for lv in SHOOTER_LEVELS)]
     lines.append("path_lo:  .byte " + ", ".join(f"<path_{n.lower()}" for n in names))
     lines.append("path_hi:  .byte " + ", ".join(f">path_{n.lower()}" for n in names))
     for n in names:
@@ -612,23 +669,6 @@ def shooter_tables(path):
         lines.append("        .byte 0")
         lines.append(f"        .word {'path_' + n.lower() + '_loop' if loop else 0}")
 
-    def event(delay, kind, x=0, p=0):
-        while delay > 255:                              # a longer wait: fill with NOPs
-            lines.append("        .byte 255, EV_NOP, 0, 0")
-            delay -= 255
-        lines.append(f"        .byte {delay}, {kind}, {x}, {p}")
-
-    lines += ["", "waves:"]
-    last = 0
-    for (t, kind, x, p, mirror, low) in shooter_waves():
-        xb = (x + 64) // 2
-        assert 0 <= xb < 256, x
-        event(t - last, f"K_{kind}" + (" | EV_MIRROR" if mirror else "") + (" | EV_LOW" if low else ""),
-              xb, names.index(p))
-        last = t
-    event(0, "EV_SCROLL")
-    event(80, "K_BOSS", (128 + 64) // 2, names.index("BOSS"))
-    event(0, "EV_END")
     lines.append(".popseg")
     path.write_text("\n".join(lines) + "\n", newline="\n")
 
