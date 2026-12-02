@@ -278,7 +278,8 @@ the REU, a demo says what is missing and stops.
   either joystick moves the cursor and fire chooses 1 PLAYER or 2 PLAYER;
   on LEVEL left and right set the level a game starts at, and on VOLUME
   the SID's volume, 0 to 9. The demo shows the chosen level when it
-  changes, and moves on to the next level every half minute. One player uses
+  changes, and moves on to the next level every half minute; it is silent.
+  One player uses
   the joystick in port 2, or the keys W A S D or the cursor keys, and
   space; in the menu the keys 1 and 2 start a game at once. With two, both
   ships fly at once, the second (red wings) on the joystick in port 1 or

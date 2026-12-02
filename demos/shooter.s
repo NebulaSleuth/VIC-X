@@ -51,7 +51,7 @@
 ; LEVEL, VOLUME (either stick up and down, fire to choose; on LEVEL and
 ; VOLUME left and right set it).  LEVEL is the level a game starts at; the
 ; demo behind the menu shows it when it changes, and otherwise moves on to
-; the next level every half minute.  The panel is six 64x64 sprites, two
+; the next level every half minute; it makes no sound.  The panel is six 64x64 sprites, two
 ; patterns and their mirror images, in the last text entry and the five
 ; after it, in front of every object; the explosions that own those five
 ; move, while the menu shows, to entries the demo does not use (the second
@@ -2942,7 +2942,10 @@ render:
 
 ; --- sound: three short SID effects, one a voice ---------------------------------
 
+; (The demo behind the menu is silent: only the menu's own sound, sfx_extra.)
 sfx_shot:                               ; voice 1: a falling pulse
+        lda mode
+        bne sfx_none
         lda #$38
         sta snd_f1
         sta $D401
@@ -2959,6 +2962,8 @@ sfx_shot:                               ; voice 1: a falling pulse
         rts
 
 sfx_boom:                               ; voice 2: falling noise
+        lda mode
+        bne sfx_none
         lda #$18
         sta snd_f2
         sta $D408
@@ -2972,6 +2977,7 @@ sfx_boom:                               ; voice 2: falling noise
         sta $D40B
         lda #12
         sta snd_t2
+sfx_none:
         rts
 
 sfx_extra:                              ; voice 3: a high triangle, falling slowly
@@ -2993,6 +2999,8 @@ sfx_extra:                              ; voice 3: a high triangle, falling slow
         rts
 
 sfx_hurt:                               ; voice 3: low noise, longer
+        lda mode
+        bne sfx_none
         lda #$80
         sta snd_w3
         lda #$0A
