@@ -12,8 +12,9 @@ Each demo is a PRG plus an REU image that holds its pictures, tiles and
 palettes (XRAM is the REU's memory).  The artwork is art/*.png, made from
 the Nano Banana pictures in art/raw/ by ../tools/prep_art.py (run again with
 --prep after changing them); the bullet sprites come from ../tools/gen_art.py,
-and everything in the shooter but its end enemies and its title
-(../tools/gen_logo.py) from ../tools/gen_shooter.py.  Run one in the GTK fork with:
+everything in the shooter but its end enemies and its title
+(../tools/gen_logo.py) from ../tools/gen_shooter.py, and the unlock demo's
+picture and palettes from ../tools/gen_unlock.py.  Run one in the GTK fork with:
 
   x64sc -vicx -reu -reusize 2048 -reuimage build/<demo>.reu build/<demo>.prg
 
@@ -143,6 +144,9 @@ DEMOS = {
         ("PANEL", "shooter_panel.spr"), ("PANEL_PAL", "shooter_panel.pal"),
         ("LOGO", "shooter_logo.spr"), ("LOGO_PAL", "shooter_logo.pal"),
     ],
+    "unlock": [("PIC", "unlock.pix"), ("FADES", "unlock.fades"), ("REVEAL", "unlock_reveal.bin"),
+               ("SHIM", "unlock_shim.bin"), ("SPARK_PATS", "unlock_sparks.spr"),
+               ("MUSIC", "unlock_music.bin")],
 }
 
 # demos whose disk data file holds less than their REU image (the REU
@@ -290,8 +294,23 @@ def video_files():
             f"; the disk holds the first {info['disk_frames']} frames ({info['disk_seconds']} s)"]
 
 
+UNLOCK_FRAMES = 768                 # the sting and its tails: 8 bars of 96 frames
+
+
+def unlock_files():
+    """build/unlock_music.bin: music/unlock.mus as SID register frames, 32
+    bytes each (the picture, palettes and tables come from
+    ../tools/gen_unlock.py)."""
+    insts = HERE / "music" / "instruments.txt"
+    mus = HERE / "music" / "unlock.mus"
+    (BUILD / "unlock_music.bin").write_bytes(
+        b"".join(f + bytes(7) for f in sidplay.render(mus, insts, UNLOCK_FRAMES)))
+    return [f"UNLOCK_MUS_FRAMES = {UNLOCK_FRAMES}"]
+
+
 PREPACK = {"bigworld": world_files, "blitter": blitter_files, "video": video_files,
-           "shooter": lambda: shooter_files()}
+           "shooter": lambda: shooter_files(),
+           "unlock": unlock_files}
 
 
 def run(cmd, **kw):
@@ -305,6 +324,7 @@ def make_assets(prep):
     run([sys.executable, TOOLS / "gen_art.py", GEN], stdout=subprocess.DEVNULL)
     run([sys.executable, TOOLS / "gen_desktop.py", ART, BUILD], stdout=subprocess.DEVNULL)
     run([sys.executable, TOOLS / "gen_shooter.py", GEN], stdout=subprocess.DEVNULL)
+    run([sys.executable, TOOLS / "gen_unlock.py", BUILD], stdout=subprocess.DEVNULL)
     for name, folder, args in CONVERSIONS:
         run([sys.executable, TOOLS / "png2vicx.py", folder / f"{name}.png", "-o", BUILD / name] + args)
 
@@ -743,6 +763,9 @@ def disk(demo, prg):
     return image
 
 
+CHECK_CYCLES = {"unlock": 28000000}  # past the typing, at the title card
+
+
 def check(demo, prg, cycles, ntsc=False):
     shot = BUILD / f"{demo}-check{'-ntsc' if ntsc else ''}.png"
     env = dict(os.environ)
@@ -762,7 +785,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("demos", nargs="*", help="demos to build (default: all)")
     ap.add_argument("--check", action="store_true", help="run each demo headless and save a screenshot")
-    ap.add_argument("--cycles", type=int, default=12000000, help="cycles to run for --check")
+    ap.add_argument("--cycles", type=int, help="cycles to run for --check (default 12000000, "
+                    "or the demo's own in CHECK_CYCLES)")
     ap.add_argument("--ntsc", action="store_true", help="run --check as an NTSC machine")
     ap.add_argument("--skip-art", action="store_true", help="reuse the converted art in build/")
     ap.add_argument("--prep", action="store_true",
@@ -781,7 +805,8 @@ def main():
               + (f"{image.name} with {(BUILD / f'{demo}.dat').stat().st_size} bytes of packed data" if image
                  else f"no disk image: {(BUILD / f'{demo}.dat').stat().st_size} bytes of packed data is more than a 1581 disk holds"))
         if args.check:
-            print(f"  screenshot: {check(demo, prg, args.cycles, args.ntsc)}")
+            cycles = args.cycles or CHECK_CYCLES.get(demo, 12000000)
+            print(f"  screenshot: {check(demo, prg, cycles, args.ntsc)}")
 
 
 if __name__ == "__main__":

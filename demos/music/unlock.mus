@@ -1,0 +1,40 @@
+; unlock.mus - the unlock demo's sting.  E minor, tempo 6 (125 BPM): a bar
+; is 96 frames, and the picture keeps time with it:
+;   bar 1   the unlock: crash, a drone, the chord rising four octaves
+;   bar 2   the border gives way: drums and bass come in, the sparks fly
+;   bar 3-5 Em C G D under the chip's own description of itself
+;   bar 6   the logo: one held E over a crash
+;   bar 7-8 the tails ring out (the tune plays once)
+tempo 6
+
+pattern drums { @kick_big o4 c8 @hat o7 c8 @snare o5 c8 @hat o7 c8 @kick_big o4 c8 @kick_big o4 c8 @snare o5 c8 @hat o7 c8 }
+
+v1 {
+  @arp_min o3 e4 o4 e4 o5 e4 o6 e4
+  @lead o5 e4 g8 b8 o6 e4. d8
+  o6 c4. o5 b8 g4 e4
+  o5 g8 a8 b4 o6 d4 g4
+  @lead_saw o6 f+2 a4 f+8 d8
+  o6 e1
+  r1 r1 !
+}
+
+v2 {
+  @drone o2 e1
+  @bass_p [o2 e8 o3 e8]4
+  [o2 c8 o3 c8]4
+  [o2 g8 o3 g8]4
+  [o2 d8 o3 d8]4
+  @bass o2 e1
+  r1 r1 !
+}
+
+v3 {
+  @crash o6 a2 @taiko o3 c8 c8 c8 c8
+  @crash o6 a8 @hat o7 c8 @snare o5 c8 @hat o7 c8 @kick_big o4 c8 @kick_big o4 c8 @snare o5 c8 @hat o7 c8
+  $drums
+  $drums
+  @kick_big o4 c8 @snare o5 c16 c16 c8 c16 c16 @tom_big o4 c8 @tom_big o3 a8 @tom_big o3 f8 @snare o5 c16 c16
+  @crash o6 a1
+  r1 r1 !
+}

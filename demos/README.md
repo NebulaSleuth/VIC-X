@@ -1,6 +1,6 @@
 # VIC-X demos
 
-Seven of the eight demos in the spec's demo plan, one for the wide window, and a game. Each (but sixteen, which has no text, and desktop, which shows its redraw rate) shows its frame rate as
+Seven of the eight demos in the spec's demo plan, one for the wide window, a game, and an opener for a show reel (`unlock`). Each (but sixteen, which has no text, desktop, which shows its redraw rate, and unlock) shows its frame rate as
 "FPS nn": how many times a second the demo draws (over its last 16 frames,
 counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 25 when a frame's work takes longer than a frame.
@@ -15,6 +15,7 @@ counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 | `sixteen` | A plain C64 multicolour bitmap, alternating between the stock palette and 16 colours picked for the picture | VIC-II colour remap (CTRL bit 3) |
 | `blitter` | One scene per optional blitter operation, read from CAP_BLIT: so far expand (a sine scroller of 16x16 letters stamped over a picture with masked expand, and a scrolling text panel, a colour per line, with expand) remap (the picture dimmed to greys through a 256-byte table, with a spotlight in full colour moving over it) scaled copy (one 32x32 ship drawn at any size: a big one zooming and turning like a card, six small ones in orbit sized by depth) and direction (a box panning over the picture that scrolls over itself with the backwards bit, its mirror image, and a rippling reflection drawn upside down through a negative stride), and lists in VRAM (four snakes of 48 balls: one fill and 192 masked copies a frame from one list, started by one DMA_CMD write; the lists sit below a 184-row playfield, hidden by a raster-IRQ split); scenes the build lacks say NOT IN THIS BUILD; a one-minute soundtrack streamed from XRAM plays throughout | blitter expand, masked expand, remap, scaled copy, mirror and backwards, lists in VRAM, signed strides, CAP_BLIT, double-buffered 8-bit bitmap, fonts built from the character ROM at one bit per pixel in XRAM, XRAM windows (96 KB of SID music) |
 | `shooter` | Sky Raxor, a vertical shooter in four levels that fills the whole visible frame, for one player or two at once (joysticks in ports 2 and 1): waves of enemies on scripted paths that aim their bullets at the ships, explosions, scores, extra ships and an end-of-level enemy, over ground that scrolls to a metal deck under clouds that move faster; a menu on a framed panel over a demo that plays itself; joysticks or the keyboard; up to 79 sprites at 50 frames a second on the 1 MHz CPU | two scrolling tile layers (8-bit 16x16 tiles; 4-bit 8x8 tiles in a palette bank), wide window, sprite engine (8 to 64 pixels, flips, double width), the collision list with groups and hit masks, DMA table updates, all text as 2D DMA blits from a font in VRAM, a level's ground and script from XRAM by DMA |
+| `unlock` | The opener: a stock C64's READY screen, where a short BASIC program types itself in (three POKEs to `$D06F`) and RUNs; then the blue fades to black through the palette, a 256-colour synthwave picture fades in behind the listing and breaks out of the border into the whole frame, 112 sparks burst out of the sun, the chip lists what its capability registers report, and the VIC-X logo, hidden in the picture all along, appears through the palette; about 25 seconds with music, SPACE plays it again. Without VIC-X (or an REU) RUN ends in a BASIC-style error | VIC-II colour remap, palette fades and cycling (the grid moves by palette alone), wide window growing frame by frame, 8-bit bitmap, sprite engine with 2D DMA table updates, VRAM-to-VRAM DMA (spark sizes), ID/VERSION/CAP registers, XRAM music stream |
 | `desktop` | A GEOS-style desktop: icons, menus, overlapping windows (notes that type themselves, a photo, the palette, an About box) dragged with a mouse or joystick | a double-buffered 8-bit bitmap redrawn by 2D DMA copies and fills from XRAM (only what changed), VIC-II text in front, sprite pointer, XRAM window (the CPU writes text into the pictures), palette rotation |
 | `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; SID music as a register stream, written from an NMI), X8 no badlines where the build has it, a 16 MB REU |
 
@@ -53,6 +54,10 @@ the left half) and reduces to 24 colours as `art/shooter_boss1-4.png`.
 Its title, SKY RAXOR, is `art/shooter_logo.png`, drawn by
 `../tools/gen_logo.py` (needs Pillow; run it again after changing it):
 128x64 in 15 colours, which the menu shows as two 4-bit 64x64 sprites.
+`unlock`'s picture is drawn by `../tools/gen_unlock.py` straight into
+palette indices, laid out so that the palette can animate it (the floor's
+grid lines are palette phases; the logo's entries start as the sky's
+colours); it writes `build/unlock_preview.png` to look at.
 
 Everything goes through `../tools/png2vicx.py`, the same converter you
 would use for your own PNGs.
@@ -95,6 +100,7 @@ standard interleave the fast loader still works, at half the speed.
 |------|------|-------------|--------------------|--------|
 | `sixteen` | D64 | 14 KB | 10 s | about 40 s |
 | `desktop` | D64 | 20 KB | 16 s | about 1 minute |
+| `unlock` | D64 | 24 KB | 19 s | about 1 minute |
 | `parallax` | D64 | 44 KB | 29 s | about 2 minutes |
 | `wide` | D64 | 52 KB | 34 s | about 2.5 minutes |
 | `bullets` | D64 | 59 KB | 37 s | about 2.5 minutes |
@@ -354,5 +360,21 @@ the REU, a demo says what is missing and stops.
   frame ended on line 308 of 312. The NTSC window reaches the frame's last line (12
   lines below the 200); cores from before 2026-12-03 published no collision
   list for such a window, and on those nothing collides at 60 Hz.
+- `unlock` has its own start-up (`DEMO_OWN_START` in `lib/demo.inc`): it
+  checks for VIC-X itself (clearing `$D000/$D001` first, which a locked
+  chip mirrors at `$D040/$D041`), loads its data only where there is
+  VIC-X, and relocks the chip, so the stock screen is a stock screen; the
+  program's RUN unlocks it again. Its music (`music/unlock.mus`, 8 bars in
+  E minor at 125 BPM, played once) keeps time with the picture: bar 2, at
+  frame 96, is the sparks; bar 6 the logo. The window grows over 48 frames:
+  top and bottom are latched a frame after left and right, so each frame's
+  bitmap base uses the top written the frame before. As many sparks as the
+  CPU can move in a frame with everything else (112 on PAL, 96 on NTSC);
+  their sizes change and they thin out by DMA into 8 shared pattern slots,
+  not by touching each spark. Test builds: `VICX_DEMO_DEFS=UNLOCK_TIMING`
+  shows, at the bottom right, how many frames' work ran into the next frame
+  (none, in VICE, PAL or NTSC) and the latest line any frame's work ended
+  on, with the first eight late frames' numbers on the left;
+  `UNLOCK_REPLAY` plays it again without waiting for SPACE.
 - Not built: "Nothing breaks" (needs well-known games and demos;
   `tests/stock-compat.py` covers VICE's own VIC-II test programs meanwhile).
