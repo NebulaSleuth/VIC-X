@@ -1,6 +1,6 @@
 # VIC-X demos
 
-Seven of the eight demos in the spec's demo plan, and one for the wide window. Each (but sixteen, which has no text, and desktop, which shows its redraw rate) shows its frame rate as
+Seven of the eight demos in the spec's demo plan, one for the wide window, and a road racer. Each (but sixteen, which has no text, and desktop, which shows its redraw rate) shows its frame rate as
 "FPS nn": how many times a second the demo draws (over its last 16 frames,
 counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 25 when a frame's work takes longer than a frame.
@@ -14,6 +14,7 @@ counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 | `wide` | The parallax world switching every 5 seconds between the 320x200 window and the whole visible frame; in full-frame mode the text bar moves to the top of the frame | wide window, edges latched per line and per frame, scroll offsets that keep the scene still, a sprite-engine text bar, layer order |
 | `sixteen` | A plain C64 multicolour bitmap, alternating between the stock palette and 16 colours picked for the picture | VIC-II colour remap (CTRL bit 3) |
 | `blitter` | One scene per optional blitter operation, read from CAP_BLIT: so far expand (a sine scroller of 16x16 letters stamped over a picture with masked expand, and a scrolling text panel, a colour per line, with expand) remap (the picture dimmed to greys through a 256-byte table, with a spotlight in full colour moving over it) scaled copy (one 32x32 ship drawn at any size: a big one zooming and turning like a card, six small ones in orbit sized by depth) and direction (a box panning over the picture that scrolls over itself with the backwards bit, its mirror image, and a rippling reflection drawn upside down through a negative stride), and lists in VRAM (four snakes of 48 balls: one fill and 192 masked copies a frame from one list, started by one DMA_CMD write; the lists sit below a 184-row playfield, hidden by a raster-IRQ split); scenes the build lacks say NOT IN THIS BUILD; a one-minute soundtrack streamed from XRAM plays throughout | blitter expand, masked expand, remap, scaled copy, mirror and backwards, lists in VRAM, signed strides, CAP_BLIT, double-buffered 8-bit bitmap, fonts built from the character ROM at one bit per pixel in XRAM, XRAM windows (96 KB of SID music) |
+| `racer` | A pseudo-3D road racer over the whole visible frame: a road that curves and climbs hills to the horizon, drawn a raster line at a time, light and dark stripes for speed, sky and mountains scrolling in the curves, rival cars and roadside objects at eight sizes, four stages (coast, desert, snow, dusk) with palette fades at the checkpoints, a timer, music; it drives itself until fire is pressed; 25 frames a second on the 1 MHz CPU | a raster IRQ per road entry writing layer 1's scroll X and Y (per-line latched layer setup), 4-bit tiles in two palette banks, wide window, sprite engine with 4-bit patterns in palette banks, patterns copied from XRAM by DMA as objects grow, the collision list with groups and hit masks, all text as 2D DMA blits, XRAM windows (80 KB of SID music), palette fades from XRAM, the maths unit and CTRL bit 5 (no badlines) where CAP_FEAT2 has them |
 | `desktop` | A GEOS-style desktop: icons, menus, overlapping windows (notes that type themselves, a photo, the palette, an About box) dragged with a mouse or joystick | a double-buffered 8-bit bitmap redrawn by 2D DMA copies and fills from XRAM (only what changed), VIC-II text in front, sprite pointer, XRAM window (the CPU writes text into the pictures), palette rotation |
 
 ## Artwork
@@ -39,6 +40,10 @@ To change a picture, replace it in `art/raw/` (or generate a new one with
 by `../tools/gen_art.py`, and the desktop (wallpaper, icons, window
 frames, menus, pointer) by `../tools/gen_desktop.py`; its photo is the
 castle picture again, as `art/desktop_photo.png` (160x100, 160 colours).
+Everything in `racer` (the road, the sky and mountains, the cars, the
+roadside objects at eight sizes, four stages' colours) is drawn by
+`../tools/gen_racer.py` at build time, from shapes with fixed seeds; its
+text is the character ROM's, its music `music/racer.mus`.
 
 Everything goes through `../tools/png2vicx.py`, the same converter you
 would use for your own PNGs.
@@ -84,6 +89,7 @@ standard interleave the fast loader still works, at half the speed.
 | `parallax` | D64 | 44 KB | 29 s | about 2 minutes |
 | `wide` | D64 | 52 KB | 34 s | about 2.5 minutes |
 | `bullets` | D64 | 59 KB | 37 s | about 2.5 minutes |
+| `racer` | D64 | 62 KB | 43 s | about 3 minutes |
 | `gallery` | D81 | 265 KB | 93 s | about 12 minutes |
 | `bigworld` | D81 | 511 KB | about 3.5 minutes | about 23 minutes |
 
@@ -206,5 +212,86 @@ the REU, a demo says what is missing and stops.
   program reaches `LD_IN`. `tests/fastload_check.py` reports XRAM
   differences for it, because the demo writes its text into XRAM after
   loading; stopped at `ld_done`, XRAM matches `desktop.reu`.
+- `racer`: the demo drives itself (PRESS FIRE flashes); fire on the
+  joystick in port 2, or space, starts a game. Fire or up accelerates,
+  down brakes, left and right steer; the keys A and D steer, W or space
+  accelerate and S brakes. Sixty seconds on the clock; each checkpoint
+  (four a lap, one at the start of each stage) adds 35. On the grass the
+  car slows down; a rival car hit halves the speed and pushes the car
+  aside; a roadside object hit spins it. At 0, TIME UP, and the demo
+  again. The course (`RACER_STAGES` in `build.py`) is 52 segments of a
+  curve, a slope and a kind of roadside object, a lap of 262,144 units.
+
+  How the road is drawn: layer 1 is one picture of a straight road in
+  perspective, 4-bit 8x8 tiles in a 2048x256 map (126 tiles, 4 KB): row r
+  (0-160) is the road at depth row r, the asphalt 1.5 r pixels each side;
+  the right half is the same tiles in palette bank 2, the dark stripe.
+  The screen below the horizon is cut into entries of one to three raster
+  lines, and for each a raster IRQ on the line before it writes three
+  bytes through port 1: scroll X low and high (the road's centre: the
+  curves, where the car is across the road, and which half, the stripe)
+  and scroll Y low (which depth row shows there; on a hill the rows go by
+  faster or slower than one a line). VIC-X latches the layer setup at the
+  start of each line, so the writes show from the next. The main program
+  computes the next frame's entries into a second buffer: from the
+  bottom of the window up, the depth row falls by each visible segment's
+  step and the road's centre bends by each segment's curve (a second
+  difference), up to six segments at once. The sky (layer 0, 8-bit tiles)
+  scrolls sideways with the curves and puts its horizon at the road's
+  top. Rival cars and roadside objects (eight kinds) are 4-bit sprites in
+  their own palette banks, pre-drawn at eight sizes from 8 to 64 pixels
+  (53 KB in XRAM, `../tools/gen_racer.py`); an object that changes size
+  gets the new one copied by DMA into the spare of its two 2 KB VRAM
+  slots, and its entry points there in the next table. The player's car
+  is entries 7 and 8; a nearby object belongs to a collision group the
+  car hits, so a pair in the collision list is a crash. The sprite table
+  goes out from a raster IRQ below the window, in the same frame as the
+  step's entries.
+
+  Frame budget (PAL at 1 MHz, measured in VICE with the test builds in
+  `racer.s`'s header). A frame is 312 lines of 63 cycles, 19,656 cycles;
+  the demo runs a step every two frames, 39,312 cycles:
+
+  | Work | Cycles a step |
+  |------|---------------|
+  | road IRQs: about 53 entries of three lines, about 91 cycles each, every frame | 9,600 (24%) |
+  | IRQ A: the sky's scroll, a frame of music, the hand-over, every frame | 1,400 (4%) |
+  | the next road: about 145 cycles an entry | 7,800 (20%) |
+  | rival cars and roadside objects: distance, depth row, entry, place, size, pattern copies, the sorted table | 7,800 (20%); 16,600 at most |
+  | the visible segments (regions) | 2,900 (7%) |
+  | text, the track, the game, input, collisions | 2,600 (7%) |
+  | in all, on average | about 32,000 (82%) |
+
+  Steps over most of a lap: 98% take two frames, the rest three (a climb,
+  where the road reaches the top of the window, with many objects in
+  view), so the readout says FPS 25 and now and then 24. The entry's
+  height follows the CPU (`adapt`): two lines to start with, three as
+  soon as a step overruns (at 1 MHz it settles there), and one line less
+  after 16 steps in a row that ended within their first frame. With the
+  Ultimate's turbo that should come down to one-line entries at 50 steps
+  a second, but VICE has no turbo and the demo has not run on an
+  Ultimate yet, so that is untested. On NTSC (263 lines of 65 cycles) it
+  reads FPS 28 of 30. A build without the maths unit and X8 (`RACER_V1`)
+  reads FPS 18: badlines take their cycles, and the road's IRQs move the
+  VIC-II's Y scroll so that none falls inside the road (a badline holds
+  the CPU for 40 cycles, and an entry written late is a wrong line).
+
+  Raster splits and the CPU: a raster IRQ costs about 90 cycles of an
+  entry (7 to enter, the time to finish an instruction, saving two
+  registers, the address and three bytes through port 1, the next line,
+  the acknowledge, the return), so a write every line (63 cycles) is
+  impossible with IRQs, and with three-line entries it is still a quarter
+  of the CPU. Waiting for the lines in one IRQ instead (the first
+  version) held the CPU for the whole road, 160 lines, 51% of every
+  frame, and the demo ran at 12 frames a second. A raster-triggered DMA
+  list (a "copper": at line N copy these bytes from VRAM to the layer
+  setup) would take all of that off the CPU: the IRQ chain's 9,600 cycles
+  a step, the care around DMA that halts the CPU (the sprite table goes
+  out from an IRQ so that it never delays an entry), and the badline
+  workaround without X8. It would also make one-line entries (the
+  smoothest road) cost nothing per line, where on the CPU they double the
+  IRQs. The work that is left (about 21,000 cycles a step) is a frame's
+  worth, so with a copper a 1 MHz C64 would be close to 50 steps a
+  second.
 - Not built: "Nothing breaks" (needs well-known games and demos;
   `tests/stock-compat.py` covers VICE's own VIC-II test programs meanwhile).

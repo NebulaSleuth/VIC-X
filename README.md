@@ -109,6 +109,9 @@ Step 6 (first part):
   that shared group bits cannot keep bullets from colliding with each other
 - demo `desktop`: a GEOS-style desktop with windows drawn by the DMA blitter
   from XRAM
+- demo `racer`: a pseudo-3D road racer, the road drawn by a raster IRQ per
+  entry writing layer 1's scroll, 25 frames a second at 1 MHz; its notes
+  measure what the splits cost the CPU
 
 Next: "Nothing breaks" (needs well-known games and demos), music for Big
 world, and running the tests on FPGA simulation and hardware.
