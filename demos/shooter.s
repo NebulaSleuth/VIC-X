@@ -66,7 +66,9 @@
 ;
 ; Test builds: -D SHOOT_SCRIPT plays a scripted joystick in port 2 (the
 ; hand-played path: the menu, ships lost, GAME OVER; =2 chooses two players,
-; =3 turns the volume down, =4 starts at level 3); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
+; =3 turns the volume down, =4 starts at level 3, =5 looks at every level in
+; the menu and starts at level 2; with -D SHOOT_VIDEO the demo's pilot flies
+; the game with nine ships, and the script ends at the start of it); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
 ; the divide in software); -D SHOOT_LOAD ends the run after the level with
 ; the busiest frame's load as VICE's exit code (see load_line);
 ; -D SHOOT_LEVEL=n starts at level n.
@@ -609,7 +611,11 @@ new_game:
         sta NEXT,x
         dex
         bpl :-
+.ifdef SHOOT_VIDEO
+        lda #9
+.else
         lda #3
+.endif
         sta LIVES
         ldx nplayers
         dex
@@ -1494,10 +1500,13 @@ input:
         ldx pl
         lda stk,x
         sta joy
+.ifndef SHOOT_VIDEO                     ; (for a video the demo's pilot plays the game too)
         lda auto
         bne :+
         rts
-:       lda frame                       ; every fourth frame: choose the enemy
+:
+.endif
+        lda frame                       ; every fourth frame: choose the enemy
         and #3
         bne @steer
         lda #<((WIDTH - 32) / 2)        ; none: back to the middle
@@ -3256,6 +3265,12 @@ script: .byte 100, 0
         .byte 2, JOY_DOWN, 10, 0, 2, JOY_DOWN, 10, 0, 2, JOY_DOWN, 10, 0
         .byte 2, JOY_LEFT, 10, 0, 2, JOY_LEFT, 10, 0, 2, JOY_LEFT
   .else
+    .if SHOOT_SCRIPT = 5                ; for a video: the menu, a look at every level, then level 2
+        .byte 150, 0, 2, JOY_DOWN, 20, 0, 2, JOY_DOWN, 40, 0
+        .byte 2, JOY_RIGHT, 160, 0, 2, JOY_RIGHT, 160, 0, 2, JOY_RIGHT, 160, 0
+        .byte 2, JOY_LEFT, 20, 0, 2, JOY_LEFT, 100, 0
+        .byte 2, JOY_UP, 20, 0, 2, JOY_UP, 40, 0
+    .endif
     .if SHOOT_SCRIPT = 4                ; level 3, one player
         .byte 2, JOY_DOWN, 10, 0, 2, JOY_DOWN, 10, 0
         .byte 2, JOY_RIGHT, 40, 0, 2, JOY_RIGHT, 40, 0
@@ -3265,12 +3280,14 @@ script: .byte 100, 0
         .byte 2, JOY_DOWN, 10, 0
     .endif
         .byte 2, JOY_FIRE, 20, 0        ; start
+.ifndef SHOOT_VIDEO
         .byte 50, JOY_LEFT | JOY_FIRE
         .byte 110, JOY_RIGHT | JOY_FIRE
         .byte 30, JOY_UP | JOY_FIRE
         .byte 60, JOY_LEFT | JOY_UP
         .byte 200, JOY_FIRE
         .byte 40, JOY_DOWN | JOY_RIGHT | JOY_FIRE
+.endif
   .endif
         .byte 0
 .endif
