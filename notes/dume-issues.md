@@ -171,7 +171,7 @@ Each: what was expected, what happened, how to see it, and whose it is.
   the mixed 8-bit output. Dume's records were checked in VICE instead.
 
 ### 13. VICE differs from the board (emulator)
-- The fork's main checkout (`D:\Reposice-vicx`) is on its `vicx-v2`
+- The fork's main checkout (`D:\Repos\vice-vicx`) is on its `vicx-v2`
   branch, so `build.py --check` and these runs used a v2 emulator; v1 code
   runs the same there, but a v1-only check needs a v1 build.
 - No turbo (known), so frame rates there are the 1 MHz ones.
