@@ -68,7 +68,7 @@
 ; hand-played path: the menu, ships lost, GAME OVER; =2 chooses two players,
 ; =3 turns the volume down, =4 starts at level 3, =5 looks at every level in
 ; the menu and starts at level 2; with -D SHOOT_VIDEO the demo's pilot flies
-; the game with nine ships, and the script ends at the start of it); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
+; the game and loses no ship, and the script ends at the start of it); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
 ; the divide in software); -D SHOOT_LOAD ends the run after the level with
 ; the busiest frame's load as VICE's exit code (see load_line);
 ; -D SHOOT_LEVEL=n starts at level n.
@@ -612,11 +612,7 @@ new_game:
         sta NEXT,x
         dex
         bpl :-
-.ifdef SHOOT_VIDEO
-        lda #9
-.else
         lda #3
-.endif
         sta LIVES
         ldx nplayers
         dex
@@ -1090,6 +1086,9 @@ player_hit:
         jsr sfx_hurt
         lda #INV_TIME
         sta INV,x
+.ifdef SHOOT_VIDEO                      ; (for a video: no ship lost, as in the demo)
+        jmp @out
+.endif
         lda auto
         bne @out
         jsr clear_field
