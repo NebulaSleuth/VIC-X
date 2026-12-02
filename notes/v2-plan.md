@@ -316,6 +316,7 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 8 X3 | done; t42, t36 updated (CAP_FEAT2 $6F); t40's extended-mode band dropped (every extended mode is built in VICE now) | done: `vicx_layer` text cells through two block caches and a 4 KB font cache per layer, filled at frame start; 1-bit bitmaps eight words a block; blink per layer (HAS_TEXT, gated on layers); tb_vicx_step2 checks both with and without X3, with hires, opaque colour 0, the REU and DMA | CAP_FEAT2 `$6F`; fits (89% ALMs, 486 RAM blocks), timing met (0.051 ns HDMI, 0.982 ns clk64, 2.577 ns clk_sys); t36, t40, t42 pass on the MiSTer |
 | 9 X5 | done; t43, t04 and t36 updated (CAP_FEAT2 $7F, CAP_BLIT $3F) | done: the DMA byte loop steps x in pixels for PIXCOPY/PIXFILL, a second 8-byte cache holds the destination block, descriptors and list entries load bytes 0-30 (HAS_PIX); tb_vicx_dma checks every depth and operation, overlap, mirror, backwards, the wrap, lists and a copy with a layer on, with and without X5 | CAP_FEAT2 `$7F`; fits (90% ALMs, 486 RAM blocks), timing met (0.079 ns HDMI, 0.883 ns clk64, 3.032 ns clk_sys); t43 passes on the MiSTer |
 | 10 X8 | done; t44 new, t04 and t36 updated (CAP_FEAT2 $FF) | done: CTRL bit 5 latched per line and out to the VIC-II as `vic_nobadl` (HAS_NOBADL); tb_vicx_v2 checks the readback, the per-line latch, the lock and reset, with and without X8 | CAP_FEAT2 `$FF`; the VIC-II gates its badline and draws its graphics as `$D021` background; fits (90% ALMs, 486 RAM blocks), timing met with seed 1 (0.383 ns HDMI, 0.990 ns clk64, 3.713 ns clk_sys; seeds 7 and 8 miss HDMI in `ascal` by 0.1 ns); t44, t04, t36 pass on the MiSTer |
+| 11 Kawari | done; k01-k07 new, t04 and t36 updated (CAP_FEAT $DF); `tests/run-kawari.py` runs Kawari's regtest, mathtest (2 expected failures from its own 16-bit constants), copyfill and dma, and checks pixels of its 80-column driver and four demos; the text swap bit added to X3 | done: the front-end in `vicx` (HAS_KAWARI, needs X7): decode, 256-byte overlay, one waiting operation, layer 0 set up on hires lines, `vic_hidegfx` split from `vic_nobadl`; tb_vicx_kawari follows k01-k07, the other testbenches run with it built but locked | CAP_FEAT `$5F`; `$D019/$D01A` bit 4 merged in the core, VIC-II `hidegfx` input; fits (92% ALMs, 487 RAM blocks), timing met (0.358 ns HDMI, 0.589 ns clk64, 2.445 ns clk_sys); k01-k07 pass on the MiSTer (k04 by its pixels), and t01, t03-t05, t07, t08, t29, t36-t44 still do |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
 of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2
@@ -466,3 +467,172 @@ the `main` block is 10,234 LUT in that design and v2's is 10,722, so the
 v2 features then in the tree (maths unit, port offsets, opaque colour 0)
 cost about 490 LUT.  With the same cuts v1 at 64/16 sprites routed and v2
 did not place: on the 50T the target is v1, and v2 is for the XC7A100T.
+
+## 8. Kawari front-end design (step 10)
+
+Written 2026-11-30 from Kawari's `doc/REGISTERS.md` and from how its own
+software uses the registers (`disks/`: the 80-column driver, Novaterm's
+driver, the tests and demos), not from its HDL. Decided with the user on
+2026-11-30: a text-layer bit for Kawari's case switch (8.6); sprite to
+background collisions against hires pixels are not added (8.4); Kawari's
+self-checking tests, 80-column driver and demos are built from the local
+`vicii-kawari` repository and run as tests (8.8).
+
+The front-end owns no pixels. Every Kawari register maps onto the VIC-X
+engine: ports, port offsets, the maths unit, the palette, layer 0 and the
+DMA engine with the pixel blitter.
+
+### 8.1 Unlock, lock and decode
+
+- **Unlock.** `86 73 67 50` ("VIC2") written to `$D03F`; a wrong byte
+  restarts the sequence; other VIC-II writes leave it alone (Kawari
+  software writes only `$D03F`). A write with bit 7 set relocks. Reset
+  locks.
+- **Exclusive.** While VIC-X is unlocked the Kawari sequence does
+  nothing, and while Kawari is unlocked the VIC-X sequence at `$D06F`
+  does nothing.
+- **Decode.** `$D02F-$D03F` belong to the front-end only while it is
+  unlocked; locked, they are stock (`$D02F-$D03E` read `$FF`, and `$D03F`
+  is stock too apart from feeding the sequence). Not at the mirrors in
+  `$D040-$D07F` or `$D100-$D3FF`.
+- **Detection.** Kawari's utilities unlock, write `$D03F = 0` and expect
+  to read 0 back. Unlocked, `$D03F` reads VIDEO_MEM_FLAGS as written,
+  with bit 4 (persist busy) and bit 7 always 0.
+- **Kawari mode.** The front-end's display state (8.4) and the palette
+  mapping stay in effect after a relock, as on a real Kawari, until reset.
+  A VIC-X unlock after a relock clears VIDEO_MODE1, so the VIC-X program
+  starts from a stock screen.
+- **Reporting.** CAP_FEAT bit 6 in builds with the front-end.
+
+### 8.2 Registers while unlocked
+
+| Register | Front-end |
+|----------|-----------|
+| `$D02F-$D032` | Write: maths operand 1 (high, low) and 2 (high, low), also kept as the blitter's parameters. Read: the result, highest byte first |
+| `$D033` | Write: 0 unsigned multiply, 1 unsigned divide, 2 signed multiply, 3 signed divide (X6 codes 0, 2, 1, 3); others do nothing. Read: bit 0 divide by zero. Divide: remainder in `$D02F-$D030`, quotient in `$D031-$D032`. It is the X6 unit, so a Kawari operation changes MATH_A/B/R |
+| `$D034` | Writes ignored (the "SPI" key, line states and bulk operations do nothing). Reads `$20`: flash locked (bit 3 clear), extensions allowed (bit 4 clear), saves locked (bit 5 set), never busy |
+| `$D035/$D036` | IDX A/B: VIC-X port 0/1 offsets (X7). Also the DMA length (low, high) and the blitter's pointer (high, low) |
+| `$D037/$D038` | VIDEO_MODE1/2, read back as written |
+| `$D039-$D03B` | Port A: VIC-X port 0. Address bits 0-15 (bits 16-17 kept 0). A data access goes to address + IDX A, then steps the address by port A's function (1 +1, 2 -1, 0 none). Function 3: a write starts DMA (8.5); a read returns the data without a step |
+| `$D03C-$D03E` | Port B: VIC-X port 1, the same with IDX B |
+| `$D03F` | VIDEO_MEM_FLAGS: bits 0-1 port A function, 2-3 port B, 5 overlay, 6 persist (ignored), 7 relock |
+
+- **Overlay.** With bit 5 set, both ports' data reach the 256-byte
+  overlay file (8.3) at the address's low byte, instead of VRAM; IDX is
+  not added there (REGISTERS.md: "RAM only"). Only the low byte, because
+  Kawari's demos write the palette with the high byte still `$80` after a
+  32 KB copy.
+- Port addresses wrap at 64 KB.
+
+### 8.3 Overlay file
+
+| Bytes | Contents |
+|-------|----------|
+| `0x00-0x03` | "VIC2" after reset; writes kept |
+| `0x1F` | The machine's chip: 1 (6569R3) on PAL, 0 (6567R8) on NTSC, 2 on 6567R56A; writes ignored |
+| `0x40-0x7F` | Palette entries 0-15, 4 bytes each (R, G, B, spare), the VIC-X palette's own layout. A write stores `v & 63` scaled to 8 bits (`v << 2 \| v >> 4`); a read gives the entry's value `>> 2`; the spare byte reads back |
+| `0x83/0x84` | VERSION 1.16: the oldest with overlay DMA and the DMA IRQ, which the tests and krps check for |
+| `0x85/0x86` | Cursor: the VMEM address of the matrix cell (Novaterm), low byte first |
+| `0x87/0x88` | CAP_LO `$8A` (DVI, configurable RGB palette, hires modes), CAP_HI 0 |
+| `0x90-0x9F` | Variant name "VICX", NUL-terminated, so `config` and `flash` see an unknown board |
+| the rest | Stored and read back (display flags, composite, timing), no effect |
+
+### 8.4 Display
+
+VIDEO_MODE1/2 are latched with the rest of the line's setup at the start
+of each raster line, so mid-frame mode changes (the `split` demo) work
+like VIC-X raster splits. With VIDEO_MODE1 bit 4 (hires) set, the line is
+drawn by layer 0 with a setup the front-end makes; the VIC-X registers'
+own layer 0 setup is not touched, only bypassed.
+
+| Mode (bits 5-7) | Layer 0 |
+|-----------------|---------|
+| 000 80x25 text | Hires text (X1, X3), opaque 0. Matrix VIDEO_MODE2 bits 0-3 x 2 KB, attributes bits 4-7 x 2 KB, character set VIDEO_MODE1 bits 0-2 x 4 KB, stride 80, foreground bank 0, background `$D021`. Case: `$D018` bit 1 swaps the sets (8.6). Cursor at (cursor - matrix) mod 80 and / 80 when that is below 2000, else none; a block (lines 0-7) that blinks. Blink period 16 frames (Kawari: "every 32 frames", taken as the whole cycle) |
+| 010 320x200x16 | 4-bit bitmap, opaque 0, base VIDEO_MODE2 bit 0 x 32 KB, stride 160, bank 0 |
+| 011 640x200x4 | Hires 2-bit bitmap (X1, X2), opaque 0, base as 010, stride 160, group VIDEO_MODE2 bits 4-5 |
+| 100 160x200x16 | 4-bit bitmap, double width, opaque 0, base VIDEO_MODE2 bits 0-1 x 16 KB, stride 80 |
+| 001, 101-111 | Undocumented: no layer |
+
+- **VIC-II graphics** are hidden on hires lines (drawn as `$D021`
+  background, made transparent), with the VIC-II's border and sprites in
+  front of layer 0. Badlines stop too, unless VIDEO_MODE1 bit 3 allows
+  them. So the front-end needs "hide graphics" apart from "no badlines";
+  X8's CTRL bit 5 sets both.
+- **Not modelled:** `$D011/$D016` scroll in hires modes (undocumented);
+  sprite to background collisions against hires pixels (decided
+  2026-11-30: the hidden graphics never collide); the undocumented mode
+  001 (640x200 with colour cells, used only by Kawari's visual `hires`
+  test).
+- **Palette.** From the first unlock until reset, VIC-II colours go
+  through palette entries 0-15 (as CTRL bit 3), as on a Kawari, whose
+  palette also colours the 40-column screen. Entries 0-15 start as the
+  stock colours, so nothing changes until a program writes them.
+
+### 8.5 DMA and blitter
+
+A write to `$D03B` with both port functions 3 (`$D03F & 15 = 15`) runs one
+operation through the DMA engine:
+
+| Value | Operation |
+|-------|-----------|
+| 1, 2 | COPY in VRAM, port B's address to port A's, length IDX B:A; 2 backwards (+1 bit 7, from the last byte) |
+| 4 | FILL at port A's address, length IDX B:A, value `$D03C` (port B's low address byte) |
+| 8 | C64 RAM to VRAM: port B's address (bits 0-13, with CIA2's VIC bank as bits 14-15) to port A's |
+| 16 | VRAM to C64 RAM: port B's address to port A's (bits 0-13 and the VIC bank) |
+| 32 | Keep the blit source: width `$D02F-$D030`, height `$D031-$D032` (10 bits each), pointer `$D035:$D036`, x `$D039-$D03A`, y `$D03C`, stride `$D03D` |
+| 64 | Blit: PIXCOPY at the depth of the current mode (4-bit for 010 and 100, 2-bit for 011, else nothing); destination pointer, x, y and stride as for 32; flags `$D02F`: bits 0-1 the raster operation, bit 3 transparency with the index in bits 4-7 (operation forced to copy) |
+
+- **Overlay destination** (copy with VIDEO_MEM_FLAGS bit 5; port A's
+  low byte): bytes `0x40-0x7F` go to the palette, scaled from 6 bits
+  as above; bytes outside that range are skipped. krps depends on this.
+- **Done.** The IDX registers keep their values while it runs and read 0
+  when it ends (both, since 80col polls IDX A and the tests IDX B); a
+  blit clears `$D03D` (port B's address high byte) when it ends.
+- **IRQ.** The end of every Kawari operation sets `$D019` bit 4; with
+  `$D01A` bit 4 set it raises the VIC-II IRQ (and `$D019` bit 7). Writing
+  1 to `$D019` bit 4 clears it. Both bits exist only while Kawari is
+  unlocked; locked they read as stock (1).
+- **One waiting.** An operation started while the engine is still busy
+  with the last one waits for it, with the registers as they were when
+  `$D03B` was written; the IDX registers read 0 when the last one ends. A
+  Kawari fills 80 bytes in 3 cycles, and the 80-column driver starts its
+  second fill straight after the first without polling.
+- **Speed and the CPU.** The engine's own rate (VICE counts Kawari's 32
+  bytes a cycle for fills). Transfers that touch C64
+  RAM hold the CPU, as VIC-X DMA always does; a Kawari uses idle VIC-II
+  cycles instead. Cycle-timed code such as krps sees different timing.
+- **`$D030`** belongs to the maths unit while Kawari is unlocked (on the
+  MiSTer, not to the core's turbo register).
+
+### 8.6 Text layers: swapped character sets
+
+A v2 addition to X3, decided 2026-11-30: in text mode, layer mode byte
+bit 0 (ignored until now) swaps the two character sets: cells without
+attribute bit 7 use tile base + 2 KB, and cells with it the tile base.
+The Kawari front-end sets it from `$D018` bit 1, so Shift+C= switches
+case in 80 columns as on a Kawari (the 80-column driver copies the whole
+character ROM, upper case first).
+
+### 8.7 Where it lives
+
+- **VICE** (`src/vicx/vicx.c`): the decode in `vicx_d000_store/read`, the
+  line setup in `vicx_start_of_line`, the operations built as descriptors
+  for `dma_run`, `$D019/$D01A` bit 4 in `viciisc`.
+- **HDL** (`hdl/vicx.vhd`, generic `HAS_KAWARI`): the decode and overlay
+  file, a layer setup from the front-end muxed in at the line latch, a
+  descriptor slot filled by the front-end, `vic_hidegfx` apart from
+  `vic_nobadl`, and the `$D019/$D01A` bit 4 state for the core to merge.
+- **MiSTer** (`c64.sv`, the VIC-II core): `$D019/$D01A` bit 4, the IRQ,
+  `vic_hidegfx`, and `$D030` going to VIC-X while Kawari is unlocked.
+
+### 8.8 Tests
+
+- **Conformance** (`tests/k*.s`, run by `run-tests.py`): unlock, lock,
+  exclusivity and decode; ports, IDX and the overlay; the maths layout;
+  each mode's pixels and the case bit; each DMA operation, its done
+  report and the IRQ; the blitter.
+- **Kawari's own software**, built from `../vicii-kawari/disks` into
+  `tests/build/` (never into that repository): the self-checking
+  `regtest`, `mathtest`, `copyfill` and `dma` (they print `name:PASS`),
+  the 80-column driver, and the `ball`, `hires` and `split` demos, with
+  screenshots.

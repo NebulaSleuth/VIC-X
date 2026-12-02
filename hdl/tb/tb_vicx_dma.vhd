@@ -26,7 +26,8 @@ use work.vicx_pkg.all;
 
 entity tb_vicx_dma is
     generic (
-        PIX : boolean := false      -- v2 pixel blitter (X5, CAP_FEAT2 bit 4)
+        PIX : boolean := false;     -- v2 pixel blitter (X5, CAP_FEAT2 bit 4)
+        KW  : boolean := false      -- build the Kawari front-end too (CAP_FEAT bit 6), locked
     );
 end entity;
 
@@ -142,6 +143,11 @@ architecture sim of tb_vicx_dma is
         return x"60";
     end function;
     constant FEAT2 : std_logic_vector(7 downto 0) := feat2_of(PIX);
+    function feat_of(k : boolean) return std_logic_vector is
+    begin
+        if k then return x"4A"; end if;
+        return x"0A";
+    end function;
 
 begin
 
@@ -154,7 +160,7 @@ begin
     end generate;
 
     dut : entity work.vicx
-        generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"0A", CAP_BLIT => x"1F",
+        generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => feat_of(KW), CAP_BLIT => x"1F",
                      CAP_FEAT2 => FEAT2, EXT_VRAM => true)    -- DMA and port offsets (no layers, so no X4)
         port map (
             clk => clk, reset => reset,

@@ -152,7 +152,8 @@ def main():
     names = DEFAULT_TESTS
     if args.names:
         # conformance tests, and the hardware checks in tests/hw
-        sources = sorted(TESTS.glob("t*.s")) + sorted(HERE.glob("*.s"))
+        sources = (sorted(TESTS.glob("t*.s")) + sorted(TESTS.glob("k*.s"))
+                   + sorted(HERE.glob("*.s")))
         names = [n for n in (p.stem for p in sources)
                  if any(s in n for s in args.names)]
 

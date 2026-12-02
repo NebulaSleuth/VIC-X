@@ -45,8 +45,10 @@
 -- from the font cache: 512 words of 64 bits, a character each, filled at
 -- the start of every frame (frame_start) from the tile base if the layer
 -- is in text mode then, while the layer has no line to fetch.  The blink
--- phase moves on at frame_start (+22).  Follows text_frame and layer_line
--- in the VICE fork.
+-- phase moves on at frame_start (+22).  Mode bit 0 swaps the two character
+-- sets (v2-plan.md 8.6): cells without attribute bit 7 take tile base + 2 KB,
+-- cells with it the tile base (the Kawari front-end's case bit, $D018 bit
+-- 1).  Follows text_frame and layer_line in the VICE fork.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -173,6 +175,7 @@ architecture rtl of vicx_layer is
     signal ta_blk    : unsigned(13 downto 0) := (others => '0');
     signal ta_data   : std_logic_vector(63 downto 0) := (others => '0');
     signal t_wanta   : std_logic := '0';                           -- the block asked for is attributes
+    signal l_swap    : std_logic := '0';                           -- mode bit 0: the sets swapped
 
     -- the font cache and its load, and the blink
     signal fc_we     : std_logic := '0';
@@ -578,7 +581,7 @@ begin
                             eb := ta_data(8 * to_integer(ea(2 downto 0)) + 7 downto 8 * to_integer(ea(2 downto 0)));
                             tc_ch <= g;
                             tc_at <= eb;
-                            fc_ra <= unsigned(std_logic_vector'(eb(7) & g));
+                            fc_ra <= unsigned(std_logic_vector'((eb(7) xor l_swap) & g));
                             st    <= S_TFONT;
                         end if;
                     end if;
@@ -655,6 +658,7 @@ begin
                     l_bg    <= sbyte(setup, 15);
                     l_fg    <= sbyte(setup, 14);
                     l_shown <= bl_on;
+                    l_swap  <= mode(0);                -- (text only)
                 end if;
                 if HAS_OPQ then
                     l_opq <= mode(4);

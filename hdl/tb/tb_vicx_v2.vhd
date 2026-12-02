@@ -22,7 +22,8 @@ entity tb_vicx_v2 is
         GAP    : natural := 8;      -- clocks per CPU access (128 = four C64 cycles)
         MAXLAT : natural := 16;     -- the model's longest wait for a slot, in clocks
         SEED   : positive := 1;
-        NOBADL : boolean := true    -- build X8 (CAP_FEAT2 bit 7)
+        NOBADL : boolean := true;   -- build X8 (CAP_FEAT2 bit 7)
+        KW     : boolean := false   -- build the Kawari front-end too (CAP_FEAT bit 6), locked
     );
 end entity;
 
@@ -55,6 +56,7 @@ architecture sim of tb_vicx_v2 is
     end function;
     constant FEAT2_RD : natural := 16#60# + 16#80# * boolean'pos(NOBADL);
     constant CTRL_RD  : natural := 16#1F# + 16#20# * boolean'pos(NOBADL);
+    constant FEAT_KW  : natural := 16#40# * boolean'pos(KW);
 
     signal done      : boolean := false;
 
@@ -90,7 +92,8 @@ begin
     end generate;
 
     dut : entity work.vicx
-        generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"00",
+        generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0,
+                     CAP_FEAT => std_logic_vector(to_unsigned(FEAT_KW, 8)),
                      CAP_FEAT2 => feat2_of(NOBADL), EXT_VRAM => EXT)
         port map (
             clk => clk, reset => reset,
@@ -311,7 +314,7 @@ begin
         -- t36: capabilities and reset values
         unlock;
         expect(16#D042#, 16#02#, "t36 VERSION");
-        expect(16#D047#, 16#80#, "t36 CAP_FEAT bit 7");
+        expect(16#D047#, 16#80# + FEAT_KW, "t36 CAP_FEAT bit 7");
         expect(16#D05C#, FEAT2_RD, "t36 CAP_FEAT2 (X4 needs layers, bits 0-2, 4 unbuilt)");
         wr(16#D05C#, 0);
         expect(16#D05C#, FEAT2_RD, "t36 CAP_FEAT2 read-only");

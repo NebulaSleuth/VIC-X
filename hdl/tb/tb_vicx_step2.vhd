@@ -43,18 +43,22 @@ entity tb_vicx_step2 is
         OPQ  : boolean := false;    -- v2 opaque colour 0 (X4, CAP_FEAT2 bit 3)
         HIRES : boolean := false;   -- v2 hires layers (X1, CAP_FEAT2 bit 0)
         BMP2 : boolean := false;    -- v2 2-bit bitmaps (X2, CAP_FEAT2 bit 1)
-        TEXT : boolean := false     -- v2 text layers, 1-bit bitmaps (X3, CAP_FEAT2 bit 2)
+        TEXT : boolean := false;    -- v2 text layers, 1-bit bitmaps (X3, CAP_FEAT2 bit 2)
+        KW   : boolean := false     -- the Kawari front-end too (CAP_FEAT bit 6, with X7), locked
     );
 end entity;
 
 architecture sim of tb_vicx_step2 is
 
     constant LINE_CLK  : natural := 63 * 32;
-    function feat_of(d : boolean) return std_logic_vector is
+    function feat_of(d, k : boolean) return std_logic_vector is
+        variable v : std_logic_vector(7 downto 0) := x"02";
     begin
-        if d then return x"0A"; else return x"02"; end if;
+        if d then v(3) := '1'; end if;
+        if k then v(6) := '1'; end if;
+        return v;
     end function;
-    constant FEAT      : std_logic_vector(7 downto 0) := feat_of(DMA and EXT);
+    constant FEAT      : std_logic_vector(7 downto 0) := feat_of(DMA and EXT, KW);
     function feat2_of(o, h, b2, t : boolean) return std_logic_vector is
         variable v : std_logic_vector(7 downto 0) := x"00";
     begin
@@ -62,6 +66,7 @@ architecture sim of tb_vicx_step2 is
         if h then v(0) := '1'; end if;
         if b2 then v(1) := '1'; end if;
         if t then v(2) := '1'; end if;
+        if KW then v(6) := '1'; end if;     -- the front-end needs X7
         return v;
     end function;
     constant FEAT2     : std_logic_vector(7 downto 0) := feat2_of(OPQ, HIRES, BMP2, TEXT);
@@ -410,7 +415,8 @@ begin
                     o   := cr * stride + cc;
                     ch  := ref_vram((base + o) mod 131072);
                     at  := ref_vram((ab + o) mod 131072);
-                    g   := font(to_integer(unsigned(at(7 downto 7))) * 2048 +
+                    -- (mode bit 0 swaps the two sets, v2-plan.md 8.6)
+                    g   := font(to_integer(unsigned(at(7 downto 7) xor st(0)(0 downto 0))) * 2048 +
                                 to_integer(unsigned(ch)) * 8 + ly mod 8);
                     if at(5) = '1' and ly mod 8 = 7 then g := x"FF"; end if;
                     if at(4) = '1' and not bl_on then g := x"00"; end if;
@@ -812,7 +818,7 @@ begin
         -- without.  Text: characters, attributes and glyphs from the
         -- pseudo-random VRAM; the cursor's lines and blink bit; scroll.
         set_text(16#43#, 16#00123#, 16#08000#, 0, 0, 40, 3, 0, 16#0A001#, 5, 3, 1 + 6 * 8, 0);
-        frame_check("text, stride 40, bits 0-2 set, cursor at 5,3");
+        frame_check("text, stride 40, bits 0-2 set (bit 0: the sets swapped), cursor at 5,3");
         set_text(16#C0#, 16#0FFF0#, 16#08005#, 13, 5, 80, 16#0C#, 16#47#, 16#14000#, 20, 10, 0 + 7 * 8 + 64, 0);
         frame_check("text hires, stride 80, scroll 13,5, background $47, blinking cursor");
         set_text(16#58#, 16#1FF00#, 16#18000#, 4095, 4095, 16#7FF#, 7, 0, 16#00010#, 3, 0, 3 + 3 * 8, 0);

@@ -149,7 +149,50 @@
 --   its character and bitmap pixels drawn as $D021 background, behind its
 --   sprites and never colliding with them (v2-plan.md section 1.6).  Set
 --   the generic bit only where the VIC-II takes vic_nobadl; without it CTRL
---   bit 5 reads 0.
+--   bit 5 reads 0.  vic_hidegfx is the same bit, or a Kawari hires line
+--   (below): the VIC-II hides its graphics then, and stops its badlines
+--   only with vic_nobadl.
+--
+-- Kawari front-end (CAP_FEAT bit 6, v2-plan.md section 8; needs X7, and
+-- uses the maths unit, the layers, the DMA engine and the pixel blitter as
+-- far as the build has them)
+--   VIC-II Kawari's registers drive the VIC-X engine.  "VIC2" written to
+--   $D03F unlocks them (a wrong byte restarts the key; refused while VIC-X
+--   is unlocked, as VIC-X's key is while they are); $D03F with bit 7 set
+--   relocks, and so does reset.  Unlocked, $D02F-$D03F are the front-end's
+--   (claim and cpu_dout as for VIC-X's registers; not at the mirrors) and
+--   kw_unlocked is high, so the core gives $D030 to VIC-X, not its turbo
+--   register.  $D02F-$D032: maths operands, high byte first, reading the
+--   X6 result highest byte first; $D033 starts X6 (Kawari's 0-3 are X6's
+--   0, 2, 1, 3); $D034 reads $20; $D035/$D036 (IDX A/B) are the port
+--   offsets (X7); $D037/$D038 VIDEO_MODE1/2; $D039-$D03B port A (port 0,
+--   16-bit address) and $D03C-$D03E port B (port 1): a data access goes
+--   through view 2 or 3 (address + offset, wrapping at 64 KB), then steps
+--   the address by VIDEO_MEM_FLAGS ($D03F bits 0-3: +1, -1 or none).  With
+--   flags bit 5 it reaches the overlay file at the address's low byte
+--   instead: a 256-byte block RAM (cleared by the reset sweep, "VIC2" at
+--   0-3), with $40-$7F mapped onto palette entries 0-15 (6 bits scaled to 8
+--   on a write, >> 2 on a read; the spare bytes are the palette's own) and
+--   the fixed bytes made up here (chip from the lines a frame, version
+--   1.16, CAP $8A, "VICX").  The core merges kw_irq_flag / kw_irq_en into
+--   $D019/$D01A bit 4; the block hears the CPU's writes there, and at
+--   $D018 (bit 1, the case) and $D021, itself, and ORs flag and enable
+--   into irq.
+--   A $D03B write with both port functions 3 is an operation for the DMA
+--   engine: its registers are kept (one waiting at most) and made into a
+--   descriptor in slot 4 when the engine is free (VICE's kw_dma): copy and
+--   copy backwards, fill, C64 RAM in vic_bank to VRAM and back, a copy into
+--   the overlay (bytes landing in $40-$7F to the palette, scaled; the rest
+--   skipped), and the blit as a PIXCOPY at the mode's depth (32 keeps its
+--   source).  When it ends $D019 bit 4 is set and, unless another waits,
+--   IDX A/B read 0 (after a blit, port B's high byte).
+--   Kawari mode, from the first unlock until reset or a VIC-X unlock after
+--   a relock: VIC-II colours go through palette entries 0-15, no wide
+--   window; a line with VIDEO_MODE1 bit 4 is drawn by layer 0 with a setup
+--   made here (kw_set, also for the font at frame_start), CTRL and order
+--   overridden (ctrl_eff, ord_eff), vic_hidegfx high, and vic_nobadl high
+--   unless VIDEO_MODE1 bit 3.  The text mode uses the text layer's
+--   swapped-sets bit (mode bit 0, vicx_layer) for the case.
 --
 -- Reset
 --   reset locks VIC-X, clears CTRL, IRQ, the ports and the layer setup, and restores the
@@ -228,6 +271,17 @@ entity vicx is
         rgb_out      : out std_logic_vector(23 downto 0);
         lay_late     : out std_logic;                      -- layer data not fetched in time
         vic_nobadl   : out std_logic;                      -- v2 (X8): CTRL bit 5 for this line
+        -- v2: VIC-II character and bitmap graphics hidden this line (X8's
+        -- CTRL bit 5, or a Kawari hires line); without the Kawari front-end
+        -- the same as vic_nobadl
+        vic_hidegfx  : out std_logic;
+
+        -- v2 Kawari front-end (CAP_FEAT bit 6): its registers are live; the
+        -- $D019/$D01A bit 4 state for the core to merge into its reads
+        kw_unlocked  : out std_logic;
+        kw_irq_flag  : out std_logic;
+        kw_irq_en    : out std_logic;
+        vic_bank     : in  std_logic_vector(1 downto 0) := "00";   -- VIC bank (address bits 15-14)
 
         -- external VRAM (EXT_VRAM only)
         vx_req       : out std_logic;
@@ -298,6 +352,58 @@ architecture rtl of vicx is
     signal mt_k       : natural range 0 to 15 := 0;
     signal mt_qneg, mt_rneg : std_logic := '0';
 
+    -- v2 Kawari front-end (HAS_KAWARI): lock state, its registers, what it
+    -- hears of the VIC-II's, and the line's layer 0 setup it makes
+    signal kw_unl     : std_logic := '0';                  -- unlocked
+    signal kw_seq     : unsigned(1 downto 0) := "00";      -- "VIC2" bytes matched
+    signal kw_act     : std_logic := '0';                  -- Kawari mode: display, palette
+    signal kw_ops     : byte_array(0 to 3) := (others => (others => '0'));  -- $D02F-$D032
+    signal kw_m1      : std_logic_vector(7 downto 0) := (others => '0');   -- VIDEO_MODE1
+    signal kw_m2      : std_logic_vector(7 downto 0) := (others => '0');   -- VIDEO_MODE2
+    signal kw_fl      : std_logic_vector(6 downto 0) := (others => '0');   -- VIDEO_MEM_FLAGS
+    signal kw_irqf    : std_logic := '0';                  -- $D019 bit 4
+    signal kw_irqe    : std_logic := '0';                  -- $D01A bit 4
+    signal kw_d018    : std_logic := '0';                  -- $D018 bit 1 (case)
+    signal kw_d021    : std_logic_vector(3 downto 0) := (others => '0');
+    signal kw_cur     : unsigned(15 downto 0) := (others => '0');          -- overlay $85/$86
+    signal kw_ry      : unsigned(8 downto 0) := (others => '0');           -- last line's number
+    signal kw_chip    : std_logic_vector(1 downto 0) := "01";              -- overlay $1F
+    -- the cursor's cell, worked out over and over by subtracting 80
+    signal kc_go      : std_logic := '1';
+    signal kc_rem     : unsigned(10 downto 0) := (others => '0');
+    signal kc_row     : unsigned(4 downto 0) := (others => '0');
+    signal kc_none    : std_logic := '1';
+    signal kw_ccol    : std_logic_vector(7 downto 0) := (others => '0');
+    signal kw_crow    : std_logic_vector(7 downto 0) := (others => '1');
+    -- the blit source (operation 32): width, height, pointer, x, y, stride
+    signal kb_w, kb_h : unsigned(9 downto 0) := (others => '0');
+    signal kb_sp, kb_sx : unsigned(15 downto 0) := (others => '0');
+    signal kb_y, kb_st : unsigned(7 downto 0) := (others => '0');
+    -- the operation waiting for the DMA engine, as the registers were at the
+    -- $D03B write: 1 copy, 2 copy backwards, 3 fill, 4 C64 RAM to VRAM,
+    -- 5 VRAM to C64 RAM, 6 blit
+    signal kq_v       : std_logic := '0';
+    signal kq_op      : std_logic_vector(2 downto 0) := "000";
+    signal kq_ovl     : std_logic := '0';                  -- a copy into the overlay
+    signal kq_a, kq_b, kq_len : unsigned(15 downto 0) := (others => '0');
+    signal kq_fl      : std_logic_vector(7 downto 0) := (others => '0');   -- $D02F (blit flags)
+    signal kq_bank    : std_logic_vector(1 downto 0) := "00";
+    signal kq_m       : std_logic_vector(2 downto 0) := "000";             -- VIDEO_MODE1 bits 5-7
+    signal dm_kw      : std_logic := '0';                  -- the engine runs a Kawari operation
+    signal dm_kblit   : std_logic := '0';                  -- ... a blit
+    signal dm_ovl     : std_logic := '0';                  -- ... into the overlay's palette
+    -- the overlay file (bytes the front-end does not make up itself)
+    signal ov_we      : std_logic := '0';
+    signal ov_wa, ov_ra : unsigned(7 downto 0) := (others => '0');
+    signal ov_wd, ov_q : std_logic_vector(7 downto 0) := (others => '0');
+    -- the display: a hires line drawn by layer 0 with the front-end's setup
+    signal kw_lay     : std_logic;
+    signal kw_set     : std_logic_vector(183 downto 0);
+    signal ctrl_eff   : std_logic_vector(5 downto 0);      -- CTRL as the line latches it
+    signal line_hide  : std_logic := '0';                  -- a Kawari hires line
+    signal claim_i    : std_logic;
+    signal kw_nxt     : addr_array;                       -- each port's address after a step
+
     -- palette entries 0-15 (R, G, B, spare each); until the first access
     -- after a reset they follow the core's stock palette
     signal pal_pend   : std_logic := '1';
@@ -321,6 +427,7 @@ architecture rtl of vicx is
     signal pl_lay, pl_vic : std_logic_vector(23 downto 0);
     signal pl_cpu, pl_dma : std_logic_vector(7 downto 0);
     signal pl_cpa     : unsigned(5 downto 0);
+    signal pl_stk     : std_logic_vector(7 downto 0);     -- the stock byte at pl_cpa
 
     -- memories
     signal regs      : byte_array(0 to REGSPACE_SZ - 1);
@@ -342,7 +449,8 @@ architecture rtl of vicx is
 
     -- read pipeline
     type rd_kind_t is (RD_NONE, RD_DIRECT, RD_PORT);
-    type region_t is (REG_VRAM, REG_REGS, REG_PALLO, REG_ZERO, REG_UNMAPPED);
+    -- (REG_OVL: the Kawari overlay file's RAM)
+    type region_t is (REG_VRAM, REG_REGS, REG_PALLO, REG_ZERO, REG_UNMAPPED, REG_OVL);
     signal rd_kind    : rd_kind_t := RD_NONE;
     signal rd_kind2   : rd_kind_t := RD_NONE;
     signal rd_val  : std_logic_vector(7 downto 0) := (others => '0');
@@ -411,6 +519,7 @@ architecture rtl of vicx is
         and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
     constant HAS_PIX  : boolean := HAS_DMA and CAP_FEAT2(4) = '1';  -- v2 (X5)
     constant HAS_NOBADL : boolean := CAP_FEAT2(7) = '1';          -- v2 (X8)
+    constant HAS_KAWARI : boolean := CAP_FEAT(6) = '1';           -- v2 Kawari front-end
     -- the last descriptor byte the engine reads: +30 with the pixel blitter
     constant DSC_LAST : natural := 27 + 3 * boolean'pos(HAS_PIX);
     -- CAP_FEAT2 as read: only the features this build has
@@ -426,12 +535,18 @@ architecture rtl of vicx is
 
     -- the address each block copy follows: a port's, or (v2) a port's plus
     -- its offset.  Without offsets only views 0 and 1 are used (NVIEW).
-    function view_addr(pa : addr_array; po : ofs_array; q : natural) return unsigned is
+    -- With the Kawari front-end unlocked (kw) the sum wraps at 64 KB.
+    function view_addr(pa : addr_array; po : ofs_array; kw : std_logic; q : natural) return unsigned is
+        variable r : unsigned(17 downto 0);
     begin
         if q < 2 then
             return pa(q);
         elsif HAS_OFS then
-            return pa(q - 2) + resize(po(q - 2), 18);
+            r := pa(q - 2) + resize(po(q - 2), 18);
+            if HAS_KAWARI and kw = '1' then
+                r(17 downto 16) := "00";
+            end if;
+            return r;
         end if;
         return pa(q - 2);
     end function;
@@ -562,7 +677,9 @@ architecture rtl of vicx is
     -- with text layers, X3), and the layer order ($20840)
     type lset_t is array (0 to 1) of std_logic_vector(183 downto 0);
     signal l_set      : lset_t := (others => (others => '0'));
+    signal lay_set    : lset_t;          -- what the layers take (Kawari: its own layer 0)
     signal s_order    : std_logic_vector(7 downto 0) := (others => '0');
+    signal ord_eff    : std_logic_vector(7 downto 0);   -- the order a line latches
     constant HAS_TILES : boolean := CAP_FEAT(0) = '1';
 
     -- this line: each source's place in the order, 0 = in front
@@ -678,6 +795,27 @@ architecture rtl of vicx is
     function in_regs(off : natural) return boolean is
     begin
         return off >= 16#40# and off <= 16#6F#;
+    end function;
+
+    -- v2 Kawari front-end: its registers, $D02F-$D03F
+    function in_kw(off : natural) return boolean is
+    begin
+        return off >= 16#2F# and off <= 16#3F#;
+    end function;
+
+    -- a Kawari port's address after a data access: port function f (1 +1,
+    -- 2 -1, 0 and 3 none), wrapping at 64 KB
+    function kw_stepped(a : unsigned(17 downto 0); f : std_logic_vector(1 downto 0))
+        return unsigned is
+        variable r : unsigned(15 downto 0);
+    begin
+        r := a(15 downto 0);
+        if f = "01" then
+            r := r + 1;
+        elsif f = "10" then
+            r := r - 1;
+        end if;
+        return "00" & r;
     end function;
 
     -- which memory a port address reaches
@@ -838,12 +976,23 @@ begin
         end if;
     end process;
 
-    -- VIC-X owns $D040-$D06F while unlocked; the mirrors at $D100-$D3FF never
-    claim <= '1' when vic_cs = '1' and unlocked = '1' and cpu_addr(9 downto 8) = "00"
-                      and in_regs(to_integer(unsigned(cpu_addr(7 downto 0))))
-             else '0';
+    assert not HAS_KAWARI or HAS_OFS
+        report "vicx: the Kawari front-end (CAP_FEAT bit 6) needs port offsets (CAP_FEAT2 bit 6)"
+        severity failure;
 
-    irq      <= '1' when (irq_stat and irq_en) /= "000" else '0';
+    -- VIC-X owns $D040-$D06F while unlocked, the Kawari front-end $D02F-$D03F
+    -- while it is; the mirrors at $D100-$D3FF never
+    claim_i <= '1' when vic_cs = '1' and cpu_addr(9 downto 8) = "00" and
+                        ((unlocked = '1' and in_regs(to_integer(unsigned(cpu_addr(7 downto 0))))) or
+                         (HAS_KAWARI and kw_unl = '1' and in_kw(to_integer(unsigned(cpu_addr(7 downto 0))))))
+               else '0';
+    claim <= claim_i;
+
+    irq      <= '1' when (irq_stat and irq_en) /= "000" or (kw_irqf = '1' and kw_irqe = '1') else '0';
+    kw_unlocked <= kw_unl;
+    kw_irq_flag <= kw_irqf;
+    kw_irq_en   <= kw_irqe;
+    vic_hidegfx <= line_ctrl(5) or line_hide;
     cpu_dout <= dout;
     rgb_out  <= rgb_q;
 
@@ -926,8 +1075,11 @@ begin
 
     -- the window: lines from the frame's top edge, width from the edges as
     -- written (each layer and the sprites latch it at line_start)
-    c_left    <= to_unsigned(32, 6) when s_wide(0) > 32 else s_wide(0)(5 downto 0);
-    c_right   <= to_unsigned(32, 6) when s_wide(1) > 32 else s_wide(1)(5 downto 0);
+    -- (a Kawari hires line has no wide window)
+    c_left    <= to_unsigned(0, 6) when kw_lay = '1' else
+                 to_unsigned(32, 6) when s_wide(0) > 32 else s_wide(0)(5 downto 0);
+    c_right   <= to_unsigned(0, 6) when kw_lay = '1' else
+                 to_unsigned(32, 6) when s_wide(1) > 32 else s_wide(1)(5 downto 0);
     win_w     <= to_unsigned(320, 9) + c_left + c_right;
     win_first <= to_unsigned(WIN_TOP, 9) - f_top;
     win_last  <= to_unsigned(WIN_TOP + 199, 9) + f_bot;
@@ -944,11 +1096,156 @@ begin
                          HAS_HIRES => HAS_HIRES, HAS_BMP2 => HAS_BMP2, HAS_TEXT => HAS_TEXT)
             port map (
                 clk => clk, reset => reset,
-                frame_start => frame_start, line_start => line_start, enable => ctrl(n),
-                win_y => win_y, in_win => in_win, width => win_w, setup => l_set(n),
+                frame_start => frame_start, line_start => line_start, enable => ctrl_eff(n),
+                win_y => win_y, in_win => in_win, width => win_w, setup => lay_set(n),
                 f_req => u_req(n), f_addr => u_addr(n), f_gnt => u_gnt(n),
                 f_valid => u_valid(n), f_data => u_data, f_busy => u_busy(n),
                 x => lay_x, q_idx => q_idx(n), q_ok => q_ok(n), q_late => q_late(n));
+    end generate;
+
+    ---------------------------------------------------------------------------
+    -- v2 Kawari front-end: the display.  In Kawari mode a line with
+    -- VIDEO_MODE1 bit 4 (hires) is drawn by layer 0 with the setup below in
+    -- place of the one in the register space (which is left alone): CTRL
+    -- layer 0 on for modes 000, 010, 011 and 100, layer 1 and the sprites
+    -- off, background transparent, no badlines unless VIDEO_MODE1 bit 3;
+    -- order 0 (VIC-II in front, so its border and sprites stay on top), no
+    -- wide window.  Kawari mode also maps VIC-II colours through palette
+    -- entries 0-15 (CTRL bit 3).  The layers take setup and enable at
+    -- line_start (and the setup at frame_start for the font), the line
+    -- latches ctrl_eff and the order then.
+
+    kw_lay <= '1' when HAS_KAWARI and kw_act = '1' and kw_m1(4) = '1' else '0';
+
+    kw_ctrl : process (ctrl, kw_act, kw_lay, kw_m1)
+        variable c : std_logic_vector(5 downto 0);
+    begin
+        c := ctrl;
+        if HAS_KAWARI and kw_act = '1' then
+            c(3) := '1';                                -- PALMAP
+        end if;
+        if kw_lay = '1' then
+            case kw_m1(7 downto 5) is
+                when "000" | "010" | "011" | "100" => c(0) := '1';
+                when others => c(0) := '0';             -- undocumented: no layer
+            end case;
+            c(1) := '0';
+            c(2) := '0';
+            c(4) := '1';                                -- BGTRANS
+            c(5) := not kw_m1(3);                       -- no badlines
+        end if;
+        ctrl_eff <= c;
+    end process;
+
+    ord_eff    <= x"00" when kw_lay = '1' else s_order;
+
+    -- a Kawari port's address after a data access (one adder per port)
+    kw_nxt(0) <= kw_stepped(port_addr(0), kw_fl(1 downto 0));
+    kw_nxt(1) <= kw_stepped(port_addr(1), kw_fl(3 downto 2));
+    lay_set(0) <= kw_set when kw_lay = '1' else l_set(0);
+    lay_set(1) <= l_set(1);
+
+    -- the layer 0 setup for the mode (VICE's kw_make_layer); bytes the mode
+    -- does not use are 0
+    kw_setup : process (kw_m1, kw_m2, kw_d018, kw_d021, kw_ccol, kw_crow)
+        variable s : std_logic_vector(183 downto 0);
+        procedure put(n : natural; v : std_logic_vector(7 downto 0)) is
+        begin
+            s(8 * n + 7 downto 8 * n) := v;
+        end procedure;
+    begin
+        s := (others => '0');
+        case kw_m1(7 downto 5) is
+            when "000" =>                               -- 80x25 text, hires, opaque 0
+                put(0, "1101000" & kw_d018);            -- bit 0: the sets swapped
+                put(3, '0' & kw_m2(3 downto 0) & "000");    -- matrix: x 2 KB
+                put(12, x"50");                         -- stride 80
+                put(17, '0' & kw_m2(7 downto 4) & "000");   -- attributes: x 2 KB
+                put(19, kw_ccol);
+                put(20, kw_crow);
+                put(21, x"78");                         -- cursor lines 0-7, blinking
+                put(22, x"10");                         -- blink period 16 frames
+            when "010" =>                               -- 320x200x16
+                put(0, x"12");
+                put(3, kw_m2(0) & "0000000");           -- base: x 32 KB
+                put(12, x"A0");                         -- stride 160
+            when "011" =>                               -- 640x200x4: hires 2-bit
+                put(0, x"B0");
+                put(3, kw_m2(0) & "0000000");
+                put(12, x"A0");
+                put(14, "00" & kw_m2(5 downto 4) & "0000");     -- the colour group
+            when "100" =>                               -- 160x200x16: double width
+                put(0, x"1A");
+                put(3, kw_m2(1 downto 0) & "000000");   -- base: x 16 KB
+                put(12, x"50");
+            when others =>
+                null;
+        end case;
+        put(6, '0' & kw_m1(2 downto 0) & "0000");       -- text: character set x 4 KB
+        put(15, "0000" & kw_d021);                      -- text: background $D021
+        kw_set <= s;
+    end process;
+
+    gen_kw : if HAS_KAWARI generate
+        signal ov : byte_array(0 to 255);
+    begin
+        -- the overlay file's RAM: one write, one registered read a clock
+        ov_mem : process (clk)
+        begin
+            if rising_edge(clk) then
+                if ov_we = '1' then
+                    ov(to_integer(ov_wa)) <= ov_wd;
+                end if;
+                ov_q <= ov(to_integer(ov_ra));
+            end if;
+        end process;
+
+        -- the text cursor's cell: (cursor - matrix) mod 80 and / 80, or row
+        -- $FF (none) from 2000 on; worked out again every 26 clocks or less
+        kw_cursor : process (clk)
+            variable cu : unsigned(15 downto 0);
+        begin
+            if rising_edge(clk) then
+                if kc_go = '1' then
+                    cu := kw_cur - shift_left(resize(unsigned(kw_m2(3 downto 0)), 16), 11);
+                    if cu >= 2000 then kc_none <= '1'; else kc_none <= '0'; end if;
+                    kc_rem <= cu(10 downto 0);
+                    kc_row <= (others => '0');
+                    kc_go  <= '0';
+                elsif kc_rem >= 80 then
+                    kc_rem <= kc_rem - 80;
+                    kc_row <= kc_row + 1;
+                else
+                    kw_ccol <= '0' & std_logic_vector(kc_rem(6 downto 0));
+                    if kc_none = '1' then
+                        kw_crow <= x"FF";
+                    else
+                        kw_crow <= "000" & std_logic_vector(kc_row);
+                    end if;
+                    kc_go <= '1';
+                end if;
+            end if;
+        end process;
+
+        -- overlay $1F, the chip: from the lines in a frame (6569R3 312,
+        -- 6567R8 263, 6567R56A 262)
+        kw_model : process (clk)
+        begin
+            if rising_edge(clk) then
+                if line_start = '1' then
+                    kw_ry <= unsigned(raster_y);
+                    if unsigned(raster_y) = 0 then
+                        if kw_ry = 262 then
+                            kw_chip <= "00";
+                        elsif kw_ry = 261 then
+                            kw_chip <= "10";
+                        else
+                            kw_chip <= "01";
+                        end if;
+                    end if;
+                end if;
+            end if;
+        end process;
     end generate;
 
     -- the frontmost opaque source other than the VIC-II (the VIC-II's
@@ -997,7 +1294,7 @@ begin
                 clk => clk, reset => reset,
                 tw_we => sp_tw_we, tw_addr => sp_tw_a(9 downto 0), tw_data => sp_tw_d,
                 frame_start => frame_start, line_start => line_start,
-                raster_y => unsigned(raster_y), line_on => ctrl(2),
+                raster_y => unsigned(raster_y), line_on => ctrl_eff(2),
                 win_first => win_first, win_last => win_last, width => win_w,
                 f_req => u_req(2), f_addr => u_addr(2), f_gnt => u_gnt(2),
                 f_valid => u_valid(2), f_data => u_data, f_busy => u_busy(2),
@@ -1086,10 +1383,16 @@ begin
     regs_q <= x"FF" when regs_hi = '1' else regs_rd;
 
     -- palette entries 0-15 (see pal_pend): the RAM, and what each reader sees
-    pl_cpa <= port_addr(0)(5 downto 0) when cpu_addr(7 downto 0) = x"4F" else
-              port_addr(1)(5 downto 0) when cpu_addr(7 downto 0) = x"53" or not HAS_OFS else
-              view_addr(port_addr, port_ofs, 2)(5 downto 0) when cpu_addr(7 downto 0) = x"5E" else
-              view_addr(port_addr, port_ofs, 3)(5 downto 0);
+    -- (Kawari: port A / B data in the overlay, the address's low byte)
+    pl_cpa <= port_addr(0)(5 downto 0) when cpu_addr(7 downto 0) = x"4F" or
+                                            (HAS_KAWARI and cpu_addr(7 downto 0) = x"3B") else
+              port_addr(1)(5 downto 0) when cpu_addr(7 downto 0) = x"53" or not HAS_OFS or
+                                            (HAS_KAWARI and cpu_addr(7 downto 0) = x"3E") else
+              view_addr(port_addr, port_ofs, kw_unl, 2)(5 downto 0) when cpu_addr(7 downto 0) = x"5E" else
+              view_addr(port_addr, port_ofs, kw_unl, 3)(5 downto 0);
+
+    -- (one stock-palette mux for the CPU's port reads, VIC-X's and Kawari's)
+    pl_stk <= stock_byte(stock_rgb, to_integer(pl_cpa));
 
     pl_lanes : for l in 0 to 3 generate
         signal lane : pl_mem_t;
@@ -1306,6 +1609,14 @@ begin
         variable k0, k1  : rqk_t;
         variable u0, u1  : natural range 0 to 2;
         variable needp   : boolean;
+        -- v2 Kawari front-end
+        variable kwd     : boolean;                -- a port data access, through Px_ODATA
+        variable kf      : std_logic_vector(1 downto 0);   -- the port's function
+        variable kla     : unsigned(7 downto 0);   -- an overlay byte
+        variable kpb     : std_logic_vector(7 downto 0);
+        variable kdep    : std_logic_vector(1 downto 0);   -- the blit's depth
+        variable ksx, kdx : unsigned(15 downto 0);
+        variable kdp     : unsigned(15 downto 0);
 
         -- a store to the register space (CPU port or DMA): what the display
         -- and the DMA engine keep copies of
@@ -1465,6 +1776,11 @@ begin
             dm_sa <= sa;
             dm_map(dm_ds, tn, k, sa);
             dm_dk <= k;
+            -- (Kawari) a copy into the overlay: only bytes landing in its
+            -- palette part, $40-$7F of the low byte, as palette bytes 0-63
+            if HAS_KAWARI and dm_ovl = '1' then
+                if tn(7 downto 6) = "01" then dm_dk <= 3; else dm_dk <= 0; end if;
+            end if;
             dm_da <= sa;
             dm_x <= x;
             dm_xacc <= xp;
@@ -1484,6 +1800,9 @@ begin
             wq_we   <= '0';
             math_go <= '0';
             dmok    := false;
+            ov_we   <= '0';
+            kwd     := false;
+            kf      := "00";
 
             bd := blk_data;
             bv := blk_valid;
@@ -1509,8 +1828,8 @@ begin
                         when K_PORT =>
                             if stale_v = '0' then
                                 for q in 0 to NVIEW - 1 loop
-                                    if region_of(view_addr(port_addr, port_ofs, q)) = REG_VRAM and
-                                       view_addr(port_addr, port_ofs, q)(16 downto 3) = f_blk then
+                                    if region_of(view_addr(port_addr, port_ofs, kw_unl, q)) = REG_VRAM and
+                                       view_addr(port_addr, port_ofs, kw_unl, q)(16 downto 3) = f_blk then
                                         bd(q) := vx_rdata;
                                         bv(q) := '1';
                                         ba(q) := f_blk;
@@ -1601,6 +1920,19 @@ begin
                     sweeping <= '0';
                 end if;
                 sweep_ptr <= sweep_ptr + 1;
+                -- (Kawari) the overlay file too, as the sweep passes $100-$1FF:
+                -- "VIC2" at 0-3, the rest 0
+                if HAS_KAWARI and sweep_ptr(11 downto 8) = "0001" then
+                    ov_we <= '1';
+                    ov_wa <= sweep_ptr(7 downto 0);
+                    case to_integer(sweep_ptr(7 downto 0)) is
+                        when 0      => ov_wd <= x"56";
+                        when 1      => ov_wd <= x"49";
+                        when 2      => ov_wd <= x"43";
+                        when 3      => ov_wd <= x"32";
+                        when others => ov_wd <= x"00";
+                    end case;
+                end if;
             end if;
 
             -- frame and line events
@@ -1613,13 +1945,33 @@ begin
             pw_v   := false;
             pc_go  := false;
 
+            -- (Kawari) what it hears of the VIC-II's registers: $D019/$D01A
+            -- bit 4 while unlocked, $D018 bit 1 and $D021 at every mirror
+            -- VIC-X leaves to the VIC-II
+            if HAS_KAWARI and vic_cs = '1' and cpu_wr = '1' then
+                if kw_unl = '1' and cpu_addr(7 downto 0) = x"19" and cpu_din(4) = '1' then
+                    kw_irqf <= '0';
+                end if;
+                if kw_unl = '1' and cpu_addr(7 downto 0) = x"1A" then
+                    kw_irqe <= cpu_din(4);
+                end if;
+                if claim_i = '0' and cpu_addr(5 downto 0) = "011000" then
+                    kw_d018 <= cpu_din(1);
+                end if;
+                if claim_i = '0' and cpu_addr(5 downto 0) = "100001" then
+                    kw_d021 <= cpu_din(3 downto 0);
+                end if;
+            end if;
+
             if vic_cs = '1' and cpu_wr = '1' then
                 if cpu_addr(9 downto 8) /= "00" then
                     seq <= 0;                           -- a mirror: cancels a partial unlock
                 else
                     off := to_integer(unsigned(cpu_addr(7 downto 0)));
                     if off = UNLOCK_REG then
-                        if cpu_din = x"00" then
+                        if HAS_KAWARI and kw_unl = '1' then
+                            null;                       -- refused while Kawari is unlocked
+                        elsif cpu_din = x"00" then
                             unlocked <= '0';
                             seq <= 0;
                         elsif (seq = 0 and cpu_din = x"56") or
@@ -1628,6 +1980,10 @@ begin
                         elsif seq = 2 and cpu_din = x"21" then
                             unlocked <= '1';
                             seq <= 0;
+                            if HAS_KAWARI and unlocked = '0' then
+                                kw_act <= '0';          -- Kawari mode ends (VICE kw_end)
+                                kw_m1  <= x"00";
+                            end if;
                         elsif cpu_din = x"56" then
                             seq <= 1;                   -- a repeated $56 restarts
                         else
@@ -1635,7 +1991,146 @@ begin
                         end if;
                     else
                         seq <= 0;
-                        if unlocked = '1' and in_regs(off) then
+                        if HAS_KAWARI and kw_unl = '1' and in_kw(off) then
+                            -- the Kawari front-end's registers
+                            if off >= 16#3C# then p := 1; else p := 0; end if;
+                            if p = 0 then kf := kw_fl(1 downto 0); else kf := kw_fl(3 downto 2); end if;
+                            case off is
+                                when 16#2F# to 16#32# =>
+                                    kw_ops(off - 16#2F#) <= cpu_din;
+                                when 16#33# =>
+                                    -- 0 UMULT, 1 UDIV, 2 SMULT, 3 SDIV: X6 codes 0, 2, 1, 3
+                                    if HAS_MATH and cpu_din(7 downto 2) = "000000" then
+                                        math_a  <= kw_ops(0) & kw_ops(1);
+                                        math_b  <= kw_ops(2) & kw_ops(3);
+                                        math_go <= '1';
+                                        math_op <= cpu_din(0) & cpu_din(1);
+                                    end if;
+                                when 16#35# | 16#36# =>         -- IDX A/B: the port offsets
+                                    port_ofs(off - 16#35#) <= unsigned(cpu_din);
+                                when 16#37# => kw_m1 <= cpu_din;
+                                when 16#38# => kw_m2 <= cpu_din;
+                                when 16#39# | 16#3C# =>
+                                    port_addr(p)(7 downto 0)   <= unsigned(cpu_din);
+                                    port_addr(p)(17 downto 16) <= "00";
+                                when 16#3A# | 16#3D# =>
+                                    port_addr(p)(15 downto 8)  <= unsigned(cpu_din);
+                                    port_addr(p)(17 downto 16) <= "00";
+                                when 16#3B# | 16#3E# =>
+                                    if off = 16#3B# and kw_fl(3 downto 0) = "1111" then
+                                        -- both functions 3: an operation for the DMA engine
+                                        case cpu_din is
+                                            when x"20" =>       -- 32: keep the blit source
+                                                kb_w  <= unsigned(kw_ops(0)(1 downto 0)) & unsigned(kw_ops(1));
+                                                kb_h  <= unsigned(kw_ops(2)(1 downto 0)) & unsigned(kw_ops(3));
+                                                kb_sp <= port_ofs(0) & port_ofs(1);
+                                                kb_sx <= port_addr(0)(15 downto 0);
+                                                kb_y  <= port_addr(1)(7 downto 0);
+                                                kb_st <= port_addr(1)(15 downto 8);
+                                            when x"01" | x"02" | x"04" | x"08" | x"10" | x"40" =>
+                                                if cpu_din = x"40" and dm_busy = '1' and
+                                                   kw_m1(7 downto 5) /= "010" and kw_m1(7 downto 5) /= "011" and
+                                                   kw_m1(7 downto 5) /= "100" then
+                                                    null;       -- a blit in no blit mode, while busy: dropped
+                                                elsif HAS_DMA then
+                                                    -- it waits here for the engine (one deep)
+                                                    kq_v    <= '1';
+                                                    case cpu_din is
+                                                        when x"01"  => kq_op <= "001";
+                                                        when x"02"  => kq_op <= "010";
+                                                        when x"04"  => kq_op <= "011";
+                                                        when x"08"  => kq_op <= "100";
+                                                        when x"10"  => kq_op <= "101";
+                                                        when others => kq_op <= "110";
+                                                    end case;
+                                                    if cpu_din(7 downto 2) = "000000" then
+                                                        kq_ovl <= kw_fl(5);
+                                                    else
+                                                        kq_ovl <= '0';
+                                                    end if;
+                                                    kq_a    <= port_addr(0)(15 downto 0);
+                                                    kq_b    <= port_addr(1)(15 downto 0);
+                                                    kq_len  <= port_ofs(1) & port_ofs(0);
+                                                    kq_fl   <= kw_ops(0);
+                                                    kq_bank <= vic_bank;
+                                                    kq_m    <= kw_m1(7 downto 5);
+                                                else
+                                                    -- no DMA engine: done at once
+                                                    kw_irqf <= '1';
+                                                    if cpu_din = x"40" then
+                                                        port_addr(1)(15 downto 8) <= (others => '0');
+                                                    else
+                                                        port_ofs <= (others => (others => '0'));
+                                                    end if;
+                                                end if;
+                                            when others =>
+                                                null;
+                                        end case;
+                                    elsif kf = "11" and off = 16#3E# then
+                                        null;                   -- port B in function 3: no write
+                                    elsif kw_fl(5) = '1' then
+                                        -- the overlay file, at the address's low byte
+                                        kla := port_addr(p)(7 downto 0);
+                                        if kla(7 downto 6) = "01" then
+                                            -- palette entries 0-15: 6 bits scaled to 8; the
+                                            -- spare byte as written
+                                            if pend_v = '1' then
+                                                pend_v := '0';
+                                                pc_go  := true;
+                                            end if;
+                                            pw_v := true;
+                                            pw_a := kla(5 downto 0);
+                                            if kla(1 downto 0) = "11" then
+                                                pw_d := cpu_din;
+                                            else
+                                                pw_d := cpu_din(5 downto 0) & cpu_din(5 downto 4);
+                                            end if;
+                                        elsif kla = x"1F" or kla = x"83" or kla = x"84" or kla = x"87" or
+                                              kla = x"88" or kla(7 downto 4) = "1001" then
+                                            null;               -- read-only
+                                        elsif not (sweeping = '1' and sweep_ptr(11 downto 9) = "000") then
+                                            ov_we <= '1';
+                                            ov_wa <= kla;
+                                            ov_wd <= cpu_din;
+                                            if kla = x"85" then kw_cur(7 downto 0)  <= unsigned(cpu_din); end if;
+                                            if kla = x"86" then kw_cur(15 downto 8) <= unsigned(cpu_din); end if;
+                                        end if;
+                                        port_addr(p) <= kw_nxt(p);
+                                    else
+                                        -- VRAM at address + IDX, as Px_ODATA does; then the step
+                                        off := 16#5E# + 2 * p;
+                                        kwd := true;
+                                    end if;
+                                when 16#3F# =>                  -- VIDEO_MEM_FLAGS
+                                    if cpu_din(7) = '1' then
+                                        kw_unl  <= '0';         -- relock
+                                        kw_seq  <= "00";
+                                        kw_irqe <= '0';
+                                        kw_irqf <= '0';
+                                    else
+                                        kw_fl <= cpu_din(6 downto 5) & '0' & cpu_din(3 downto 0);
+                                    end if;
+                                when others =>
+                                    null;                       -- $D034: SPI, nothing
+                            end case;
+                        elsif HAS_KAWARI and off = 16#3F# then
+                            -- locked: the "VIC2" key, refused while VIC-X is unlocked
+                            if unlocked = '1' then
+                                kw_seq <= "00";
+                            elsif (kw_seq = 0 and cpu_din = x"56") or (kw_seq = 1 and cpu_din = x"49") or
+                                  (kw_seq = 2 and cpu_din = x"43") then
+                                kw_seq <= kw_seq + 1;
+                            elsif kw_seq = 3 and cpu_din = x"32" then
+                                kw_unl <= '1';
+                                kw_act <= '1';
+                                kw_seq <= "00";
+                            elsif cpu_din = x"56" then
+                                kw_seq <= "01";
+                            else
+                                kw_seq <= "00";
+                            end if;
+                        end if;
+                        if (unlocked = '1' or kwd) and in_regs(off) then
                             case off is
                                 when 16#48# =>
                                     ctrl(4 downto 0) <= cpu_din(4 downto 0);
@@ -1658,7 +2153,7 @@ begin
                                     if off = 16#4F# or off = 16#5E# then p := 0; else p := 1; end if;
                                     a := port_addr(p);
                                     if off >= 16#5E# then
-                                        a := view_addr(port_addr, port_ofs, p + 2);
+                                        a := view_addr(port_addr, port_ofs, kw_unl, p + 2);
                                     end if;
                                     rgn := region_of(a);
                                     if off >= 16#5E# and not HAS_OFS then
@@ -1713,6 +2208,8 @@ begin
                                     mem_wdata <= cpu_din;
                                     if off < 16#5E# then
                                         port_addr(p) <= stepped(a, port_step(p));
+                                    elsif HAS_KAWARI and kwd then
+                                        port_addr(p) <= kw_nxt(p);
                                     end if;
                                 when 16#5D# | 16#5F# =>
                                     if HAS_OFS then
@@ -1762,11 +2259,74 @@ begin
             end if;
 
             -- reads: decode now, data out two clocks later
-            if vic_cs = '1' and cpu_rd = '1' and unlocked = '1' and cpu_addr(9 downto 8) = "00"
-               and in_regs(to_integer(unsigned(cpu_addr(7 downto 0)))) then
+            if vic_cs = '1' and cpu_rd = '1' and claim_i = '1' then
                 off := to_integer(unsigned(cpu_addr(7 downto 0)));
                 rd_kind <= RD_DIRECT;
                 v := x"FF";
+                kwd := false;
+                if HAS_KAWARI and kw_unl = '1' then
+                    -- the Kawari front-end's registers
+                    if off >= 16#3C# then p := 1; else p := 0; end if;
+                    if p = 0 then kf := kw_fl(1 downto 0); else kf := kw_fl(3 downto 2); end if;
+                    case off is
+                        when 16#2F# => v := math_r(31 downto 24);   -- the result, highest byte first
+                        when 16#30# => v := math_r(23 downto 16);
+                        when 16#31# => v := math_r(15 downto 8);
+                        when 16#32# => v := math_r(7 downto 0);
+                        when 16#33# => v := "0000000" & math_dz;
+                        when 16#34# => v := x"20";                  -- SPI: flash and saves locked
+                        when 16#35# | 16#36# => v := std_logic_vector(port_ofs(off - 16#35#));
+                        when 16#37# => v := kw_m1;
+                        when 16#38# => v := kw_m2;
+                        when 16#39# | 16#3C# => v := std_logic_vector(port_addr(p)(7 downto 0));
+                        when 16#3A# | 16#3D# => v := std_logic_vector(port_addr(p)(15 downto 8));
+                        when 16#3B# | 16#3E# =>
+                            if kw_fl(5) = '1' then
+                                -- the overlay file, at the address's low byte
+                                kla := port_addr(p)(7 downto 0);
+                                rd_kind   <= RD_PORT;
+                                rd_region <= REG_PALLO;     -- rd_pal, unless in the RAM
+                                if kla(7 downto 6) = "01" then
+                                    -- palette entries 0-15: 8 bits >> 2; the spare byte
+                                    if pend_v = '1' then
+                                        pend_v := '0';
+                                        pc_go  := true;
+                                        kpb := pl_stk;
+                                    else
+                                        kpb := pl_cpu;
+                                    end if;
+                                    if kla(1 downto 0) /= "11" then
+                                        kpb := "00" & kpb(7 downto 2);
+                                    end if;
+                                    rd_pal <= kpb;
+                                else
+                                    case to_integer(kla) is
+                                        when 16#1F# => rd_pal <= "000000" & kw_chip;
+                                        when 16#83# => rd_pal <= x"01";     -- version 1.16
+                                        when 16#84# => rd_pal <= x"10";
+                                        when 16#87# => rd_pal <= x"8A";     -- CAP_LO
+                                        when 16#88# => rd_pal <= x"00";
+                                        when 16#90# => rd_pal <= x"56";     -- "VICX"
+                                        when 16#91# => rd_pal <= x"49";
+                                        when 16#92# => rd_pal <= x"43";
+                                        when 16#93# => rd_pal <= x"58";
+                                        when 16#94# to 16#9F# => rd_pal <= x"00";
+                                        when others =>
+                                            rd_region <= REG_OVL;
+                                            ov_ra     <= kla;
+                                    end case;
+                                end if;
+                                port_addr(p) <= kw_nxt(p);
+                            else
+                                -- VRAM at address + IDX, as Px_ODATA does; then the step
+                                off := 16#5E# + 2 * p;
+                                kwd := true;
+                            end if;
+                        when others =>                      -- VIDEO_MEM_FLAGS
+                            v := '0' & kw_fl(6 downto 5) & '0' & kw_fl(3 downto 0);
+                    end case;
+                end if;
+                if unlocked = '1' or kwd then
                 case off is
                     when 16#40# => v := x"56";
                     when 16#41# => v := x"58";
@@ -1794,7 +2354,7 @@ begin
                         if off = 16#4F# or off = 16#5E# then p := 0; else p := 1; end if;
                         a := port_addr(p);
                         if off >= 16#5E# then
-                            a := view_addr(port_addr, port_ofs, p + 2);
+                            a := view_addr(port_addr, port_ofs, kw_unl, p + 2);
                         end if;
                         rgn := region_of(a);
                         if off >= 16#5E# and not HAS_OFS then
@@ -1803,9 +2363,9 @@ begin
                         if rgn = REG_PALLO and pend_v = '1' then
                             pend_v := '0';
                             pc_go  := true;
-                            rd_pal <= stock_byte(stock_rgb, to_integer(a(5 downto 0)));
+                            rd_pal <= pl_stk;     -- (pl_cpa is a's bits 5-0 here)
                         elsif pend_v = '1' then
-                            rd_pal <= stock_byte(stock_rgb, to_integer(a(5 downto 0)));
+                            rd_pal <= pl_stk;     -- (pl_cpa is a's bits 5-0 here)
                         else
                             rd_pal <= pl_cpu;
                         end if;
@@ -1831,6 +2391,8 @@ begin
                         mem_raddr <= a;
                         if off < 16#5E# then
                             port_addr(p) <= stepped(a, port_step(p));
+                        elsif HAS_KAWARI and kwd then
+                            port_addr(p) <= kw_nxt(p);
                         end if;
                     when 16#54# to 16#59# => v := win(off - 16#54#);
                     when 16#5A# => v := dm_busy & "0000000";   -- DMA_CMD: bit 7 busy
@@ -1854,6 +2416,7 @@ begin
                     when 16#6A# => v := x"00";          -- STATUS2: no bits defined yet
                     when others => v := x"FF";          -- reserved, and $D06F
                 end case;
+                end if;
                 rd_val <= v;
             end if;
 
@@ -1866,7 +2429,86 @@ begin
                 dval := x"FF";
                 case dm_st is
                     when DM_IDLE =>
-                        null;
+                        -- (Kawari) the operation waiting, as a descriptor in
+                        -- slot 4 (VICE's kw_dma), straight into the fields
+                        if HAS_KAWARI and kq_v = '1' and dm_busy = '0' then
+                            kq_v     <= '0';
+                            dm_busy  <= '1';
+                            dm_kw    <= '1';
+                            dm_list  <= '0';
+                            dm_n     <= 4;
+                            dm_ran   <= (others => '0');
+                            dm_irqp  <= '0';
+                            if kq_op = "110" then dm_kblit <= '1'; else dm_kblit <= '0'; end if;
+                            dm_ovl   <= kq_ovl;
+                            dsc_op   <= x"00";                  -- copy
+                            dsc_sp   <= x"05";                  -- VRAM to VRAM
+                            dsc_src  <= resize(kq_b, 24);       -- port B's address
+                            dsc_dst  <= resize(kq_a, 24);       -- to port A's
+                            dsc_w    <= kq_len;                 -- IDX B:A
+                            dsc_h    <= (others => '0');
+                            dsc_ss   <= (others => '0');
+                            dsc_ds   <= (others => '0');
+                            dsc_fill <= std_logic_vector(kq_b(7 downto 0));
+                            dsc_tr   <= (others => '0');
+                            dsc_pm   <= (others => '0');
+                            dsc_spx  <= (others => '0');
+                            dsc_dpx  <= (others => '0');
+                            case kq_op is
+                                when "010" =>                   -- backwards
+                                    dsc_sp <= x"85";
+                                when "011" =>                   -- fill at port A's address
+                                    dsc_op <= x"01";
+                                    dsc_sp <= x"04";
+                                when "100" =>                   -- C64 RAM (VIC bank) to VRAM
+                                    dsc_sp  <= x"04";
+                                    dsc_src <= resize(unsigned(kq_bank) & kq_b(13 downto 0), 24);
+                                when "101" =>                   -- VRAM to C64 RAM (VIC bank)
+                                    dsc_sp  <= x"01";
+                                    dsc_dst <= resize(unsigned(kq_bank) & kq_a(13 downto 0), 24);
+                                when "110" =>
+                                    -- blit: PIXCOPY at the mode's depth, 4-bit for 010
+                                    -- and 100, 2-bit for 011, else nothing
+                                    if kq_m = "011" then kdep := "01"; else kdep := "10"; end if;
+                                    ksx := kb_sx;
+                                    kdx := kq_a;
+                                    kdp := kq_len(7 downto 0) & kq_len(15 downto 8);   -- IDX A:B
+                                    if kdep = "01" then
+                                        ksx := shift_right(ksx, 2);
+                                        kdx := shift_right(kdx, 2);
+                                    else
+                                        ksx := shift_right(ksx, 1);
+                                        kdx := shift_right(kdx, 1);
+                                    end if;
+                                    dsc_op  <= x"07";
+                                    dsc_sp  <= x"15";           -- VRAM to VRAM, 2D
+                                    dsc_src <= resize(kb_sp + kb_y * kb_st + ksx, 24);
+                                    dsc_dst <= resize(kdp + kq_b(7 downto 0) * kq_b(15 downto 8) + kdx, 24);
+                                    dsc_w   <= resize(kb_w, 16);
+                                    dsc_h   <= resize(kb_h, 16);
+                                    dsc_ss  <= resize(kb_st, 16);
+                                    dsc_ds  <= resize(kq_b(15 downto 8), 16);
+                                    if kq_fl(3) = '1' then      -- transparency: copy, skip index
+                                        dsc_pm <= "000100" & kdep;
+                                        dsc_tr <= "0000" & kq_fl(7 downto 4);
+                                    else
+                                        dsc_pm <= "0000" & kq_fl(1 downto 0) & kdep;
+                                    end if;
+                                    if kdep = "01" then
+                                        dsc_spx <= "000000" & std_logic_vector(kb_sx(1 downto 0));
+                                        dsc_dpx <= "000000" & std_logic_vector(kq_a(1 downto 0));
+                                    else
+                                        dsc_spx <= "0000000" & kb_sx(0);
+                                        dsc_dpx <= "0000000" & kq_a(0);
+                                    end if;
+                                    if kq_m /= "010" and kq_m /= "011" and kq_m /= "100" then
+                                        dsc_w <= (others => '0');   -- no blit mode: nothing
+                                    end if;
+                                when others =>
+                                    null;
+                            end case;
+                            dm_st <= DM_START;
+                        end if;
 
                     when DM_START =>
                         pixop := HAS_PIX and (dsc_op = x"07" or dsc_op = x"08");
@@ -2269,7 +2911,22 @@ begin
                     when DM_NEXT =>
                         dm_c64 <= '0';
                         dn := dm_n;
-                        if HAS_LIST and dm_list = '1' then
+                        if HAS_KAWARI and dm_kw = '1' then
+                            -- a Kawari operation ends: $D019 bit 4; unless another
+                            -- waits, IDX A/B read 0 (a blit: port B's high byte)
+                            dm_busy <= '0';
+                            dm_kw   <= '0';
+                            dm_ovl  <= '0';
+                            kw_irqf <= '1';
+                            if kq_v = '0' then
+                                if dm_kblit = '1' then
+                                    port_addr(1)(15 downto 8) <= (others => '0');
+                                else
+                                    port_ofs <= (others => (others => '0'));
+                                end if;
+                            end if;
+                            dm_st <= DM_IDLE;
+                        elsif HAS_LIST and dm_list = '1' then
                             -- the next entry, unless 4096 have run
                             dm_la <= dm_la + 32;
                             dm_lc <= dm_lc + 1;
@@ -2428,6 +3085,9 @@ begin
                                 pw_v := true;
                                 pw_a := dm_t(5 downto 0);
                                 pw_d := dval;
+                                if HAS_KAWARI and dm_ovl = '1' and dm_t(1 downto 0) /= "11" then
+                                    pw_d := dval(5 downto 0) & dval(5 downto 4);    -- 6 bits to 8
+                                end if;
                             when others =>
                                 null;
                         end case;
@@ -2472,9 +3132,12 @@ begin
 
             -- start of a raster line: latch CTRL and the layer order (the
             -- layers take their own setups)
+            -- (with the Kawari front-end's overrides: ctrl_eff, ord_eff, and no
+            -- wide window in Kawari mode)
             if line_start = '1' then
-                line_ctrl <= ctrl;
-                line_pos  <= order_pos(s_order);
+                line_ctrl <= ctrl_eff;
+                line_hide <= kw_lay;
+                line_pos  <= order_pos(ord_eff);
                 l_left    <= c_left;
                 l_right   <= c_right;
                 line_in   <= in_win;
@@ -2482,6 +3145,10 @@ begin
             if frame_start = '1' then
                 if s_wide(2) > 35 then f_top <= to_unsigned(35, 6); else f_top <= s_wide(2)(5 downto 0); end if;
                 if s_wide(3) > 37 then f_bot <= to_unsigned(37, 6); else f_bot <= s_wide(3)(5 downto 0); end if;
+                if HAS_KAWARI and kw_act = '1' then
+                    f_top <= (others => '0');
+                    f_bot <= (others => '0');
+                end if;
             end if;
 
             -- the sprite engine's results into the register space, in clocks
@@ -2520,8 +3187,8 @@ begin
             -- flight), unless a write or a port fetch is waiting.
             needp := false;
             for q in 0 to NVIEW - 1 loop
-                if region_of(view_addr(port_addr, port_ofs, q)) = REG_VRAM and
-                   not has_blk(bv, ba, q, view_addr(port_addr, port_ofs, q)) then
+                if region_of(view_addr(port_addr, port_ofs, kw_unl, q)) = REG_VRAM and
+                   not has_blk(bv, ba, q, view_addr(port_addr, port_ofs, kw_unl, q)) then
                     needp := true;
                 end if;
             end loop;
@@ -2541,14 +3208,14 @@ begin
                 else
                     issued := needp and rqn > 0;    -- a port fetch waits: nothing else goes
                     for q in 0 to NVIEW - 1 loop
-                        if rqn = 0 and region_of(view_addr(port_addr, port_ofs, q)) = REG_VRAM and
-                           not has_blk(bv, ba, q, view_addr(port_addr, port_ofs, q)) then
-                            f_blk   <= view_addr(port_addr, port_ofs, q)(16 downto 3);
+                        if rqn = 0 and region_of(view_addr(port_addr, port_ofs, kw_unl, q)) = REG_VRAM and
+                           not has_blk(bv, ba, q, view_addr(port_addr, port_ofs, kw_unl, q)) then
+                            f_blk   <= view_addr(port_addr, port_ofs, kw_unl, q)(16 downto 3);
                             cur_k   <= K_PORT;
                             pf_busy <= '1';
                             stale_v := '0';
                             addr_r  <= std_logic_vector(to_unsigned(VRAM_BASE, 25) +
-                                       resize(view_addr(port_addr, port_ofs, q)(16 downto 3) & "000", 25));
+                                       resize(view_addr(port_addr, port_ofs, kw_unl, q)(16 downto 3) & "000", 25));
                             we_r    <= '0';
                             req_r   <= '1';
                             eng     <= E_RREQ;
@@ -2630,6 +3297,7 @@ begin
                         when REG_REGS  => dout <= regs_q;
                         when REG_PALLO => dout <= rd_pal2;
                         when REG_ZERO  => dout <= x"00";
+                        when REG_OVL   => dout <= ov_q;
                         when others    => dout <= x"FF";
                     end case;
                 when RD_NONE => null;
@@ -2659,6 +3327,29 @@ begin
                 regs_we   <= '0';
                 rd_kind   <= RD_NONE;
                 line_ctrl <= (others => '0');
+                line_hide <= '0';
+                -- the Kawari front-end: locked, Kawari mode off, its registers 0
+                kw_unl    <= '0';
+                kw_seq    <= "00";
+                kw_act    <= '0';
+                kw_ops    <= (others => (others => '0'));
+                kw_m1     <= (others => '0');
+                kw_m2     <= (others => '0');
+                kw_fl     <= (others => '0');
+                kw_irqf   <= '0';
+                kw_irqe   <= '0';
+                kw_d018   <= '0';
+                kw_d021   <= (others => '0');
+                kw_cur    <= (others => '0');
+                kb_w      <= (others => '0');
+                kb_h      <= (others => '0');
+                kb_sp     <= (others => '0');
+                kb_sx     <= (others => '0');
+                kb_y      <= (others => '0');
+                kb_st     <= (others => '0');
+                kq_v      <= '0';
+                dm_kw     <= '0';
+                dm_ovl    <= '0';
                 l_set     <= (others => (others => '0'));
                 s_order   <= (others => '0');
                 s_wide    <= (others => (others => '0'));
@@ -2787,7 +3478,7 @@ begin
 
             -- CTRL for this line: the first pixel comes with the latch
             if line_start = '1' then
-                lc := ctrl;
+                lc := ctrl_eff;
             else
                 lc := line_ctrl;
             end if;

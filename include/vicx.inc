@@ -177,6 +177,7 @@ VICX_LMODE_EXT     = $60        ; v2: bits 5-6 extended mode; 00 the mode in bit
 VICX_LMODE_BITMAP2 = $20        ; v2 (X2): 2-bit bitmap, four pixels a byte, left in bits 7-6; bits 0-2 ignored, write 0
 VICX_LMODE_TEXT    = $40        ; v2 (X3): text layer, 8x8 cells; bits 0-2 ignored, write 0
 VICX_LMODE_BITMAP1 = $60        ; v2 (X3): 1-bit bitmap, eight pixels a byte, left in bit 7; bits 0-2 ignored, write 0
+VICX_LMODE_TEXTSWAP = $01       ; v2 (X3) text: the two character sets swapped (decided 2026-11-30)
 VICX_LMODE_HIRES   = $80        ; v2 (X1): 640 across, two pixels per C64 pixel; 4-bit bitmaps, 4-bit 16x16 tiles and the extended modes (8-bit and 8x8 tiles: reserved)
 
 ; Text attribute byte (v2, X3), as in Kawari's text mode
@@ -314,6 +315,40 @@ VICX_S_GROUP    = $10           ; multiply by the 4-bit group mask
 VICX_S_8BIT     = $10           ; in VICX_S_ATTR
 VICX_S_DOUBLE   = $20
 
+; --- Kawari front-end (v2, CAP_FEAT bit 6; notes/v2-plan.md section 8) ---
+; VIC-II Kawari's registers, at $D02F-$D03F only while the front-end is
+; unlocked ("VIC2" at $D03F).  Names as in Kawari's REGISTERS.md.
+KW_OP1_HI       = $D02F         ; maths operand 1 high / result bits 31-24
+KW_OP1_LO       = $D030         ; operand 1 low / result bits 23-16
+KW_OP2_HI       = $D031         ; operand 2 high / result bits 15-8
+KW_OP2_LO       = $D032         ; operand 2 low / result bits 7-0
+KW_OPER         = $D033         ; write: 0 UMULT 1 UDIV 2 SMULT 3 SDIV; read: bit 0 divide by zero
+KW_SPI          = $D034         ; reads $20 here: flash and saves locked
+KW_IDX_A        = $D035         ; port A index; DMA length low; blit pointer high
+KW_IDX_B        = $D036         ; port B index; DMA length high; blit pointer low
+KW_VMODE1       = $D037         ; bits 0-2 character base, 3 allow badlines, 4 hires, 5-7 mode
+KW_VMODE2       = $D038         ; bits 0-3 matrix base, 4-7 colour base
+KW_A_LO         = $D039         ; port A address
+KW_A_HI         = $D03A
+KW_A_VAL        = $D03B         ; port A data; with both ports in DMA: start an operation
+KW_B_LO         = $D03C
+KW_B_HI         = $D03D
+KW_B_VAL        = $D03E
+KW_FLAGS        = $D03F         ; VIDEO_MEM_FLAGS; while locked the "VIC2" key
+KW_F_INC_A      = $01
+KW_F_DEC_A      = $02
+KW_F_INC_B      = $04
+KW_F_DEC_B      = $08
+KW_F_DMA        = $0F           ; both ports in DMA
+KW_F_OVERLAY    = $20           ; port data reaches the overlay file
+KW_F_RELOCK     = $80
+KW_IRQ_DMA      = $10           ; $D019/$D01A bit 4, while unlocked
+KW_OV_PALETTE   = $40           ; overlay: 16 x R, G, B, spare (6 bits)
+KW_OV_VERSION   = $83           ; major, minor
+KW_OV_CURSOR    = $85           ; cursor: VMEM address of the matrix cell
+KW_OV_CAP       = $87
+KW_OV_VARIANT   = $90
+
 ; --- Macros -------------------------------------------------------------
 
 ; Unlock VIC-X. Run with interrupts disabled so nothing writes in between.
@@ -324,6 +359,18 @@ VICX_S_DOUBLE   = $20
         sta VICX_UNLOCK
         lda #VICX_KEY3
         sta VICX_UNLOCK
+.endmacro
+
+; Unlock the Kawari front-end.
+.macro KW_UNLOCK_SEQ
+        lda #86
+        sta KW_FLAGS
+        lda #73
+        sta KW_FLAGS
+        lda #67
+        sta KW_FLAGS
+        lda #50
+        sta KW_FLAGS
 .endmacro
 
 .macro VICX_LOCK_SEQ

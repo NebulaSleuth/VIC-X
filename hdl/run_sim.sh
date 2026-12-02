@@ -8,7 +8,9 @@
 # block RAM, then with external VRAM behind a memory model: step 1 at C64
 # speed against random waits, step 2 against the SDRAM controller's slots,
 # also with the REU holding its slot, and with the DMA engine copying all
-# frame long while the window starts early in the line.
+# frame long while the window starts early in the line.  The Kawari
+# front-end's testbench runs with it and without it, and four others run
+# again with it built (CAP_FEAT bit 6) and locked.
 set -e
 cd "$(dirname "$0")"
 mkdir -p build
@@ -59,4 +61,12 @@ run tb_vicx_wide -gEXT=true
 run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=16
 run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=40
 run tb_vicx_v2 -gNOBADL=false
+# the Kawari front-end: left out, and built but locked under the others
+run tb_vicx_kawari -gKW=false
+run tb_vicx_kawari -gGAP=128
+run tb_vicx_v2 -gKW=true
+run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=40 -gKW=true
+run tb_vicx_dma -gPIX=true -gKW=true
+run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true -gTEXT=true -gKW=true
+run tb_vicx_wide -gEXT=true -gKW=true
 exit $status

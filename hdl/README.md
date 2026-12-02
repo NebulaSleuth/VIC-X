@@ -15,7 +15,9 @@ checked in GHDL against the same behaviour as the VICE fork.
 | `tb/tb_vicx_step4.vhd` | step 4: sprites over two layers, the order with behind sprites, limits, collision list and IRQ after each frame |
 | `tb/tb_vicx_wide.vhd` | the wide window: edges per line and per frame, border pixels as background, sprites and layers from the widened corner |
 | `tb/tb_vicx_dma.vhd` | DMA engine testbench: each transfer also run on a reference that follows VICE's `dma_run`, memories compared; also the XRAM window decode |
-| `run_sim.sh` | analyse, elaborate and run every testbench in `tb/`; steps 1 and 2 also with external VRAM |
+| `tb/tb_vicx_v2.vhd` | v2: capabilities, port offsets (X7), the maths unit (X6), CTRL bit 5 and `vic_nobadl` (X8) |
+| `tb/tb_vicx_kawari.vhd` | v2 step 10, the Kawari front-end (CAP_FEAT bit 6), after conformance tests k01-k07: the key and decode, ports, IDX and the overlay, the maths layout, bitmap and text lines captured off `rgb_out`, the palette mapping, `vic_hidegfx`, DMA with the queue and done report, the IRQ bits, the blit; with `-gKW=false` the build without it |
+| `run_sim.sh` | analyse, elaborate and run every testbench in `tb/`; steps 1 and 2 also with external VRAM; the Kawari testbench with and without the front-end, and the v2, DMA, step 2 and wide-window testbenches again with it built (`-gKW=true`) |
 | `sdram-vram-plan.md` | VRAM in the MiSTer's SDRAM: design, bandwidth, status |
 | `synth_xc7.sh` | Artix-7 (xc7) resource count for each block with GHDL + Yosys (see "On Artix-7" below) |
 | `vivado_xc7.tcl` | the same in Vivado, placed and routed, with timing |
@@ -124,6 +126,17 @@ flip-flops): one CTRL bit, inside Yosys's noise. The rest of X8 is in the
 host's VIC-II (a gate on its badline condition and on its graphics
 pixels, `video_vicII_656x.vhd` in the MiSTer core), outside these counts. A layer in an extended mode (mode bits 5-6) that the build does not
 have draws nothing.
+
+The Kawari front-end (CAP_FEAT bit 6, v2 step 10; needs X7) measured the
+same way, as the full build with CAP_FEAT `$5F` less `$1F` (Yosys,
+2026-11-30): the `vicx` block grows from 6,637 to 7,769 LUTs and 328 to
+376 LUT RAM (the 256-byte overlay file), 2,721 to 2,990 flip-flops, and 5
+to 7 DSPs (the blit's two 8x8 row offsets); the layers and the sprite
+engine move by Yosys's noise only (the whole build 16,612 to 18,125 LUTs
+with LUT RAM). Most of it is the register decode and read mux, the
+descriptor it builds for the DMA engine (with the operation waiting, 65
+flip-flops, and the blit source, 68), and the layer 0 setup muxed in at
+the line latch. The text layers' swapped-sets bit (mode bit 0) is a gate.
 
 Vivado's own per-block report (`util_hier.txt`) moves logic across block
 edges as it optimises, by several hundred LUTs between builds of the same

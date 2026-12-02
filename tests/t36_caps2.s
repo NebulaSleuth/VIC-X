@@ -7,8 +7,8 @@
 ;
 ; Values in the VICE model: CAP_FEAT2 $FF (X1 hires layers, X2 2-bit bitmaps, X3 text
 ; layers, X4 opaque colour 0, X5 pixel blitter, X6 maths unit, X7 port offsets and X8
-; no badlines), CAP_FEAT bits 5-6 clear (bit 5
-; reserved, no Kawari front-end), STATUS2 $00.
+; no badlines), CAP_FEAT bit 5 clear (reserved) and bit 6 set (the Kawari
+; front-end, k01), STATUS2 $00.
 ;
 ; RUN: -vicx
 
@@ -18,12 +18,12 @@
 main:
         VICX_UNLOCK_SEQ
 
-        ; CAP_FEAT bit 7: CAP_FEAT2 is valid; bit 5 (reserved) and bit 6 clear
+        ; CAP_FEAT bit 7: CAP_FEAT2 is valid; bit 5 (reserved) clear
         lda VICX_CAP_FEAT
         and #VICX_FEAT_FEAT2
         EXPECT_A VICX_FEAT_FEAT2, 2
         lda VICX_CAP_FEAT
-        and #$20 | VICX_FEAT_KAWARI
+        and #$20
         EXPECT_A $00, 3
 
         ; CAP_FEAT2, read-only

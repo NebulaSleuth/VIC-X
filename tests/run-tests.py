@@ -174,7 +174,7 @@ def main():
     env = dict(os.environ)
     env["PATH"] = opts.dlldir + os.pathsep + env.get("PATH", "")
 
-    tests = sorted(HERE.glob("t[0-9][0-9]_*.s"))
+    tests = sorted(HERE.glob("t[0-9][0-9]_*.s")) + sorted(HERE.glob("k[0-9][0-9]_*.s"))   # k: the Kawari front-end
     if opts.filters:
         tests = [t for t in tests if any(f in t.stem for f in opts.filters)]
 
