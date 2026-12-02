@@ -73,10 +73,14 @@ Each: what was expected, what happened, how to see it, and whose it is.
   from column to column, worst on near walls.
 - See: any wall close up in Dume; `tools/dume_model.py demos/build 579 211
   151.4` with and without `--fraction` shows it and its fix side by side.
-- Fix under way: a start fraction for Y (+28) and X (+29) in the reserved
-  descriptor bytes, CAP_BLIT bit 6 (branch `claude/scaled-start-fraction-*`:
-  HDL, conformance test, VICE fork). Dume writes the Y fraction when the
-  bit is set. The TRX64 port and the spec page need it too.
+- Fixed on branches, not yet merged: a start fraction for Y (+28) and X
+  (+29) in the reserved descriptor bytes, CAP_BLIT bit 6 (VIC-X branch
+  `claude/scaled-start-fraction-46f42c`, commit 940f3f3: HDL, simulation,
+  conformance test t36; VICE fork branch `vicx-scaled-fraction`, commit
+  098319b17). Dume writes the Y fraction when the bit is set: on that VICE
+  build its records match the model's (`--fraction`) and the near-wall
+  view of the camera path draws straight texture lines where the v1 build
+  zig-zags. The TRX64 port and the spec page still need it.
 
 ### 2. Scaled copy cannot wrap the source (spec)
 - Expected: a 128-texel texture repeated down a 300-unit wall.
@@ -167,6 +171,9 @@ Each: what was expected, what happened, how to see it, and whose it is.
   the mixed 8-bit output. Dume's records were checked in VICE instead.
 
 ### 13. VICE differs from the board (emulator)
+- The fork's main checkout (`D:\Reposice-vicx`) is on its `vicx-v2`
+  branch, so `build.py --check` and these runs used a v2 emulator; v1 code
+  runs the same there, but a v1-only check needs a v1 build.
 - No turbo (known), so frame rates there are the 1 MHz ones.
 - DMA from C64 RAM takes longer than on the C64U (issue 6: 6.6 ms against
   2.4 ms for the same scatter at 1 MHz).
