@@ -103,8 +103,25 @@ def palette():
     return pal
 
 
+# Floor rows are banded by distance.  A row's phase is int(GRID_K / d) mod
+# 8, so one row spans GRID_K / d**2 phases: near the viewer less than one,
+# and the lines are sharp; far off several, and a row's phase stands for a
+# stretch of floor where lines come and go, so it would flicker as the lit
+# phase moves.  The bands start where a row spans about 2.1, 1.4, 1.0, 0.7
+# and 0.5 phases, and the lines fade out toward the far ones: the far floor
+# is haze with only the converging lines, which never move.
+GRID_K = 2600
+BAND_D = [36, 44, 51, 60, 72]               # first row (d) of bands 1-5
+BAND_LINE = [0.0, 0.12, 0.3, 0.55, 0.8, 1.0]
+
+
+def band(d):
+    return sum(d >= b for b in BAND_D)
+
+
 def grid_colour(f, lit):
-    return ramp(LINE, f / 5) if lit else ramp(FLOOR, f / 5)
+    floor = ramp(FLOOR, f / 5)
+    return lerp(floor, ramp(LINE, f / 5), BAND_LINE[f]) if lit else floor
 
 
 def logo_final(k):
@@ -225,8 +242,8 @@ def picture():
                 pix[y * W + x] = rim if y == HZ - h else body
     for y in range(HZ, H):                           # the floor
         d = y - HZ + 1
-        f = min(5, d * 6 // (H - HZ + 1))
-        p = int(2600 / d) % 8
+        f = band(d)
+        p = int(GRID_K / d) % 8
         e = 198 if d == 1 else 199 if d == 2 else 144 + f * 8 + p
         pix[y * W:(y + 1) * W] = bytes([e]) * W
         if d <= 2:
