@@ -40,7 +40,7 @@ CHECKCOORD = [(3, 0, 2, 1), (3, 0, 2, 0), (3, 1, 2, 0), None, (2, 0, 2, 1), None
 
 
 class Engine:
-    def __init__(self, build, use_float=False):
+    def __init__(self, build, use_float=False, fraction=False):
         self.x = open(os.path.join(build, "dume_xram.bin"), "rb").read()
         self.info = json.load(open(os.path.join(build, "dume_map.json")))
         self.ram = bytearray(65536)
@@ -48,6 +48,7 @@ class Engine:
             self.ram[c64:c64 + n] = self.x[xoff:xoff + n]
         self.s = self.info["syms"]
         self.fl = use_float
+        self.frac = fraction            # the build takes scaled-copy start fractions (+28)
         self.buf = 0
 
     # --- RAM access -----------------------------------------------------------
@@ -100,7 +101,7 @@ class Engine:
         self.ceilclip = [-1] * W
         self.floorclip = [H] * W
         self.frec = []                  # fill records: [dst0 dst1 dst2 0 w 0 h], value
-        self.prec = []                  # piece records: [src0 src1 src2 0 dst0 dst1 dst2 0 1 0 h], step
+        self.prec = []                  # piece records: [src0 src1 src2 0 dst0 dst1 dst2 0 1 0 h], step, fraction
         base = BUF[self.buf]
         self.frec.append([bytearray([base & 255, base >> 8, base >> 16, 0, 160, 0, 100]), self.bg[0]])
         b2 = base + 100 * W
@@ -382,13 +383,17 @@ class Engine:
             return
         t = self.tex(tid)
         # half-texel (8.8) at row y1: tm * 128 + (y1 - 100) * istep, exactly
-        t0 = (tm * 128 + (y1 - 100) * istep) >> 8
+        t8 = tm * 128 + (y1 - 100) * istep
+        t0 = t8 >> 8
+        frac = t8 & 255 if self.frac else 0
+        if t0 < 0 or t0 > t["collen"] - 1:
+            frac = 0
         t0 = max(0, min(t["collen"] - 1, t0))
         col = (u >> 1) & t["wmask"]
         src = t["addr"] + shade * t["stride"] + col * t["collen"] + t0
         d = BUF[self.buf] + y1 * W + c
         self.prec.append([bytearray([src & 255, (src >> 8) & 255, src >> 16, 0,
-                                     d & 255, (d >> 8) & 255, d >> 16, 0, 1, 0, y2 - y1 + 1]), istep])
+                                     d & 255, (d >> 8) & 255, d >> 16, 0, 1, 0, y2 - y1 + 1]), istep, frac])
 
     # --- VIC-X: the scatter and the two lists --------------------------------------
     def draw(self, frec, prec):
@@ -398,10 +403,10 @@ class Engine:
             o = FLIST + 32 * i
             vram[o + 6:o + 13] = r
             vram[o + 18] = v
-        for i, (r, st) in enumerate(prec):              # +2-+12 and +26-+27
+        for i, (r, st, fr) in enumerate(prec):          # +2-+12 and +26-+28
             o = PLIST + 32 * i
             vram[o + 2:o + 13] = r
-            vram[o + 26:o + 28] = bytes([st & 255, st >> 8])
+            vram[o + 26:o + 29] = bytes([st & 255, st >> 8, fr])
         for i in range(len(frec)):
             o = FLIST + 32 * i
             dst = vram[o + 6] | vram[o + 7] << 8 | vram[o + 8] << 16
@@ -413,9 +418,9 @@ class Engine:
             o = PLIST + 32 * i
             src = vram[o + 2] | vram[o + 3] << 8 | vram[o + 4] << 16
             dst = vram[o + 6] | vram[o + 7] << 8 | vram[o + 8] << 16
-            h, step = vram[o + 12], vram[o + 26] | vram[o + 27] << 8
+            h, step, fr = vram[o + 12], vram[o + 26] | vram[o + 27] << 8, vram[o + 28]
             for y in range(h):
-                v = self.x[src + ((y * step) >> 8)]
+                v = self.x[src + ((fr + y * step) >> 8)]
                 if v != trans:
                     vram[dst + y * W] = v
         b = BUF[self.buf]
@@ -428,8 +433,9 @@ def main():
     ap.add_argument("view", nargs="*", type=float)
     ap.add_argument("-o", default=None)
     ap.add_argument("--float", action="store_true")
+    ap.add_argument("--fraction", action="store_true", help="a build with scaled-copy start fractions")
     args = ap.parse_args()
-    e = Engine(args.build, args.float)
+    e = Engine(args.build, args.float, args.fraction)
     if args.view:
         x, y, a = args.view
         ang = int(a * 65536 / 360) & 0xFFFF

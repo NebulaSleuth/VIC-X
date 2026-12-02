@@ -33,6 +33,9 @@
 ; at 1 MHz and with the Ultimate's turbo at $D031 = $0F and $8F, and the
 ; timings are left at RESULTS for reading back (see notes/dume-issues.md).
 
+.ifndef VICX_BLIT_FRACTION
+VICX_BLIT_FRACTION = $40        ; CAP_BLIT bit 6: scaled copy start fractions at +28, +29
+.endif
 NEED_XRAM_MB = 2
 NEED_FEAT    = VICX_FEAT_BITMAP | VICX_FEAT_BLITTER
 CPU_TEXT     = $0400 + 0 * 40 + 32  ; top row, right
@@ -61,8 +64,8 @@ MAXP    = 448                   ; piece records a frame
 PREC    = $4400                 ; piece records, 11 bytes: descriptor +2-+12
 FREC    = PREC + MAXP * 11      ; fill records, 7 bytes: +6-+12
 .assert FREC + MAXF * 7 <= $6000, error, "records run into the RAM image"
-PSTEP   = $F700                 ; the pieces' Y steps, 2 bytes: +26-+27
-FVAL    = PSTEP + MAXP * 2      ; the fills' values: +18
+PSTEP   = $F700                 ; the pieces' Y steps and start fractions: +26-+28
+FVAL    = PSTEP + MAXP * 3      ; the fills' values: +18
 .assert MAP_RAM1_C64 + MAP_RAM1_LEN <= PSTEP, error, "the RAM image runs into the steps"
 .assert FVAL + MAXF <= $FFF0, error, "records run into the vectors"
 RESULTS = $CF00                 ; benchmark results, read back over REST
@@ -225,6 +228,11 @@ main:
         ldy #>msg_noblit
         jmp demo_fail
 :
+        lda VICX_CAP_BLIT               ; start fractions: where the build has them
+        and #VICX_BLIT_FRACTION
+        beq :+
+        lda #$FF
+:       sta fracmask
         jsr setup
         jsr bench
         jmp play
@@ -407,7 +415,7 @@ setup:
         DMA_DESC 0, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, FREC, FLIST + 6, 7, 0, 7, 32, 0, 0, 1
         DMA_DESC 1, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, FVAL, FLIST + 18, 1, 0, 1, 32, 0, 0, 2
         DMA_DESC 2, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, PREC, PLIST + 2, 11, 0, 11, 32, 0, 0, 3
-        DMA_DESC 3, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, PSTEP, PLIST + 26, 2, 0, 2, 32, 0, 0, VICX_DMA_NONE
+        DMA_DESC 3, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, PSTEP, PLIST + 26, 3, 0, 3, 32, 0, 0, VICX_DMA_NONE
         ; layer 0: 8-bit bitmap, double-width pixels, 160 bytes a line
         LAYER_SET VICX_LAYER0, VICX_LMODE_BITMAP8 | VICX_LMODE_DOUBLE, 0, BUF0, 0, 0, 0, 160, 0
         lda #VICX_CTRL_L0 | VICX_CTRL_BGTRANS
@@ -3634,6 +3642,8 @@ piece:  PCOUNT 4
         clc
         lda mr
         adc tc_tm0,x
+        and fracmask
+        sta pfrac                       ; the first texel's fraction (if the build has them)
         lda mr + 1
         adc tc_tm1,x
         sta t0
@@ -3644,6 +3654,7 @@ piece:  PCOUNT 4
         lda #0
         sta t0
         sta t1
+        sta pfrac
 :       lda t0                          ; > collen - 1: hold
         cmp tc_m0,x
         lda t1
@@ -3653,6 +3664,8 @@ piece:  PCOUNT 4
         sta t0
         lda tc_m1,x
         sta t1
+        lda #0
+        sta pfrac
 :       ; shade * stride (cached per slot)
         lda shade
         cmp tc_sh,x
@@ -3758,6 +3771,9 @@ piece:  PCOUNT 4
         iny
         lda istep + 1
         sta (psp),y
+        iny
+        lda pfrac
+        sta (psp),y
         clc
         lda prp
         adc #11
@@ -3766,7 +3782,7 @@ piece:  PCOUNT 4
         inc prp + 1
 :       clc
         lda psp
-        adc #2
+        adc #3
         sta psp
         bcc :+
         inc psp + 1
@@ -4703,7 +4719,11 @@ move:   lda VICX_FRAME
 :       sta dt
         lda VICX_FRAME
         sta vflast
+.ifdef DUME_JOYTEST
+        jsr joy_script
+.else
         lda $DC00
+.endif
         sta joy
         and #$10
         beq @strafe                     ; fire held: left/right step sideways
@@ -4756,6 +4776,56 @@ move:   lda VICX_FRAME
         lda #$80                        ; backwards
         jsr step_dir
 :       rts
+
+.ifdef DUME_JOYTEST
+; Test build: the joystick from a script (frames, value), and each frame's
+; position (x, y, angle, sector) logged at $CD00
+joy_script:
+        ldx jsi
+        lda jsc
+        bne :+
+        lda jtab,x                      ; next step
+        beq @hold
+        sta jsc
+        inx
+        inx
+        stx jsi
+:       dec jsc
+        ldx jsi
+        lda jtab - 1,x
+        pha
+        ldx jlog                        ; log x, y, angle, sector
+        cpx #248
+        bcs :+
+        lda px
+        sta $CD00,x
+        lda px + 1
+        sta $CD01,x
+        lda py
+        sta $CD02,x
+        lda py + 1
+        sta $CD03,x
+        lda ang
+        sta $CD04,x
+        lda ang + 1
+        sta $CD05,x
+        lda vsec
+        sta $CD06,x
+        lda dt
+        sta $CD07,x
+        txa
+        clc
+        adc #8
+        sta jlog
+:       pla
+        rts
+@hold:  lda #$FF
+        rts
+jtab:   .byte 6, $FE, 8, $FB, 10, $FE, 6, $F7, 10, $FE, 0, 0   ; up, left, up, right, up
+jsi:    .byte 0
+jsc:    .byte 0
+jlog:   .byte 0
+.endif
 
 TURN  = 400                     ; binary angle units a frame
 SPEED = 6                       ; map units a frame
@@ -5049,6 +5119,8 @@ lgu:      .res 2
 cz:       .res 3
 dsh:      .res 1
 bbidx:    .res 1
+fracmask: .res 1                ; $FF: the build takes start fractions
+pfrac:    .res 1
 vcok:     .res 1                ; the vertex cache: valid, map x and y, view X and Z
 vcxy:     .res 4
 vcv:      .res 6
