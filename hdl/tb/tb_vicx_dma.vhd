@@ -7,12 +7,15 @@
 -- fork's dma_run (src/vicx/vicx.c), and the memories are compared after it.
 -- Covers copy, fill, masked copy, expand and masked expand (CAP_BLIT bit 0),
 -- remap (bit 1), scaled copy (bit 2), mirror and backwards (bit 3) with
--- signed strides, lists in VRAM (bit 4),
+-- signed strides, lists in VRAM (bit 4), the scaled copy's start fractions
+-- (bit 6; -gFRAC=false builds without it, where +28 and +29 do nothing),
 -- straight and 2D, chains with the IRQ,
 -- the register space (palette entries 0-15 and above), XRAM wrapping,
 -- overlapping copies, reserved operations, starts while busy, the CPU halt,
 -- and a port's copy seeing a DMA write.
 -- Run with hdl/run_sim.sh; prints PASS or the failures and exits 1.
+-- -gREF_FRAC=true with -gFRAC=false must fail: the fraction runs do show
+-- a fraction that is ignored.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -21,6 +24,10 @@ use std.env.all;
 use work.vicx_pkg.all;
 
 entity tb_vicx_dma is
+    generic (
+        FRAC     : boolean := true;     -- the block has CAP_BLIT bit 6
+        REF_FRAC : boolean := true      -- the reference uses +28 and +29
+    );
 end entity;
 
 architecture sim of tb_vicx_dma is
@@ -29,6 +36,12 @@ architecture sim of tb_vicx_dma is
     constant VRAM_SZ : natural := 131072;
     constant XRAM_SZ : natural := 2 * 1048576;
     constant REGS_SZ : natural := 16#A00#;
+
+    function blit_build return std_logic_vector is
+    begin
+        if FRAC then return x"5F"; else return x"1F"; end if;
+    end function;
+    constant BLIT : std_logic_vector(7 downto 0) := blit_build;
 
     type mem_pt is protected
         procedure init(seed : natural);
@@ -139,7 +152,7 @@ begin
     end generate;
 
     dut : entity work.vicx
-        generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"0A", CAP_BLIT => x"1F",
+        generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"0A", CAP_BLIT => BLIT,
                      EXT_VRAM => true)
         port map (
             clk => clk, reset => reset,
@@ -346,7 +359,8 @@ begin
         procedure desc(n : natural; op, spaces : natural; src, dst : natural;
                        w : natural; hgt : natural := 0; ss : natural := 0; ds : natural := 0;
                        fill : natural := 0; tr : natural := 0; nxt : natural := 255;
-                       tbl : natural := 0; xs : natural := 0; ys : natural := 0) is
+                       tbl : natural := 0; xs : natural := 0; ys : natural := 0;
+                       yf : natural := 0; xf : natural := 0) is
             variable b : desc_t := (others => 0);
         begin
             b(0) := op; b(1) := spaces;
@@ -361,6 +375,7 @@ begin
             b(18) := fill; b(19) := tr; b(20) := nxt;
             b(21) := tbl mod 256; b(22) := (tbl / 256) mod 256; b(23) := (tbl / 65536) mod 256;
             b(24) := xs mod 256; b(25) := xs / 256; b(26) := ys mod 256; b(27) := ys / 256;
+            b(28) := yf; b(29) := xf;
             port_set(1, 16#20880# + 32 * n);
             for k in 0 to 31 loop
                 wr(16#D053#, b(k), 4);
@@ -372,7 +387,8 @@ begin
         procedure lst(lb : natural; k : natural; op, spaces : natural; src, dst : natural;
                       w : natural; hgt : natural := 0; ss : natural := 0; ds : natural := 0;
                       fill : natural := 0; tr : natural := 0;
-                      tbl : natural := 0; xs : natural := 0; ys : natural := 0) is
+                      tbl : natural := 0; xs : natural := 0; ys : natural := 0;
+                      yf : natural := 0; xf : natural := 0) is
             variable b : desc_t := (others => 0);
             variable a : natural;
         begin
@@ -388,6 +404,7 @@ begin
             b(18) := fill; b(19) := tr; b(20) := 255;
             b(21) := tbl mod 256; b(22) := (tbl / 256) mod 256; b(23) := (tbl / 65536) mod 256;
             b(24) := xs mod 256; b(25) := xs / 256; b(26) := ys mod 256; b(27) := ys / 256;
+            b(28) := yf; b(29) := xf;
             for j in 0 to 31 loop
                 a := (lb + 32 * k + j) mod VRAM_SZ;
                 port_set(1, a);
@@ -426,6 +443,7 @@ begin
             variable mir, bwd : boolean;
             variable r, i, di : natural;
             variable sxs, sys, sri : natural;       -- scaled: steps, source row
+            variable syf, sxf : natural;            -- and start fractions
             variable bit1 : boolean;
             type tbl_t is array (0 to 255) of natural;
             variable tbl  : tbl_t;
@@ -482,6 +500,11 @@ begin
                 end if;
                 sxs := dd(24) + 256 * dd(25);
                 sys := dd(26) + 256 * dd(27);
+                if REF_FRAC then
+                    syf := dd(28); sxf := dd(29);
+                else
+                    syf := 0; sxf := 0;             -- CAP_BLIT bit 6 not built
+                end if;
                 if not (op > 6 or dsp = 3 or (op /= 1 and ssp = 3)) then
                     -- signed strides; mirror: byte i to w - 1 - i; backwards:
                     -- last row first, each row from its last byte
@@ -492,7 +515,7 @@ begin
                     bwd := dd(1) >= 128;
                     for rr in 0 to hh - 1 loop
                         if bwd then r := hh - 1 - rr; else r := rr; end if;
-                        if op = 6 then sri := (r * sys) / 256; else sri := r; end if;
+                        if op = 6 then sri := (syf + r * sys) / 256; else sri := r; end if;
                         if twod then
                             s0 := (src + sri * ssi) mod 16777216; t0 := (dst + r * dsi) mod 16777216;
                         else
@@ -514,7 +537,7 @@ begin
                                 end if;
                             else
                                 if op = 6 then
-                                    val := ref_rd(ssp, s0 + (i * sxs) / 256);
+                                    val := ref_rd(ssp, s0 + (sxf + i * sxs) / 256);
                                 else
                                     val := ref_rd(ssp, s0 + i);
                                 end if;
@@ -683,8 +706,8 @@ begin
 
         -- expand and masked expand
         rd(16#D05B#, v);
-        if v /= x"1F" then
-            fail("CAP_BLIT $" & hex(v) & ", want $1F");
+        if v /= BLIT then
+            fail("CAP_BLIT $" & hex(v) & ", want $" & hex(BLIT));
         end if;
         desc(0, 3, 2 + 1 * 4, 16#012345#, 16#06003#, 1003, fill => 16#A1#, tr => 16#B2#);
         run(0, "expand XRAM to VRAM, 1003 pixels");
@@ -734,13 +757,28 @@ begin
         run(3, "2D scaled copy backwards over itself");
         desc(0, 6, 2 + 1 * 4, 16#030000#, 16#07C00#, 200, tr => 16#00#, xs => 16#0001#);
         run(0, "scaled copy, step 1/256: one source byte");
+        -- start fractions (+28 Y, +29 X; CAP_BLIT bit 6): each on its own,
+        -- both, with mirror, backwards, zooming out, in a list; and on
+        -- other operations, where they do nothing
+        desc(0, 6, 2 + 1 * 4 + 16, 16#030200#, 16#07E00#, 30, 20, 40, 80, tr => 16#00#, xs => 16#0080#, ys => 16#0099#, yf => 16#C0#);
+        run(0, "2D scaled copy, Y fraction");
+        desc(1, 6, 2 + 1 * 4 + 16, 16#030200#, 16#08400#, 61, 6, 40, 64, tr => 16#00#, xs => 16#00B3#, ys => 16#0100#, xf => 16#9A#);
+        run(1, "2D scaled copy, X fraction");
+        desc(2, 6, 1 + 1 * 4 + 16 + 64, 16#06000#, 16#08600#, 45, 11, 256, 64, tr => 16#13#, xs => 16#0066#, ys => 16#0071#, yf => 16#FF#, xf => 16#80#);
+        run(2, "2D scaled copy, both fractions, mirrored");
+        desc(3, 6, 1 + 1 * 4 + 16 + 64 + 128, 16#08400#, 16#08410#, 40, 6, 64, 64, tr => 16#00#, xs => 16#00E0#, ys => 16#00C0#, yf => 16#5A#, xf => 16#A5#);
+        run(3, "2D scaled copy, fractions, mirrored, backwards over itself");
+        desc(0, 6, 0 + 2 * 4 + 16 + 128, 16#C400#, 16#068000#, 27, 9, 16#FFD8#, 40, tr => 16#FF#, xs => 16#0233#, ys => 16#01C7#, yf => 16#FF#, xf => 16#FF#);
+        run(0, "2D scaled copy, fractions, smaller, backwards, negative stride", c64 => true);
+        desc(1, 0, 1 + 1 * 4 + 16, 16#06000#, 16#08A00#, 20, 3, 256, 32, yf => 16#80#, xf => 16#80#);
+        run(1, "2D copy with fraction bytes set: no effect");
 
         -- lists in VRAM: entries written through port 1 (and to the
         -- reference), the list address at $2085C-$2085E
         lst(16#09000#, 0, 1, 1 * 4, 0, 16#09400#, 40, fill => 16#21#);
         lst(16#09000#, 1, 0, 1 + 1 * 4, 16#09400#, 16#09500#, 40);
         lst(16#09000#, 2, 1, 1 * 4 + 32, 0, 16#09600#, 9, fill => 16#5C#);
-        lst(16#09000#, 3, 6, 2 + 1 * 4 + 16, 16#030200#, 16#09700#, 17, 5, 40, 64, tr => 16#00#, xs => 16#00A0#, ys => 16#0180#);
+        lst(16#09000#, 3, 6, 2 + 1 * 4 + 16, 16#030200#, 16#09700#, 17, 5, 40, 64, tr => 16#00#, xs => 16#00A0#, ys => 16#0180#, yf => 16#70#, xf => 16#E0#);
         lst_end(16#09000#, 4);
         list_at(16#09000#);
         run(0, "list: fill, copy of it, IRQ, scaled copy", list => true);

@@ -48,4 +48,6 @@ run tb_vicx_step4 -gEXT=true
 run tb_vicx_step4 -gNENT=64 -gNLINE=16
 run tb_vicx_step4 -gEXT=true -gNENT=64 -gNLINE=16
 run tb_vicx_wide -gEXT=true
+run tb_vicx_dma -gFRAC=false -gREF_FRAC=false
+run_fail tb_vicx_dma -gFRAC=false
 exit $status

@@ -99,10 +99,10 @@ main:
         ; DMA_CMD: not busy
         EXPECT VICX_DMA_CMD, $00, 18
 
-        ; CAP_BLIT: bits 5-7 read 0 (bits 0-4 say which optional blitter
-        ; operations the build has)
+        ; CAP_BLIT: bits 5 and 7 read 0 (bits 0-4 and 6 say which optional
+        ; blitter operations the build has)
         lda VICX_CAP_BLIT
-        and #$E0
+        and #$A0
         EXPECT_A $00, 22
 
         ; reserved $D05C-$D06E read $FF and ignore writes
