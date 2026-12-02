@@ -90,7 +90,7 @@ architecture rtl of vicx_sprites is
     constant LBW    : natural := 16 + N_LINE;   -- line buffer: mask, behind, front
     constant FW     : natural := N_LINE + 2;    -- collision queue: list, mask
 
-    constant MAXW    : natural := 384;       -- the widest window: 320 and 32 each side
+    constant MAXW    : natural := 384;       -- the widest window: 320 and 32 each side (vicx.vhd's c_left, c_right)
 
     type byte_ram is array (0 to ENT_HI) of std_logic_vector(7 downto 0);
     type entry_ram is array (0 to ENT_HI) of std_logic_vector(63 downto 0);
@@ -240,7 +240,7 @@ architecture rtl of vicx_sprites is
     signal collfull  : std_logic := '0';
     signal overflow  : std_logic := '0';
     signal was_in    : std_logic := '0';     -- the line before was a window line
-    signal swp_on    : std_logic := '0';     -- clearing a line buffer that was never shown
+    signal swp_on    : std_logic := '0';     -- clearing what the display will not: past the line's width, or a line never shown
     signal swp_a     : natural range 0 to 511 := 0;
     -- pairs seen this frame: row e1, bit e2
     signal seen      : seen_ram := (others => (others => '0'));
@@ -443,6 +443,7 @@ begin
         variable c      : std_logic_vector(7 downto 0);
         variable b      : std_logic_vector(7 downto 0);
         variable cur    : std_logic_vector(LBW - 1 downto 0);
+        variable wrapped : boolean;         -- this line start is line 0 after a window that ran to the frame's end
         variable m      : std_logic_vector(LN_HI downto 0);
         variable jm     : std_logic_vector(LN_HI downto 0);
         variable i, j   : natural range 0 to LN_HI;
@@ -820,19 +821,30 @@ begin
                 end if;
             end if;
 
-            -- after the window: publish status, count and pairs.  That
-            -- is the line after win_last, or line 0 when the window ran to
-            -- the frame's last line (win_last on it or past it: an NTSC
-            -- frame with the bottom edge 12 lines down or more), where the
-            -- line after win_last never comes.
+            -- a window that ran to the frame's last line (win_last on it
+            -- or past it: an NTSC frame with the bottom edge 12 lines down
+            -- or more) ends as the raster wraps: the line after win_last
+            -- never comes, and a line start above the window follows a
+            -- window line
+            wrapped := line_start = '1' and was_in = '1' and raster_y < win_first;
             if line_start = '1' then
                 if raster_y >= win_first and raster_y <= win_last then
                     was_in <= '1';
                 else
                     was_in <= '0';
                 end if;
+            end if;
+
+            -- line start: clear what the display will not reach.  After
+            -- the wrap that is all of the line prepared past the frame's
+            -- end; else the pixels past this line's width.
+            if line_start = '1' then
+                -- synthesis translate_off
+                assert to_integer(width) <= MAXW
+                    report "vicx_sprites: the window is wider than MAXW" severity failure;
+                -- synthesis translate_on
                 swp_on <= '0';
-                if was_in = '1' and raster_y < win_first then
+                if wrapped then
                     swp_on <= '1';
                     swp_a  <= 0;
                 elsif to_integer(width) < MAXW then
@@ -840,10 +852,12 @@ begin
                     swp_a  <= to_integer(width);
                 end if;
             end if;
+
+            -- after the window: publish status, count and pairs, at the
+            -- line after win_last or at the wrap
             case pst is
                 when W_IDLE =>
-                    if line_start = '1' and
-                       (raster_y = win_last + 1 or (was_in = '1' and raster_y < win_first)) then
+                    if (line_start = '1' and raster_y = win_last + 1) or wrapped then
                         pst <= W_WAIT;
                     end if;
                 when W_WAIT =>
