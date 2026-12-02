@@ -244,7 +244,11 @@ the REU, a demo says what is missing and stops.
   So a curve far ahead already swings the road's far end aside and grows
   as it comes (a first version bent the road by a fixed amount a screen
   line, as some arcade racers did; a curve then showed only in the last
-  second before it and seemed to switch on). The sky (layer 0, 8-bit tiles)
+  second before it and seemed to switch on). Near the horizon a curve
+  moves the road sideways faster than the road is wide, and entries three
+  lines tall would no longer touch, so there (above depth row 22) an
+  entry's centre moves at most r pixels from the one below it: the far
+  road stays one piece and bends a little less. The sky (layer 0, 8-bit tiles)
   scrolls sideways with the curves and puts its horizon at the road's
   top. Rival cars and roadside objects (eight kinds) are 4-bit sprites in
   their own palette banks, pre-drawn at eight sizes from 8 to 64 pixels
@@ -264,13 +268,13 @@ the REU, a demo says what is missing and stops.
   |------|---------------|
   | road IRQs: about 53 entries of three lines, about 91 cycles each, every frame | 9,600 (24%) |
   | IRQ A: the sky's scroll, a frame of music, the hand-over, every frame | 1,400 (4%) |
-  | the next road: about 150 cycles an entry, and the segments' joins | 9,200 (23%) |
+  | the next road: about 150 cycles an entry, and the segments' joins, the limit near the horizon | 9,800 (25%) |
   | rival cars and roadside objects: distance, depth row, entry, place, size, pattern copies, the sorted table | 7,800 (20%); 16,600 at most |
   | the visible segments (regions) | 1,900 (5%) |
   | text, the track, the game, input, collisions | 2,600 (7%) |
-  | in all, on average | about 32,600 (83%) |
+  | in all, on average | about 33,200 (84%) |
 
-  Steps over most of a lap: 96% take two frames, the rest three (a climb,
+  Steps over most of a lap: 95% take two frames, the rest three (a climb,
   where the road reaches the top of the window, with many objects in
   view), so the readout says FPS 25 and now and then 24. The entry's
   height follows the CPU (`adapt`): two lines to start with, three as
