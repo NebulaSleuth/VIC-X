@@ -235,8 +235,16 @@ the REU, a demo says what is missing and stops.
   start of each line, so the writes show from the next. The main program
   computes the next frame's entries into a second buffer: from the
   bottom of the window up, the depth row falls by each visible segment's
-  step and the road's centre bends by each segment's curve (a second
-  difference), up to six segments at once. The sky (layer 0, 8-bit tiles)
+  step (up to six segments at once), and the road's centre follows the
+  curves in perspective. In a segment of constant curve the road's
+  offset is a + b z + c z * z at distance z, which on the screen, in the
+  depth row r = 65536 / z, is A / r + B r + C: A / r comes from a table for
+  each of nine curve levels, B r + C is a running sum, and where a segment
+  ends a few multiplications keep the road and its direction continuous.
+  So a curve far ahead already swings the road's far end aside and grows
+  as it comes (a first version bent the road by a fixed amount a screen
+  line, as some arcade racers did; a curve then showed only in the last
+  second before it and seemed to switch on). The sky (layer 0, 8-bit tiles)
   scrolls sideways with the curves and puts its horizon at the road's
   top. Rival cars and roadside objects (eight kinds) are 4-bit sprites in
   their own palette banks, pre-drawn at eight sizes from 8 to 64 pixels
@@ -256,13 +264,13 @@ the REU, a demo says what is missing and stops.
   |------|---------------|
   | road IRQs: about 53 entries of three lines, about 91 cycles each, every frame | 9,600 (24%) |
   | IRQ A: the sky's scroll, a frame of music, the hand-over, every frame | 1,400 (4%) |
-  | the next road: about 145 cycles an entry | 7,800 (20%) |
+  | the next road: about 150 cycles an entry, and the segments' joins | 9,200 (23%) |
   | rival cars and roadside objects: distance, depth row, entry, place, size, pattern copies, the sorted table | 7,800 (20%); 16,600 at most |
-  | the visible segments (regions) | 2,900 (7%) |
+  | the visible segments (regions) | 1,900 (5%) |
   | text, the track, the game, input, collisions | 2,600 (7%) |
-  | in all, on average | about 32,000 (82%) |
+  | in all, on average | about 32,600 (83%) |
 
-  Steps over most of a lap: 98% take two frames, the rest three (a climb,
+  Steps over most of a lap: 96% take two frames, the rest three (a climb,
   where the road reaches the top of the window, with many objects in
   view), so the readout says FPS 25 and now and then 24. The entry's
   height follows the CPU (`adapt`): two lines to start with, three as

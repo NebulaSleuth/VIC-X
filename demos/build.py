@@ -114,7 +114,7 @@ DEMOS = {
         ("SKY_TILES", "art/racer_sky.tiles"), ("SKY_MAP", "art/racer_sky.map"),
         ("PAL", "art/racer_pal.bin"), ("FADE", "art/racer_fade.bin"),
         ("CAR", "art/racer_car.bin"), ("OBJ", "art/racer_obj.bin"),
-        ("RAM_TABLES", "racer_ram.bin"),
+        ("RAM_TABLES", "racer_ram.bin"), ("CURVES", "racer_curves.bin"),
         ("MUSIC", "racer_music.bin", 0x2000),       # on an 8 KB page: the window
     ],
 }
@@ -438,30 +438,39 @@ def blitter_tables(path):
 # in 256s, sides: 1 left, 2 right, 3 both.
 
 RACER_RAM = 0xC200                  # the racer's big tables in C64 RAM
+RACER_CURVE_RAM = 0xE000            # and its curve tables (under the KERNAL)
+RACER_Q0 = 500                      # a level-1 curve's offset at depth row 1
+
+
+def racer_level(c):
+    """A segment's curve as one of the levels -4 to 4."""
+    a = abs(c)
+    lv = 0 if a == 0 else 1 if a <= 7 else 2 if a <= 10 else 3 if a <= 13 else 4
+    return lv if c >= 0 else -lv
 RACER_KINDS = ["car", "tree", "palm", "pine", "cactus", "bush", "rock", "sign", "lamp"]
 RACER_STAGES = [
     # coast: palms and bushes, gentle curves, a rise
-    [(4, 0, 0, "palm", 7, 3), (4, 0, 0, "bush", 6, 3), (2, 0, 0, "sign", 4, 2),
-     (6, -9, 0, "palm", 6, 2), (4, 0, 12, "bush", 7, 3), (4, 0, -12, "palm", 6, 3),
-     (2, 0, 0, "sign", 4, 1), (8, 10, 0, "palm", 5, 1), (4, 0, 0, "lamp", 8, 3),
-     (2, 0, 0, "sign", 4, 2), (6, -14, 8, "palm", 6, 2), (4, 0, -8, "bush", 6, 3),
+    [(4, 0, 0, "palm", 7, 3), (4, 0, 0, "bush", 7, 3), (2, 0, 0, "sign", 4, 2),
+     (6, -9, 0, "palm", 7, 2), (4, 0, 12, "bush", 7, 3), (4, 0, -12, "palm", 7, 3),
+     (2, 0, 0, "sign", 4, 1), (8, 10, 0, "palm", 7, 1), (4, 0, 0, "lamp", 8, 3),
+     (2, 0, 0, "sign", 4, 2), (6, -14, 8, "palm", 7, 2), (4, 0, -8, "bush", 7, 3),
      (6, 6, 0, "palm", 7, 3), (8, 0, 0, "lamp", 8, 3)],
     # desert: long straights over dunes, cactus and rocks
     [(6, 0, 16, "cactus", 7, 3), (4, 0, -16, "rock", 8, 3), (2, 0, 0, "sign", 4, 1),
-     (6, 12, 0, "cactus", 6, 1), (6, 0, 20, "rock", 7, 3), (6, 0, -20, "cactus", 7, 3),
+     (6, 12, 0, "cactus", 7, 1), (6, 0, 20, "rock", 7, 3), (6, 0, -20, "cactus", 7, 3),
      (2, 0, 0, "sign", 4, 2), (8, -10, 0, "rock", 7, 2), (6, 0, 12, "cactus", 7, 3),
-     (2, 0, 0, "sign", 4, 1), (6, 15, -12, "cactus", 6, 1), (10, 0, 0, "rock", 7, 3)],
+     (2, 0, 0, "sign", 4, 1), (6, 15, -12, "cactus", 7, 1), (10, 0, 0, "rock", 7, 3)],
     # snow: pines, tighter bends, hills
-    [(4, 0, 0, "pine", 5, 3), (2, 0, 0, "sign", 4, 2), (6, -15, 12, "pine", 5, 2),
-     (4, 0, -12, "rock", 7, 3), (2, 0, 0, "sign", 4, 1), (6, 15, 0, "pine", 5, 1),
-     (4, 0, 20, "pine", 5, 3), (4, 0, -20, "pine", 5, 3), (2, 0, 0, "sign", 4, 2),
-     (8, -12, 0, "rock", 6, 2), (2, 0, 0, "sign", 4, 1), (6, 16, 0, "pine", 5, 1),
-     (6, 0, 0, "pine", 5, 3), (8, 0, 8, "rock", 7, 3)],
+    [(4, 0, 0, "pine", 7, 3), (2, 0, 0, "sign", 4, 2), (6, -15, 12, "pine", 7, 2),
+     (4, 0, -12, "rock", 7, 3), (2, 0, 0, "sign", 4, 1), (6, 15, 0, "pine", 7, 1),
+     (4, 0, 20, "pine", 7, 3), (4, 0, -20, "pine", 7, 3), (2, 0, 0, "sign", 4, 2),
+     (8, -12, 0, "rock", 7, 2), (2, 0, 0, "sign", 4, 1), (6, 16, 0, "pine", 7, 1),
+     (6, 0, 0, "pine", 7, 3), (8, 0, 8, "rock", 7, 3)],
     # dusk: trees and lamps, an S-bend, the run home
-    [(4, 0, 0, "tree", 6, 3), (4, 0, 0, "lamp", 7, 3), (2, 0, 0, "sign", 4, 2),
-     (6, -12, 0, "tree", 5, 2), (2, 0, 0, "sign", 4, 1), (6, 12, 0, "tree", 5, 1),
-     (6, 0, 16, "bush", 6, 3), (6, 0, -16, "tree", 6, 3), (2, 0, 0, "sign", 4, 1),
-     (8, 9, 0, "lamp", 7, 1), (6, 0, 0, "tree", 6, 3), (12, 0, 0, "lamp", 7, 3)],
+    [(4, 0, 0, "tree", 7, 3), (4, 0, 0, "lamp", 7, 3), (2, 0, 0, "sign", 4, 2),
+     (6, -12, 0, "tree", 7, 2), (2, 0, 0, "sign", 4, 1), (6, 12, 0, "tree", 7, 1),
+     (6, 0, 16, "bush", 7, 3), (6, 0, -16, "tree", 7, 3), (2, 0, 0, "sign", 4, 1),
+     (8, 9, 0, "lamp", 7, 1), (6, 0, 0, "tree", 7, 3), (12, 0, 0, "lamp", 7, 3)],
 ]
 
 
@@ -504,6 +513,7 @@ def racer_tables(path):
     lines += table("seg_kind", [s[3] for s in segs], "${:02X}")
     lines += table("seg_gap", [s[4] for s in segs])
     lines += table("seg_side", [s[5] for s in segs])
+    lines += table("seg_lv", [racer_level(s[1]) for s in segs])
     lines.append(".popseg")
     # the big tables go to C64 RAM at RACER_RAM, copied from XRAM at the start
     ram = []
@@ -531,6 +541,13 @@ def racer_tables(path):
     ram.append(("ssz", [size_of(0.62 * r) for r in range(256)]))
     # acceleration (256ths of a unit a frame, a frame) by speed (units a frame)
     ram.append(("acc_tab", [max(6, round(60 * (1 - v / 31) ** 1.3)) for v in range(32)]))
+    # curves in perspective: 500 / r (pixels) and 500 / r^2 (8.8), rows 0-160
+    cu = [min(32767, round(RACER_Q0 / max(r, 1))) for r in range(161)]
+    cu2 = [min(32767, round(256 * RACER_Q0 / max(r, 4) ** 2)) for r in range(161)]
+    ram.append(("cu_lo", [v & 255 for v in cu]))
+    ram.append(("cu_hi", [v >> 8 for v in cu]))
+    ram.append(("cu2_lo", [v & 255 for v in cu2]))
+    ram.append(("cu2_hi", [v >> 8 for v in cu2]))
     data = bytearray()
     lines.append(f"RACER_RAM = ${RACER_RAM:04X}")
     for name, vals in ram:
@@ -540,6 +557,17 @@ def racer_tables(path):
     assert RACER_RAM + len(data) <= 0xD000
     (BUILD / "racer_ram.bin").write_bytes(bytes(data))
     lines.append(f"RACER_RAM_LEN = {len(data)}")
+    # scroll X's part from a curve of level L at row r: -L * 500 / r, for
+    # L = -4 to 4 (161 rows each), low bytes then high bytes; to CURVE_RAM
+    lo, hi = bytearray(), bytearray()
+    for lv in range(-4, 5):
+        for r in range(161):
+            v = -lv * min(4 * RACER_Q0, round(RACER_Q0 / max(r, 1)))
+            lo.append(v & 255)
+            hi.append((v >> 8) & 255)
+    (BUILD / "racer_curves.bin").write_bytes(bytes(lo + hi))
+    lines += [f"CURVE_RAM = ${RACER_CURVE_RAM:04X}", f"cq_lo    = ${RACER_CURVE_RAM:04X}",
+              f"cq_hi    = ${RACER_CURVE_RAM + len(lo):04X}"]
     path.write_text("\n".join(lines) + "\n", newline="\n")
 
 
