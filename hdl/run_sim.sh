@@ -25,6 +25,14 @@ run() {
         status=1
     fi
 }
+# a run that must fail: it shows a check can catch what it is there for
+run_fail() {
+    echo "== (must fail) $*"
+    if $GHDL -r $FLAGS "$@" --assert-level=failure >/dev/null 2>&1; then
+        echo "FAIL: it passed"
+        status=1
+    fi
+}
 for tb in ../tb/tb_*.vhd; do
     name=$(basename "$tb" .vhd)
     $GHDL -a $FLAGS "$tb"
@@ -69,4 +77,9 @@ run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=40 -gKW=true
 run tb_vicx_dma -gPIX=true -gKW=true
 run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true -gTEXT=true -gKW=true
 run tb_vicx_wide -gEXT=true -gKW=true
+# the DMA engine without the scaled copy's start fractions (CAP_BLIT bit 6),
+# and a reference that expects them from such a build, which must fail
+run tb_vicx_dma -gFRAC=false -gREF_FRAC=false
+run tb_vicx_dma -gPIX=true -gFRAC=false -gREF_FRAC=false
+run_fail tb_vicx_dma -gFRAC=false
 exit $status

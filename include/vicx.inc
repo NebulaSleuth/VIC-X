@@ -248,9 +248,12 @@ VICX_D_DSTRIDE  = 16            ; +16-+17
 VICX_D_FILL     = 18
 VICX_D_TRANS    = 19
 VICX_D_NEXT     = 20            ; next descriptor 0-3, or VICX_DMA_NONE
+; +28-+30 are per operation: the pixel blitter's (7, 8) or the scaled copy's (6)
 VICX_D_PIXMODE  = 28            ; v2 (X5) PIXCOPY/PIXFILL: depth, raster operation, skip
 VICX_D_SPIX     = 29            ; v2 (X5) source: first pixel inside the first byte
 VICX_D_DPIX     = 30            ; v2 (X5) destination: first pixel inside the first byte
+VICX_D_YFRAC    = 28            ; scaled copy: first source row's fraction (256ths)
+VICX_D_XFRAC    = 29            ; scaled copy: first source byte's fraction (256ths)
 
 VICX_DMA_COPY     = 0
 VICX_DMA_FILL     = 1
@@ -258,7 +261,8 @@ VICX_DMA_MASKED   = 2
 VICX_DMA_EXPAND   = 3             ; optional: CAP_BLIT bit 0
 VICX_DMA_EXPAND_MASKED = 4
 VICX_DMA_REMAP    = 5             ; optional: CAP_BLIT bit 1 (table at +21-+23)
-VICX_DMA_SCALED   = 6             ; optional: CAP_BLIT bit 2 (8.8 steps at +24-+27)
+VICX_DMA_SCALED   = 6             ; optional: CAP_BLIT bit 2 (8.8 steps at +24-+27;
+                                  ; start fractions at +28, +29 with bit 6)
 VICX_DMA_PIXCOPY  = 7             ; v2 (X5): CAP_BLIT bit 5; VRAM only, +28-+30
 VICX_DMA_PIXFILL  = 8
 VICX_PIX_1BIT     = $00         ; +28 bits 0-1: depth; the leftmost pixel in the high bits
@@ -289,6 +293,7 @@ VICX_BLIT_SCALED  = $04
 VICX_BLIT_DIRECTION = $08
 VICX_BLIT_LIST    = $10
 VICX_BLIT_PIXEL   = $20         ; v2 (X5): PIXCOPY and PIXFILL
+VICX_BLIT_FRACTION = $40        ; scaled copy start fractions (+28, +29)
 
 ; --- Sprite table entry (8 bytes at VICX_SPRITES + n * 8) ---------------
 VICX_S_XL       = 0             ; X bits 0-7 (display-window pixels)

@@ -19,6 +19,7 @@ checked in GHDL against the same behaviour as the VICE fork.
 | `tb/tb_vicx_kawari.vhd` | v2 step 10, the Kawari front-end (CAP_FEAT bit 6), after conformance tests k01-k07: the key and decode, ports, IDX and the overlay, the maths layout, bitmap and text lines captured off `rgb_out`, the palette mapping, `vic_hidegfx`, DMA with the queue and done report, the CPU held for a third start back to back, IDX written during an operation kept at its end, the IRQ bits, the blit; with `-gKW=false` the build without it |
 | `run_sim.sh` | analyse, elaborate and run every testbench in `tb/`; steps 1 and 2 also with external VRAM; the Kawari testbench with and without the front-end, and the v2, DMA, step 2 and wide-window testbenches again with it built (`-gKW=true`) |
 | `sdram-vram-plan.md` | VRAM in the MiSTer's SDRAM: design, bandwidth, status |
+| `scaled-start-fraction.md` | spec change: start fractions for the scaled copy (CAP_BLIT bit 6, descriptor +28, +29) |
 | `synth_xc7.sh` | Artix-7 (xc7) resource count for each block with GHDL + Yosys (see "On Artix-7" below) |
 | `vivado_xc7.tcl` | the same in Vivado, placed and routed, with timing |
 | `vivado_xc7.sh` | the usual Vivado builds, on both Artix-7 parts at 77 MHz |
@@ -235,8 +236,12 @@ Blitter options (spec: optional per target, CAP_BLIT at `$D05B`): the
 remap (bit 1: the table is loaded into a 256-byte block RAM as the
 descriptor starts), scaled copy (bit 2), mirror and backwards (bit 3);
 strides are signed; lists in VRAM (bit 4: each entry fetched through the
-read cache into a fifth descriptor slot). `tb_vicx_dma` checks them all
-against VICE's `dma_run`.
+read cache into a fifth descriptor slot); start fractions for the scaled
+copy (bit 6, descriptor +28 and +29, see `scaled-start-fraction.md`).
+`tb_vicx_dma` checks them all against VICE's `dma_run` (the fractions
+against its reference extended the same way; `run_sim.sh` also runs it
+built without bit 6, and with a reference that expects fractions from a
+build without them, which must fail).
 
 Wide window: done. The block counts pixels from the line's start and
 learns where the 320x200 area begins from the VIC-II, so the edges can move

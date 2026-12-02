@@ -106,10 +106,19 @@
 --   backwards 2D transfer).  Strides are signed on every build.  Bit 2
 --   scaled copy (operation 6): source row (r * Y step) >> 8 and byte
 --   (x * X step) >> 8 (DM_SEEK works out each row's start from its number,
---   for every operation).  Bit 4 lists in VRAM (DMA_CMD bit 2): each
---   entry's bytes 0-27 (0-30 with the pixel blitter) come through the read
---   cache into a fifth descriptor slot (4) as its turn comes, and it runs
---   from there.  Bit 5 the pixel blitter (CAP_FEAT2 bit 4, below).
+--   for every operation).  Bit 6 start fractions for it (+28 Y, +29 X, in
+--   256ths of a source byte or row): source row (Y fraction + r * Y step)
+--   >> 8 and byte (X fraction + x * X step) >> 8, where r and x count from
+--   the transfer's first row and first byte before mirror or backwards
+--   change where they go or when they run; with both 0 it is bit 2's copy.
+--   +28 and +29 are the scaled copy's here, as +28-+30 are the pixel
+--   blitter's for operations 7 and 8: the bytes are per operation.  The
+--   descriptor is then read up to +29 (two clocks more each; +30 anyway
+--   with the pixel blitter).  Bit 4 lists in VRAM (DMA_CMD bit 2): each
+--   entry's bytes 0-27 (0-29 with bit 6, 0-30 with the pixel blitter) come
+--   through the read cache into a fifth descriptor slot (4) as its turn
+--   comes, and it runs from there.  Bit 5 the pixel blitter (CAP_FEAT2 bit
+--   4, below).
 --
 -- v2 (CAP_FEAT bit 7, CAP_FEAT2 generic, read at $D05C)
 --   CAP_FEAT2 bit 1, 2-bit bitmaps (X2), with bitmaps: layer mode bits
@@ -227,8 +236,8 @@ entity vicx is
         CAP_SPR      : natural := 0;
         CAP_SPRLINE  : natural := 0;
         CAP_FEAT     : std_logic_vector(7 downto 0) := x"00";
-        -- optional blitter operations (CAP_BLIT, $D05B); so far bit 0,
-        -- expand and masked expand
+        -- optional blitter operations (CAP_BLIT, $D05B): bits 0-4 and 6 (see
+        -- the DMA engine above); bit 5 follows CAP_FEAT2 bit 4
         CAP_BLIT     : std_logic_vector(7 downto 0) := x"00";
         -- v2 features (CAP_FEAT2, $D05C); so far bit 0 hires layers (X1),
         -- bit 1 2-bit bitmaps (X2), bit 2 text layers and 1-bit bitmaps
@@ -525,8 +534,6 @@ architecture rtl of vicx is
     constant HAS_PIX  : boolean := HAS_DMA and CAP_FEAT2(4) = '1';  -- v2 (X5)
     constant HAS_NOBADL : boolean := CAP_FEAT2(7) = '1';          -- v2 (X8)
     constant HAS_KAWARI : boolean := CAP_FEAT(6) = '1';           -- v2 Kawari front-end
-    -- the last descriptor byte the engine reads: +30 with the pixel blitter
-    constant DSC_LAST : natural := 27 + 3 * boolean'pos(HAS_PIX);
     -- CAP_FEAT2 as read: only the features this build has
     constant FEAT2_CAPS : std_logic_vector(7 downto 0) :=
         (0 => CAP_FEAT2(0) and (CAP_FEAT(0) or CAP_FEAT(1)),
@@ -560,6 +567,15 @@ architecture rtl of vicx is
     constant HAS_DIR    : boolean := HAS_DMA and CAP_BLIT(3) = '1';
     constant HAS_SCALED : boolean := HAS_DMA and CAP_BLIT(2) = '1';
     constant HAS_LIST   : boolean := HAS_DMA and CAP_BLIT(4) = '1';
+    constant HAS_FRAC   : boolean := HAS_SCALED and CAP_BLIT(6) = '1';
+    -- the last descriptor byte the engine reads as each starts: +27, +29
+    -- with the fractions, +30 with the pixel blitter (the bytes from +28 are
+    -- per operation: the scaled copy's fractions, the pixel blitter's fields)
+    function dsc_last_of return natural is
+    begin
+        if HAS_PIX then return 30; elsif HAS_FRAC then return 29; else return 27; end if;
+    end function;
+    constant DSC_LAST   : natural := dsc_last_of;
     function blit_caps return std_logic_vector is
         variable c : std_logic_vector(7 downto 0) := x"00";
     begin
@@ -569,6 +585,7 @@ architecture rtl of vicx is
         if HAS_DIR then c(3) := '1'; end if;
         if HAS_LIST then c(4) := '1'; end if;
         if HAS_PIX then c(5) := '1'; end if;
+        if HAS_FRAC then c(6) := '1'; end if;
         return c;
     end function;
     -- the descriptor about to run (the fields the engine uses): descriptors
@@ -581,6 +598,7 @@ architecture rtl of vicx is
     signal dsc_tbl    : unsigned(23 downto 0) := (others => '0');   -- remap table (+21-+23)
     signal dsc_xs, dsc_ys : unsigned(15 downto 0) := (others => '0'); -- scaled steps (+24-+27)
     signal dsc_pm, dsc_spx, dsc_dpx : std_logic_vector(7 downto 0) := (others => '0'); -- +28-+30 (X5)
+    signal dsc_yf, dsc_xf : unsigned(7 downto 0) := (others => '0');  -- start fractions (+28, +29, operation 6)
     -- the descriptor loader: next byte to read, and the two reads in flight
     -- (valid, byte offset, reads as 0 because the reset sweep has not
     -- cleared it yet)
@@ -624,7 +642,7 @@ architecture rtl of vicx is
     signal dm_sst, dm_dst : unsigned(15 downto 0) := (others => '0');
     signal dm_w, dm_i, dm_h, dm_r : unsigned(15 downto 0) := (others => '0');
     signal dm_x       : unsigned(15 downto 0) := (others => '0');  -- source pixel in the row
-    -- dm_x * X step (scaled copy), kept as x moves a pixel at a time
+    -- X fraction + dm_x * X step (scaled copy), kept as x moves a pixel at a time
     signal dm_xacc    : unsigned(31 downto 0) := (others => '0');
     -- where dm_s and dm_t go (see dm_map), worked out with them in dm_pos
     signal dm_sk, dm_dk : natural range 0 to 3 := 0;
@@ -643,6 +661,7 @@ architecture rtl of vicx is
     signal dm_mir, dm_bwd : std_logic := '0';       -- mirror, backwards (+1 bits 6, 7)
     signal dm_sc      : std_logic := '0';           -- scaled copy
     signal dm_xs, dm_ys : unsigned(15 downto 0) := (others => '0');  -- its steps, 8.8
+    signal dm_xf, dm_yf : unsigned(7 downto 0) := (others => '0');   -- start fractions (0 without bit 6)
     signal dm_s0, dm_t0 : unsigned(23 downto 0) := (others => '0');  -- source, destination
     -- the pixel blitter (X5): PIXCOPY or PIXFILL, depth, raster operation,
     -- skip, the first source and destination pixel (masked to the depth),
@@ -1681,8 +1700,10 @@ begin
                 when 25 => dsc_xs(15 downto 8) <= unsigned(d);
                 when 26 => dsc_ys(7 downto 0)  <= unsigned(d);
                 when 27 => dsc_ys(15 downto 8) <= unsigned(d);
-                when 28 => dsc_pm  <= d;
-                when 29 => dsc_spx <= d;
+                -- +28-+30 are per operation: the pixel blitter's fields, or
+                -- the scaled copy's fractions (+28 Y, +29 X)
+                when 28 => dsc_pm  <= d; dsc_yf <= unsigned(d);
+                when 29 => dsc_spx <= d; dsc_xf <= unsigned(d);
                 when 30 => dsc_dpx <= d;
                 when others => null;
             end case;
@@ -1752,7 +1773,7 @@ begin
         -- and where they go, dm_sk / dm_sa and dm_dk / dm_da (the byte
         -- step takes them ready-made)
         procedure dm_pos(sr, tr : unsigned(23 downto 0); x : unsigned(15 downto 0);
-                         xp : unsigned(31 downto 0)) is   -- xp: x * X step
+                         xp : unsigned(31 downto 0)) is   -- xp: X fraction + x * X step
             variable so, dof : unsigned(15 downto 0);
             variable sn, tn  : unsigned(23 downto 0);
             variable k       : natural range 0 to 3;
@@ -1794,7 +1815,7 @@ begin
             if dm_ex = '1' then
                 so := shift_right(x, 3);
             elsif HAS_SCALED and dm_sc = '1' then
-                so := xp(23 downto 8);              -- scaled: (x * X step) >> 8
+                so := xp(23 downto 8);              -- scaled: (X fraction + x * X step) >> 8
             else
                 so := x;
             end if;
@@ -2484,6 +2505,8 @@ begin
                             dsc_pm   <= (others => '0');
                             dsc_spx  <= (others => '0');
                             dsc_dpx  <= (others => '0');
+                            dsc_yf   <= (others => '0');
+                            dsc_xf   <= (others => '0');
                             case kq_op is
                                 when "010" =>                   -- backwards
                                     dsc_sp <= x"85";
@@ -2574,6 +2597,13 @@ begin
                         if dsc_op = x"06" then dm_sc <= '1'; else dm_sc <= '0'; end if;
                         dm_xs   <= dsc_xs;
                         dm_ys   <= dsc_ys;
+                        if HAS_FRAC then
+                            dm_xf <= dsc_xf;
+                            dm_yf <= dsc_yf;
+                        else
+                            dm_xf <= (others => '0');
+                            dm_yf <= (others => '0');
+                        end if;
                         dm_s0   <= dsc_src;
                         dm_t0   <= dsc_dst;
                         if dsc_op = x"03" or dsc_op = x"04" then
@@ -2632,15 +2662,16 @@ begin
                         end if;
 
                     -- each row's start, from its number: row ra (backwards: from
-                    -- the last); scaled: source row (ra * Y step) >> 8; then the
-                    -- row's first byte (backwards: its last pixel)
+                    -- the last); scaled: source row (Y fraction + ra * Y step)
+                    -- >> 8; then the row's first byte (backwards: its last
+                    -- pixel); the fractions are 0 without CAP_BLIT bit 6
                     when DM_SEEK =>
                         if dm_bwd = '1' then ra := dm_h - 1 - dm_r; else ra := dm_r; end if;
                         dm_ra <= ra;
-                        dm_yp <= ra * dm_ys;
+                        dm_yp <= ra * dm_ys + dm_yf;
                         prod := signed('0' & ra) * signed(dm_dst);
                         dm_tprod <= unsigned(prod(23 downto 0));
-                        dm_xw <= (dm_w - 1) * dm_xs;
+                        dm_xw <= (dm_w - 1) * dm_xs + dm_xf;
                         dm_st <= DM_SEEK2;
                     when DM_SEEK2 =>
                         if HAS_SCALED and dm_sc = '1' then ri := dm_yp(23 downto 8); else ri := dm_ra; end if;
@@ -2655,7 +2686,7 @@ begin
                         if dm_bwd = '1' then
                             dm_pos(sr, tr2, dm_w - 1, dm_xw);
                         else
-                            dm_pos(sr, tr2, (others => '0'), (others => '0'));
+                            dm_pos(sr, tr2, (others => '0'), resize(dm_xf, 32));
                         end if;
                         if HAS_REMAP and dm_op = "101" and dm_r = 0 then
                             dm_st <= DM_TLOAD;          -- the table, once
@@ -2663,8 +2694,8 @@ begin
                             dm_st <= DM_BYTE;
                         end if;
 
-                    -- a list entry: bytes 0-27 (0-30 with the pixel blitter) from
-                    -- VRAM through the read cache
+                    -- a list entry: bytes 0-27 (0-29 with the fractions, 0-30
+                    -- with the pixel blitter) from VRAM through the read cache
                     -- into descriptor 4, then run it; an operation of $FF ends
                     -- the list
                     when DM_LFETCH =>
@@ -3013,8 +3044,8 @@ begin
                             dm_st <= DM_IDLE;
                         end if;
 
-                    -- descriptor dm_n's bytes 0-27 (0-30 with the pixel blitter)
-                    -- from the register space:
+                    -- descriptor dm_n's bytes 0-27 (0-29 with the fractions,
+                    -- 0-30 with the pixel blitter) from the register space:
                     -- a read each clock the CPU leaves the port, its byte
                     -- taken two clocks later
                     when DM_DLOAD =>
