@@ -173,6 +173,7 @@ M_GAME   = 0                    ; what the text sprites show
 M_MENU   = 1
 PANEL_X  = (WIDTH - 192) / 2    ; the menu's panel, 192x128
 PANEL_Y  = 36
+FIRE_DX  = 20                   ; the demo fires with its enemy this close to straight ahead
 DEMO_TIME = 6                   ; the demo's next level after this many * 256 frames
 
 ST_PLAY  = 0                    ; game states
@@ -1513,6 +1514,7 @@ input:
         sta tgt
         lda #0
         sta tgt + 1
+        sta has_tgt
         sta t0                          ; the lowest so far
         ldx #S_ENEMY
 @scan:  lda ST,x
@@ -1525,6 +1527,7 @@ input:
         cmp t0
         bcc @no
         sta t0
+        sta has_tgt                     ; (not 0: it is below the top of the window)
         ldy KIND,x
         clc                             ; its centre, less half the ship
         lda XL,x
@@ -1542,13 +1545,8 @@ input:
 @no:    inx
         cpx #S_BOSS_L + 1
         bne @scan
-@steer: lda #JOY_FIRE
-.ifdef SHOOT_LOAD
-  .if SHOOT_LOAD = 3                    ; (=3: the demo never fires, so nothing dies)
-        lda #0
-  .endif
-.endif
-        sta joy
+@steer: lda #0                          ; towards it, and fire only with it
+        sta joy                         ; nearly straight ahead
         sec
         lda tgt
         sbc pxl
@@ -1558,6 +1556,10 @@ input:
         bmi @left
         bne @right                      ; 4 or more to the right
         lda t0
+        cmp #FIRE_DX
+        bcs @right
+        jsr @fire
+        lda t0
         cmp #4
         bcc @done
 @right: lda joy
@@ -1565,12 +1567,27 @@ input:
         sta joy
 @done:  rts
 @left:  cmp #$FF                        ; 4 or more to the left
-        bne :+
+        bne @goleft
+        lda t0
+        cmp #<(-FIRE_DX)
+        bcc @goleft
+        jsr @fire
         lda t0
         cmp #$FD
         bcs @done
-:       lda joy
+@goleft:
+        lda joy
         ora #JOY_LEFT
+        sta joy
+        rts
+@fire:  lda has_tgt                     ; (nothing there: no shot)
+        beq @done
+.ifdef SHOOT_LOAD
+  .if SHOOT_LOAD = 3                    ; (=3: the demo never fires, so nothing dies)
+        rts
+  .endif
+.endif
+        lda #JOY_FIRE
         sta joy
         rts
 
@@ -3378,6 +3395,7 @@ dead_e:     .res 1
 hud_p:      .res 1
 sc_dirty:   .res 1              ; a score digit on screen may be out of date
 tgt:        .res 2              ; where the demo steers
+has_tgt:    .res 1              ; to an enemy (not 0), or back to the middle
 gy:         .res 2              ; ground and cloud scroll
 gstop:      .res 1
 cy:         .res 2
