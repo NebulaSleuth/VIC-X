@@ -44,6 +44,16 @@ CPU_TEXT     = $0400            ; top row, left
 .include "demo.inc"
 .include "assets.inc"
 
+; v2 registers and bits, used only where the chip reports them (CAP_FEAT
+; bit 7, then CAP_FEAT2): the demo runs on v1.  The v2 line's vicx.inc
+; names them.
+.ifndef VICX_CAP_FEAT2
+VICX_CAP_FEAT2    = $D05C
+VICX_FEAT_FEAT2   = $80
+VICX_FEAT2_NOBADL = $80
+VICX_CTRL_NOBADL  = $20
+.endif
+
 BUF1_MID = $80                  ; display buffers at VRAM $00000 and $08000
 LISTBUF  = $14000               ; where a frame's list runs from
 AWIN     = $4000                ; window 0: the sound
