@@ -36,7 +36,8 @@
 NEED_XRAM_MB = 2
 NEED_FEAT    = VICX_FEAT_BITMAP | VICX_FEAT_BLITTER
 CPU_TEXT     = $0400 + 0 * 40 + 32  ; top row, right
-LD_IN        = $3F00                ; the program runs up to here
+LD_IN        = $6000                ; the loader's buffers: inside the room of the
+LD_OUT       = $8100                ; RAM image, which is copied in after loading
 .include "demo.inc"
 .include "assets.inc"
 .include "dume_map.inc"
@@ -49,17 +50,21 @@ LD_IN        = $3F00                ; the program runs up to here
 .assert <sqr_lo = 0 && <sqr_hi = 0 && <sqm_lo = 0 && <sqm_hi = 0, error, "square tables"
 
 ; --- memory -------------------------------------------------------------------
-BUF0    = $00000                ; frame buffers in VRAM, 160 x 200
-BUF1    = $07D00
-FLIST   = $10000                ; fill descriptors (list in VRAM)
-PLIST   = $15000                ; scaled-copy descriptors
+BUF0    = $00000                ; three frame buffers in VRAM, 160 x 200; none
+BUF1    = $07D00                ; crosses a 64 KB line, so a record's third
+BUF2    = $10000                ; address byte is the buffer's
+FLIST   = $17E00                ; fill descriptors (list in VRAM)
+PLIST   = $1A800                ; scaled-copy descriptors
+.assert PLIST + (MAXP + 1) * 32 <= $20000, error, "the lists run past VRAM"
 MAXF    = 320                   ; fill records a frame
 MAXP    = 448                   ; piece records a frame
-PREC    = $3F00                 ; piece records, 11 bytes: descriptor +2-+12
-PSTEP   = PREC + MAXP * 11      ; their Y steps, 2 bytes: +26-+27
-FREC    = PSTEP + MAXP * 2      ; fill records, 7 bytes: +6-+12
-FVAL    = FREC + MAXF * 7       ; their values: +18
-.assert FVAL + MAXF <= $6000, error, "records run into the RAM image"
+PREC    = $4400                 ; piece records, 11 bytes: descriptor +2-+12
+FREC    = PREC + MAXP * 11      ; fill records, 7 bytes: +6-+12
+.assert FREC + MAXF * 7 <= $6000, error, "records run into the RAM image"
+PSTEP   = $F700                 ; the pieces' Y steps, 2 bytes: +26-+27
+FVAL    = PSTEP + MAXP * 2      ; the fills' values: +18
+.assert MAP_RAM1_C64 + MAP_RAM1_LEN <= PSTEP, error, "the RAM image runs into the steps"
+.assert FVAL + MAXF <= $FFF0, error, "records run into the vectors"
 RESULTS = $CF00                 ; benchmark results, read back over REST
 NEAR    = 64                    ; near plane: 4 map units, 12.4
 SMIN    = 200                   ; scale limits (4.12 rows per map unit)
@@ -185,6 +190,8 @@ pdy     = $B1
 pang    = $B3
 tmp32   = $B5                   ; 4 bytes
 stp     = $B9                   ; walk stack depth
+rowR    = $C1                   ; row accumulators: top, bottom, high, low (16.16)
+rowD    = $D1                   ; and their steps a column (to $E0)
 lt2     = $BA                   ; lg's own scratch
 lt3     = $BB
 lt4     = $BC
@@ -227,6 +234,96 @@ nmi:    rti
 msg_noblit:
         .byte "THIS DEMO NEEDS VIC-X WITH 128 KB VRAM,", 13
         .byte "THE SCALED COPY AND LISTS IN VRAM.", 0
+
+; --- profiling (a build with -D DUME_PROF) ---------------------------------------
+; PS n / PE n time a section with CIA 1 timer A into PROF + 4 n (32 bits);
+; lg and exp calls and the columns walked are counted after them.
+PROF    = $CE00
+.macro PS n
+.ifdef DUME_PROF
+        php
+        pha
+        lda #2 * n
+        jsr prof_start
+        pla
+        plp
+.endif
+.endmacro
+.macro PE n
+.ifdef DUME_PROF
+        php
+        pha
+        lda #n
+        jsr prof_end
+        pla
+        plp
+.endif
+.endmacro
+.ifdef DUME_PROF
+prof_start:                             ; A = 2 n: the timer now into PROF + $80 + A
+        stx prof_x
+        sty prof_y
+        tay
+:       ldx $DC05                       ; high, low, high again: no torn reads
+        lda $DC04
+        cpx $DC05
+        bne :-
+        sta PROF + $80,y
+        txa
+        sta PROF + $81,y
+        ldx prof_x
+        ldy prof_y
+        rts
+prof_end:                               ; A = n: add the time since its start to PROF + 4 n
+        stx prof_x
+        sty prof_y
+        sta prof_n
+:       ldx $DC05
+        lda $DC04
+        cpx $DC05
+        bne :-
+        sta PROF + $A2
+        stx PROF + $A3
+        lda prof_n
+        asl
+        tay                             ; 2 n
+        sec
+        lda PROF + $80,y
+        sbc PROF + $A2
+        sta PROF + $A0
+        lda PROF + $81,y
+        sbc PROF + $A3
+        sta PROF + $A1
+        tya
+        asl
+        tay                             ; 4 n
+        clc
+        lda PROF,y
+        adc PROF + $A0
+        sta PROF,y
+        lda PROF + 1,y
+        adc PROF + $A1
+        sta PROF + 1,y
+        lda PROF + 2,y
+        adc #0
+        sta PROF + 2,y
+        lda PROF + 3,y
+        adc #0
+        sta PROF + 3,y
+        ldx prof_x
+        ldy prof_y
+        rts
+prof_x: .byte 0
+prof_y: .byte 0
+prof_n: .byte 0
+.endif
+.macro PCOUNT n
+.ifdef DUME_PROF
+        inc PROF + $40 + 2 * n
+        bne *+5
+        inc PROF + $41 + 2 * n
+.endif
+.endmacro
 
 ; --- set-up ---------------------------------------------------------------------
 setup:
@@ -283,8 +380,12 @@ setup:
         sta $D011
         lda #$15
         sta $D018
-        ; both frame buffers black
+        ; the frame buffers black
         DMA_DESC 0, VICX_DMA_FILL, VICX_DMA_DST_VRAM, 0, BUF0, 64000, 0, 0, 0, 0, 0, VICX_DMA_NONE
+        lda #0
+        sta VICX_DMA_CMD
+        DMA_WAIT
+        DMA_DESC 0, VICX_DMA_FILL, VICX_DMA_DST_VRAM, 0, BUF2, 32000, 0, 0, 0, 0, 0, VICX_DMA_NONE
         lda #0
         sta VICX_DMA_CMD
         DMA_WAIT
@@ -314,8 +415,21 @@ setup:
         lda #0
         sta buf
         sta pend
-        sta first
-        inc first
+        sta pendok
+        sta prevok
+        lda #$FF                        ; nothing drawn on show yet
+        sta dispbuf
+        ; the flip: at the start of each frame VIC-X raises IRQ_STAT bit 2;
+        ; the handler shows the buffer waiting to be shown (port 1 only)
+        lda #<irq
+        sta $FFFE
+        lda #>irq
+        sta $FFFF
+        lda #$07
+        sta VICX_IRQ_STAT
+        lda #VICX_IRQ_FRAME
+        sta VICX_IRQ_EN
+        cli
         ; CIA 1 timers A and B as one 32-bit down counter of microseconds
         lda #$FF
         sta $DC04
@@ -429,29 +543,61 @@ poll_dma:
         sta pend
 @out:   rts
 
-; Show the buffer the last lists drew, at the start of a frame.
+; The last frame's lists have finished: its buffer is shown at the start of
+; the next frame (irq).  This frame's buffer must not be the one on show
+; (only possible when two frames finish within one): then wait for the IRQ.
 flip:
-        lda first
-        beq :+
-        dec first                       ; nothing drawn yet
-        rts
-:       lda VICX_FRAME
-:       cmp VICX_FRAME
-        beq :-
-        VICX_P0_SET VICX_LAYER0 + VICX_L_BASE, VICX_STEP_1
-        lda buf                         ; the buffer the last frame drew
-        eor #1
-        tax
-        lda bufs_lo,x
-        sta VICX_P0_DATA
-        lda bufs_hi,x
-        sta VICX_P0_DATA
-        lda #0
-        sta VICX_P0_DATA
+        lda prevok
+        beq @wait
+        sei
+        lda prevbuf
+        sta pendbuf
+        lda #1
+        sta pendok
+        cli
+@wait:  lda dispbuf
+        cmp buf
+        beq @wait
+        lda buf
+        sta prevbuf
+        lda #1
+        sta prevok
         rts
 
-bufs_lo: .byte <BUF0, <BUF1
-bufs_hi: .byte >BUF0, >BUF1
+; Start of a frame: show the buffer waiting to be shown.
+irq:    pha
+        lda VICX_IRQ_STAT
+        and #VICX_IRQ_FRAME
+        beq @out
+        sta VICX_IRQ_STAT               ; (1 clears)
+        lda pendok
+        beq @out
+        txa
+        pha
+        ldx pendbuf
+        stx dispbuf
+        lda #<(VICX_LAYER0 + VICX_L_BASE)
+        sta VICX_P1_ADDRL
+        lda #>(VICX_LAYER0 + VICX_L_BASE)
+        sta VICX_P1_ADDRM
+        lda #((VICX_LAYER0 + VICX_L_BASE) >> 16) | VICX_STEP_1
+        sta VICX_P1_ADDRH
+        lda bufs_lo,x
+        sta VICX_P1_DATA
+        lda bufs_hi,x
+        sta VICX_P1_DATA
+        lda bufs_b2,x
+        sta VICX_P1_DATA
+        lda #0
+        sta pendok
+        pla
+        tax
+@out:   pla
+        rti
+
+bufs_lo: .byte <BUF0, <BUF1, <BUF2
+bufs_hi: .byte >BUF0, >BUF1, >BUF2
+bufs_b2: .byte ^BUF0, ^BUF1, ^BUF2
 
 ; Scatter this frame's records into the lists and start the fill list.
 kick:
@@ -512,9 +658,12 @@ kick:
         sta VICX_DMA_CMD
         lda #1
         sta pend
-        lda buf                         ; the next frame draws the other buffer
-        eor #1
-        sta buf
+        ldx buf                         ; the next frame draws the next buffer
+        inx
+        cpx #3
+        bcc :+
+        ldx #0
+:       stx buf
         rts
 
 ; Write Y as the operation of fill slot X:A / piece slot X:A.
@@ -642,6 +791,8 @@ render:
         sta bufb
         lda bufs_hi,x
         sta bufb + 1
+        lda bufs_b2,x
+        sta bufb2
         ; clip arrays: nothing drawn yet
         ldx #159
 :       lda #0
@@ -653,6 +804,7 @@ render:
         cpx #$FF
         bne :-
         lda #0
+        sta vcok                        ; the viewer has moved: no cached vertex
         sta nsolid
         sta nf
         sta nf + 1
@@ -712,7 +864,9 @@ walk:
         inc st_nodes
         bne :+
         inc st_nodes + 1
-:       jsr node_side                   ; A = 0 or 1
+:       PS 0
+        jsr node_side                   ; A = 0 or 1
+        PE 0
         ldx stp
         sta wstk_s,x
         lda node
@@ -734,7 +888,9 @@ walk:
         lda wstk_s,x
         eor #1
         sta wside
+        PS 1
         jsr bbox_vis
+        PE 1
         bcc @ret
         lda wside
         jmp walk_child
@@ -823,14 +979,18 @@ subsector:
         lda #0
         sta REU_CTRL
         lda #$91                        ; REU to C64, now
+        PS 2
         sta REU_CMD
+        PE 2
         lda #<(ssbuf + 2)
         sta ssp
         lda #>(ssbuf + 2)
         sta ssp + 1
         lda t7
         sta segleft
-@seg:   jsr seg
+@seg:   PS 3
+        jsr seg
+        PE 3
         lda nsolid
         cmp #160
         beq @done
@@ -1310,14 +1470,14 @@ seg:
         rts
 :       ; both ends in view space
         ldy #SG_V1X
-        jsr view_vertex
+        jsr vertex_c
         ldx #5
 :       lda vx,x
         sta X1,x
         dex
         bpl :-
         ldy #SG_V2X
-        jsr view_vertex
+        jsr vertex_c
         ldx #5
 :       lda vx,x
         sta X2,x
@@ -1502,13 +1662,18 @@ seg:
         bne :+
         inc st_drawn + 1
 :       jsr seg_prep
+        jsr rows_init
         ; the columns
+        PS 4
         lda c1
         sta cc
 @col:   ldx cc
+        PCOUNT 2
         lda solid,x
         bne @next
+        PS 5
         jsr column
+        PE 5
 @next:  clc
         lda Sacc
         adc dS
@@ -1535,12 +1700,70 @@ seg:
         lda USacc + 3
         adc dUS + 3
         sta USacc + 3
+        ; and the rows
+        clc
+        lda rowR + 0
+        adc rowD + 0
+        sta rowR + 0
+        lda rowR + 1
+        adc rowD + 1
+        sta rowR + 1
+        lda rowR + 2
+        adc rowD + 2
+        sta rowR + 2
+        lda rowR + 3
+        adc rowD + 3
+        sta rowR + 3
+        clc
+        lda rowR + 4
+        adc rowD + 4
+        sta rowR + 4
+        lda rowR + 5
+        adc rowD + 5
+        sta rowR + 5
+        lda rowR + 6
+        adc rowD + 6
+        sta rowR + 6
+        lda rowR + 7
+        adc rowD + 7
+        sta rowR + 7
+        lda nrb                         ; one-sided: two heights
+        cmp #16
+        bne @rdone
+        clc
+        lda rowR + 8
+        adc rowD + 8
+        sta rowR + 8
+        lda rowR + 9
+        adc rowD + 9
+        sta rowR + 9
+        lda rowR + 10
+        adc rowD + 10
+        sta rowR + 10
+        lda rowR + 11
+        adc rowD + 11
+        sta rowR + 11
+        clc
+        lda rowR + 12
+        adc rowD + 12
+        sta rowR + 12
+        lda rowR + 13
+        adc rowD + 13
+        sta rowR + 13
+        lda rowR + 14
+        adc rowD + 14
+        sta rowR + 14
+        lda rowR + 15
+        adc rowD + 15
+        sta rowR + 15
+@rdone:
         lda cc
         cmp c2
         beq @end
         inc cc
-        bne @col
-@end:   lda closed                      ; a solid wall hides what is behind
+        jmp @col
+@end:   PE 4
+        lda closed                      ; a solid wall hides what is behind
         beq @out
         ldx c1
 :       lda solid,x
@@ -1568,9 +1791,57 @@ z_near: lda 2,x
 @yes:   sec
         rts
 
+; view_vertex through a one-entry cache: a seg's second end is usually the
+; next seg's first.
+vertex_c:
+        lda vcok
+        beq @new
+        sty t6
+        ldx #0
+:       lda (ssp),y
+        cmp vcxy,x
+        bne @miss
+        iny
+        inx
+        cpx #4
+        bne :-
+        ldx #5
+:       lda vcv,x
+        sta vx,x
+        dex
+        bpl :-
+        rts
+@miss:  ldy t6
+@new:   sty t6
+        jsr view_vertex
+        ldy t6
+        ldx #0
+:       lda (ssp),y
+        sta vcxy,x
+        iny
+        inx
+        cpx #4
+        bne :-
+        ldx #5
+:       lda vx,x
+        sta vcv,x
+        dex
+        bpl :-
+        lda #1
+        sta vcok
+        rts
+
 ; The seg record's vertex at Y (x, then y) into view space: vx (X), vz (Z),
 ; 24-bit signed, 12.4.  X = dx sin - dy cos, Z = dx cos + dy sin.
+.ifdef DUME_PROF
+view_vertex: PS 10
+        jsr view_vertex_i
+        PE 10
+        rts
+view_vertex_i:
+.else
 view_vertex:
+.endif
         sec
         lda (ssp),y
         sbc px
@@ -1920,7 +2191,15 @@ clip_len:
 ; Screen x (8.8, 3 bytes signed: t0-t2) of the view-space point at X
 ; (X, then Z, 3 bytes each); lgZ = log2 Z.  20480 + 20480 X / Z, held
 ; to +-2^21.
+.ifdef DUME_PROF
+project: PS 8
+        jsr project_i
+        PE 8
+        rts
+project_i:
+.else
 project:
+.endif
         stx t6
         lda 3,x
         sta lv
@@ -2095,7 +2374,16 @@ uscale: sta lv
 ; dS = (S2 - S1) * 2^24 / span, dUS = (US2 - US1) * 2^16 / span (span =
 ; sx2 - sx1, 8.8); then the accumulators at the first column's centre.
 ; Under a column wide: no steps.
-steps:  sec
+.ifdef DUME_PROF
+steps: PS 11
+        jsr steps_i
+        PE 11
+        rts
+steps_i:
+.else
+steps:
+.endif
+  sec
         lda sx2
         sbc sx1
         sta lv
@@ -2352,7 +2640,15 @@ offset: lda x0z
         rts
 
 ; The seg's heights, flags, light and textures.
+.ifdef DUME_PROF
+seg_prep: PS 13
+        jsr seg_prep_i
+        PE 13
+        rts
+seg_prep_i:
+.else
 seg_prep:
+.endif
         ldx fsec
         sec
         lda ce_lo,x
@@ -2680,6 +2976,7 @@ set_tm: sta t1
 
 ; --- a column ----------------------------------------------------------------------
 column:
+        PCOUNT 5
         inc st_cols
         bne :+
         inc st_cols + 1
@@ -2751,7 +3048,9 @@ column:
         sta fcol
         lda #0
         sta fkind
+        PS 7
         jsr fill
+        PE 7
 @nofc:  ; floor: rows max(yh+1, cc+1) .. fc-1
         lda drawf
         beq @noff
@@ -2778,7 +3077,9 @@ column:
         sta fcol
         lda #1
         sta fkind
+        PS 7
         jsr fill
+        PE 7
 @noff:  ; the texture step, column and shade
         sec                             ; istep = 2^19 / S
         lda #<(19 * 1024)
@@ -2853,7 +3154,9 @@ column:
         lda yhB
         sta py2
         ldx #0
+        PS 6
         jsr piece
+        PE 6
 :       ldx cc
         lda #201
         sta ccbuf,x
@@ -2878,7 +3181,9 @@ column:
         lda midB
         sta py2
         ldx #1
+        PS 6
         jsr piece
+        PE 6
         lda midB
         sta ccB
         jmp @lower
@@ -2910,7 +3215,9 @@ column:
         lda yhB
         sta py2
         ldx #2
+        PS 6
         jsr piece
+        PE 6
         lda midB
         sta fcB
         jmp @clips
@@ -2982,76 +3289,181 @@ row_b:  ; t2:t1 = row (signed); +1, held to 0-202
 @hi:    lda #202
         rts
 
-; t0-t2 = 25600 - h * S / 16 (24-bit signed)
+; t0-t2 = the row of height X (0 top, 2 bottom, 4 high, 6 low) at this
+; column, 8.8 signed: the accumulator's bits 8-31
 row_v:  txa
+        asl
+        tax
+        lda rowR + 1,x
+        sta t0
+        lda rowR + 2,x
+        sta t1
+        lda rowR + 3,x
+        sta t2
+        rts
+
+; The row accumulators at the first column, and their steps:
+; R = 100 * 65536 - h * Sacc / 4096, D = - h * dS / 4096 (16.16 rows),
+; for the seg's heights (two, or four for a two-sided seg).
+.ifdef DUME_PROF
+rows_init: PS 12
+        jsr rows_init_i
+        PE 12
+        rts
+rows_init_i:
+.else
+rows_init:
+.endif
+        ldx #3
+:       lda Sacc,x
+        sta lv,x
+        dex
+        bpl :-
+        jsr lg
+        sec
+        lda lr
+        sbc #<12288
+        sta lgSa
+        lda lr + 1
+        sbc #>12288
+        sta lgSa + 1
+        lda dS + 3                      ; |dS|, its sign, its log
+        and #$80
+        sta dsg
+        ldx #3
+:       lda dS,x
+        sta lv,x
+        dex
+        bpl :-
+        lda dsg
+        bpl :+
+        sec
+        ldx #0
+        ldy #4
+@ng:    lda #0
+        sbc lv,x
+        sta lv,x
+        inx
+        dey
+        bne @ng
+:       lda lv
+        ora lv + 1
+        ora lv + 2
+        ora lv + 3
+        bne :+
+        lda #$40                        ; no step
+        sta dsg
+        bne @k
+:       jsr lg
+        sec
+        lda lr
+        sbc #<12288
+        sta lgdS
+        lda lr + 1
+        sbc #>12288
+        sta lgdS + 1
+@k:     lda #8                          ; heights: 2, or 4 for a two-sided seg
+        ldx bsec
+        cpx #$FF
+        beq :+
+        lda #16
+:       sta nrb
+        ldx #0                          ; X: 0, 4, 8, 12 into rowR / rowD
+@h:     txa
         lsr
-        tay
+        lsr
+        tay                             ; Y: the height, 0-3
+        lda #0
+        sta rowR,x
+        sta rowR + 1,x
+        sta rowD,x
+        sta rowD + 1,x
+        sta rowD + 2,x
+        sta rowD + 3,x
+        lda #100
+        sta rowR + 2,x
+        lda #0
+        sta rowR + 3,x
         lda hsg,y
         and #$40
         beq :+
-        lda #0                          ; height 0: row 100
-        sta t0
-        lda #100
-        sta t1
-        lda #0
-        sta t2
-        rts
-:       lda hsg,y
-        sta t7
-        clc
-        lda lg_h,x
-        adc lgS
+        jmp @nxt                        ; height 0: row 100, no step
+:       stx t6
+        sty t5
+        tya
+        asl
+        tay
+        clc                             ; R -= h * S / 4096
+        lda lg_h,y
+        adc lgSa
         sta ex
-        lda lg_h + 1,x
-        adc lgS + 1
-        sta ex + 1
-        sec
-        lda ex
-        sbc #<4096
-        sta ex
-        lda ex + 1
-        sbc #>4096
+        lda lg_h + 1,y
+        adc lgSa + 1
         sta ex + 1
         jsr exp
-        lda er + 3                      ; held to 2^22
-        bne @big
-        lda er + 2
-        cmp #$40
-        bcc :+
-@big:   lda #0
-        sta er
-        sta er + 1
-        lda #$40
-        sta er + 2
-:       lda t7
-        bmi @neg
-        sec                             ; positive height: 25600 - p
-        lda #<25600
-        sbc er
-        sta t0
-        lda #>25600
-        sbc er + 1
-        sta t1
-        lda #0
-        sbc er + 2
-        sta t2
-        rts
-@neg:   clc
-        lda #<25600
+        ldy t5
+        lda hsg,y
+        eor #$80                        ; minus
+        jsr er_sign
+        ldx t6
+        clc
+        lda rowR,x
         adc er
-        sta t0
-        lda #>25600
+        sta rowR,x
+        lda rowR + 1,x
         adc er + 1
-        sta t1
-        lda #0
+        sta rowR + 1,x
+        lda rowR + 2,x
         adc er + 2
-        sta t2
-        rts
+        sta rowR + 2,x
+        lda rowR + 3,x
+        adc er + 3
+        sta rowR + 3,x
+        lda dsg                         ; D = - h * dS / 4096
+        and #$40
+        beq :+
+        jmp @nxt
+:
+        ldy t5
+        tya
+        asl
+        tay
+        clc
+        lda lg_h,y
+        adc lgdS
+        sta ex
+        lda lg_h + 1,y
+        adc lgdS + 1
+        sta ex + 1
+        jsr exp
+        ldy t5
+        lda hsg,y
+        eor dsg
+        eor #$80
+        jsr er_sign
+        ldx t6
+        lda er
+        sta rowD,x
+        lda er + 1
+        sta rowD + 1,x
+        lda er + 2
+        sta rowD + 2,x
+        lda er + 3
+        sta rowD + 3,x
+@nxt:   txa
+        clc
+        adc #4
+        tax
+        cpx nrb
+        beq :+
+        jmp @h
+:       rts
 
 ; A fill of fn rows from row fy1 (actual), colour fcol, kind fkind (0
 ; ceiling, 1 floor), at column cc: skipped if the background has it, merged
 ; with the seg's last fill of its kind if that one is the column before.
-fill:   ldy fkind
+fill:   PCOUNT 3
+        ldy fkind
         bne @fl
         lda fcol                        ; ceiling: the background colour, above row 100
         cmp bgc
@@ -3155,9 +3567,10 @@ new_fill:
         adc bufb + 1
         iny
         sta (frp),y
-        lda #0
+        lda bufb2
         iny
         sta (frp),y                     ; +8
+        lda #0
         iny
         sta (frp),y                     ; +9
         iny
@@ -3175,7 +3588,8 @@ new_fill:
         rts
 
 ; A piece of wall, rows py1-py2 biased, texture slot X, at column cc.
-piece:  lda py2                         ; nothing left of it?
+piece:  PCOUNT 4
+        lda py2                         ; nothing left of it?
         cmp py1
         bcs :+
         rts
@@ -3319,9 +3733,10 @@ piece:  lda py2                         ; nothing left of it?
         adc bufb + 1
         iny
         sta (prp),y
-        lda #0
+        lda bufb2
         iny
         sta (prp),y                     ; +8
+        lda #0
         iny
         sta (prp),y                     ; +9
         iny
@@ -3446,7 +3861,16 @@ mul16:  lda ma
 :       rts
 
 ; mr = ma * mb, signed 16x16 -> 32
-smul16: lda ma + 1
+.ifdef DUME_PROF
+smul16: PS 15
+        jsr smul16_i
+        PE 15
+        rts
+smul16_i:
+.else
+smul16:
+.endif
+ lda ma + 1
         eor mb + 1
         sta msg
         lda ma + 1
@@ -3481,86 +3905,105 @@ smul16: lda ma + 1
         bne @n
 :       rts
 
-; lr = 1024 * log2(lv), lv (4 bytes) > 0
-lg:     ldx #3
-:       lda lv,x
-        bne @top
-        dex
-        bne :-
+; lr = 1024 * log2(lv), lv (4 bytes) > 0.  The top byte that is not 0,
+; with the next two, is shifted so that the leading 1 is at bit 10; the 10
+; bits under it index the table (dume_conv.LG does the same).
+lg:     PCOUNT 0
+        lda lv + 3
+        beq :+
+        sta lt4
+        lda lv + 2
+        sta lt5
+        lda lv + 1
+        sta lgg
+        lda #23                         ; n = 8 k + bl - 1, k = 3
+        bne @core
+:       lda lv + 2
+        beq :+
+        sta lt4
+        lda lv + 1
+        sta lt5
         lda lv
-@top:   tay
-        lda bitlen,y
-        sta lt2                          ; bit length of the top byte, 1-8
-        txa                             ; n = 8 k + bl - 1
-        asl
-        asl
-        asl
-        clc
-        adc lt2
-        sec
-        sbc #1
-        sta lt3
-        lda lv,x                        ; hi, lo, guard
+        sta lgg
+        lda #15
+        bne @core
+:       lda lv + 1
+        beq :+
+        sta lt4
+        lda lv
+        sta lt5
+        lda #0
+        sta lgg
+        lda #7
+        bne @core
+:       lda lv
         sta lt4
         lda #0
         sta lt5
         sta lgg
-        cpx #0
-        beq @sh
-        lda lv - 1,x
-        sta lt5
-        cpx #1
-        beq @sh
-        lda lv - 2,x
-        sta lgg
-@sh:    lda #8
-        sec
-        sbc lt2
-        beq @n
-        tax
+        lda #$FF                        ; -1
+@core:  ldy lt4
+        clc
+        adc bitlen,y                    ; + bl
+        sta lt3                         ; n
+        ldx bitlen,y
+        cpx #3
+        bcc @left
+        lda @rofs - 3,x                 ; bl 3-8: right by bl - 3 (a ladder)
+        sta @rjmp + 1
+        lda lt5
+        clv
+@rjmp:  bvc @rlad
+@rlad:  lsr lt4
+        ror a
+        lsr lt4
+        ror a
+        lsr lt4
+        ror a
+        lsr lt4
+        ror a
+        lsr lt4
+        ror a
+        tay                             ; index low
+        jmp @idx
+@left:  dex                             ; bl 1-2: left by 3 - bl
+        bne :+
+        asl lgg                         ; bl 1: twice
+        rol lt5
+        rol lt4
 :       asl lgg
         rol lt5
         rol lt4
-        dex
-        bne :-
-@n:     ; index: bits 14-5 of t4:t5
-        lda lt4
-        lsr
-        lsr
-        lsr
-        lsr
-        lsr
+        ldy lt5
+@idx:   lda lt4                         ; the table page: index bits 8-9
         and #3
-        clc
-        adc #>log_lo
-        sta lgp + 1
-        lda lt5
-        lsr
-        lsr
-        lsr
-        lsr
-        lsr
-        sta lgg
-        lda lt4
-        asl
-        asl
-        asl
-        ora lgg
-        tay
-        lda (lgp),y
+        beq @p0
+        cmp #2
+        bcc @p1
+        beq @p2
+        lda log_lo + $300,y
         sta lr
-        lda lgp + 1
-        clc
-        adc #4
-        sta lgp + 1
-        lda (lgp),y
-        sta lgg
+        lda log_hi + $300,y
+        jmp @n
+@p2:    lda log_lo + $200,y
+        sta lr
+        lda log_hi + $200,y
+        jmp @n
+@p1:    lda log_lo + $100,y
+        sta lr
+        lda log_hi + $100,y
+        jmp @n
+@p0:    lda log_lo,y
+        sta lr
+        lda log_hi,y
+@n:     sta lgg
         lda lt3
         asl
         asl
         ora lgg
         sta lr + 1
         rts
+@rofs:  .byte 15, 12, 9, 6, 3, 0        ; bl 3-8: skip 8 - bl steps of 3 bytes
 
 ; The log of the signed 16-bit value at zero page X: lr; X = its sign
 ; ($80 negative, $40 zero, 0 positive).
@@ -3598,24 +4041,45 @@ lg_signed16:
         rts
 
 ; er (4 bytes) = 2^(ex / 1024), ex signed; 0 below 1, $FFFFFFFF at 2^32
-exp:    lda ex + 1
-        bmi @zero
-        lsr
+.ifdef DUME_PROF
+exp: PS 9
+        jsr exp_i
+        PE 9
+        rts
+exp_i:
+.else
+exp:
+.endif
+    PCOUNT 1
+        lda ex + 1
+        bpl :+
+        jmp @zero
+:       lsr
         lsr
         sta xt                          ; n, 0-31
-        lda ex + 1
-        and #3
-        clc
-        adc #>exp_lo
-        sta lgp + 1
         ldy ex
-        lda (lgp),y
+        lda ex + 1                      ; the table page: f bits 8-9
+        and #3
+        beq @p0
+        cmp #2
+        bcc @p1
+        beq @p2
+        lda exp_lo + $300,y
         sta er
-        lda lgp + 1
-        adc #4
-        sta lgp + 1
-        lda (lgp),y
-        sta er + 1
+        lda exp_hi + $300,y
+        jmp @m
+@p2:    lda exp_lo + $200,y
+        sta er
+        lda exp_hi + $200,y
+        jmp @m
+@p1:    lda exp_lo + $100,y
+        sta er
+        lda exp_hi + $100,y
+        jmp @m
+@p0:    lda exp_lo,y
+        sta er
+        lda exp_hi,y
+@m:     sta er + 1
         lda #0
         sta er + 2
         sta er + 3
@@ -3645,22 +4109,50 @@ exp:    lda ex + 1
         dex
         bne :-
 @out:   rts
-@right: eor #$FF                        ; 15 - n, 1-15
+@right: eor #$FF                        ; s = 15 - n, 1-15
         adc #1
         cmp #8
-        bcc :+
-        sbc #8
-        ldx er + 1
-        stx er
-        ldx #0
-        stx er + 1
-:       tax
-        beq @out
-:       lsr er + 1
+        bcs @rbyte
+        tax                             ; s 1-7: (m1:m0) >> s, into a ladder
+        lda @rofs - 1,x              ; (the branch's offset: self-modifying)
+        sta @rjmp + 1
+        lda er + 1                      ; m1 >= $80: not zero, the branch is taken
+@rjmp:  bne @rlad
+@rlad:  lsr a
         ror er
-        dex
-        bne :-
+        lsr a
+        ror er
+        lsr a
+        ror er
+        lsr a
+        ror er
+        lsr a
+        ror er
+        lsr a
+        ror er
+        lsr a
+        ror er
+        sta er + 1
         rts
+@rbyte: sbc #8                          ; s 8-15: m >> s = m1 >> (s - 8)
+        tax
+        lda @bofs,x
+        sta @bjmp + 1
+        lda er + 1
+@bjmp:  bne @blad
+@blad:  lsr a
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        sta er
+        lda #0
+        sta er + 1
+        rts
+@rofs:  .byte 18, 15, 12, 9, 6, 3, 0  ; s 1-7: skip 7 - s steps of 3 bytes
+@bofs:  .byte 7, 6, 5, 4, 3, 2, 1, 0  ; s - 8 = 0-7: skip 7 - (s - 8) steps
 @zero:  lda #0
         sta er
         sta er + 1
@@ -3669,7 +4161,15 @@ exp:    lda ex + 1
         rts
 
 ; pang = the angle of (pdx, pdy), 65536 a turn (id Tech 1's octants)
+.ifdef DUME_PROF
+point_angle: PS 14
+        jsr point_angle_i
+        PE 14
+        rts
+point_angle_i:
+.else
 point_angle:
+.endif
         lda pdx
         ora pdx + 1
         ora pdy
@@ -3944,6 +4444,14 @@ R_BBOX   = 52
 R_SIZE   = 56
 
 bench:
+.ifdef DUME_PROF
+        ldx #0
+        lda #0
+:       sta PROF,x
+        inx
+        cpx #$C0
+        bne :-
+.endif
         ldx #0
         lda #0
 :       sta RESULTS,x
@@ -4533,10 +5041,17 @@ pa_sx:    .res 1
 pa_sy:    .res 1
 lgg:      .res 1
 lgf:      .res 2
+lgSa:     .res 2
+lgdS:     .res 2
+dsg:      .res 1
+nrb:      .res 1
 lgu:      .res 2
 cz:       .res 3
 dsh:      .res 1
 bbidx:    .res 1
+vcok:     .res 1                ; the vertex cache: valid, map x and y, view X and Z
+vcxy:     .res 4
+vcv:      .res 6
 pleg:     .res 1
 mvs:      .res 3
 lgspan:   .res 2
@@ -4584,9 +5099,14 @@ lastf_c:  .res 2
 lastf_y:  .res 2
 lastf_n:  .res 2
 lastf_v:  .res 2
-buf:      .res 1
+buf:      .res 1                ; the buffer this frame draws (0-2)
+bufb2:    .res 1                ; its third address byte
 pend:     .res 1
-first:    .res 1
+dispbuf:  .res 1                ; the buffer on show
+pendbuf:  .res 1                ; the buffer to show at the next frame start
+pendok:   .res 1
+prevbuf:  .res 1                ; the buffer the last frame drew
+prevok:   .res 1
 oldnf:    .res 2
 oldnp:    .res 2
 tlast:    .res 4

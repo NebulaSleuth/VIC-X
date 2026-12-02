@@ -261,19 +261,23 @@ class Engine:
         sg = dict(fs=fs, bs=bs, tmid=tmid, tup=tup, tlo=tlo, light=max(0, min(15, light)))
         self.prep(sg, tt0, tt1, tt2)
         self.last = [None, None]                        # the seg's last ceiling and floor fill
+        # the rows of the seg's heights step across the columns like S does
+        # (row = 100 - h S): 16.16 accumulators, set at the first column
+        self.R, self.dR = {}, {}
+        for k in ("top", "bottom", "high", "low"):
+            if k in sg:
+                self.R[k] = (100 << 16) - self.smul(sg[k], S, 12)
+                self.dR[k] = -self.smul(sg[k], dS, 12)
         c = c1
         while c <= c2:
-            if self.solid[c]:
-                c += 1
-                S += dS
-                US += dUS
-                continue
-            self.stats["runs"] += 1
-            while c <= c2 and not self.solid[c]:
+            if not self.solid[c]:
+                self.stats["runs"] += 1
                 self.column(sg, c, max(1, min(65535, S >> 16)), max(0, US >> 8))
-                c += 1
-                S += dS
-                US += dUS
+            c += 1
+            S += dS
+            US += dUS
+            for k in self.R:
+                self.R[k] += self.dR[k]
         if closed:
             for c in range(c1, c2 + 1):
                 self.mark_solid(c)
@@ -308,15 +312,15 @@ class Engine:
         sg["drawc"] = sg["markc"] and (sg["top"] > 0 or fs["sky"])
         sg["drawf"] = sg["markf"] and sg["bottom"] < 0
 
-    def rows(self, h, S):
-        """screen row of world height h (relative to the eye) at scale S, 8.8"""
-        return max(-(1 << 22), min(1 << 22, 25600 - self.smul(h, S, 4)))
+    def rows(self, k, S):
+        """screen row of the seg's height k (top, bottom, high, low) at this column, 8.8"""
+        return max(-(1 << 22), min(1 << 22, self.R[k] >> 8))
 
     def column(self, sg, c, S, US):
         self.stats["cols"] += 1
         cc, fc = self.ceilclip[c], self.floorclip[c]
-        yl = max((self.rows(sg["top"], S) + 255) >> 8, cc + 1)
-        yh = min(self.rows(sg["bottom"], S) >> 8, fc - 1)
+        yl = max((self.rows("top", S) + 255) >> 8, cc + 1)
+        yh = min(self.rows("bottom", S) >> 8, fc - 1)
         fs = sg["fs"]
         if sg["drawc"] and yl - 1 > cc:
             self.fill(0, c, cc + 1, min(yl - 1, fc - 1), fs["ccol"])
@@ -332,7 +336,7 @@ class Engine:
             self.mark_solid(c)
             return
         if "up_tm" in sg:
-            mid = min(self.rows(sg["high"], S) >> 8, fc - 1)
+            mid = min(self.rows("high", S) >> 8, fc - 1)
             if mid >= yl:
                 self.piece(c, yl, mid, sg["tup"], sg["up_tm"], istep, u, shade)
                 self.ceilclip[c] = mid
@@ -341,7 +345,7 @@ class Engine:
         elif sg["markc"]:
             self.ceilclip[c] = yl - 1
         if "lo_tm" in sg:
-            mid = max((self.rows(sg["low"], S) + 255) >> 8, self.ceilclip[c] + 1)
+            mid = max((self.rows("low", S) + 255) >> 8, self.ceilclip[c] + 1)
             if mid <= yh:
                 self.piece(c, mid, yh, sg["tlo"], sg["lo_tm"], istep, u, shade)
                 self.floorclip[c] = mid
