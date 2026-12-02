@@ -15,6 +15,7 @@ counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 | `sixteen` | A plain C64 multicolour bitmap, alternating between the stock palette and 16 colours picked for the picture | VIC-II colour remap (CTRL bit 3) |
 | `blitter` | One scene per optional blitter operation, read from CAP_BLIT: so far expand (a sine scroller of 16x16 letters stamped over a picture with masked expand, and a scrolling text panel, a colour per line, with expand) remap (the picture dimmed to greys through a 256-byte table, with a spotlight in full colour moving over it) scaled copy (one 32x32 ship drawn at any size: a big one zooming and turning like a card, six small ones in orbit sized by depth) and direction (a box panning over the picture that scrolls over itself with the backwards bit, its mirror image, and a rippling reflection drawn upside down through a negative stride), and lists in VRAM (four snakes of 48 balls: one fill and 192 masked copies a frame from one list, started by one DMA_CMD write; the lists sit below a 184-row playfield, hidden by a raster-IRQ split); scenes the build lacks say NOT IN THIS BUILD; a one-minute soundtrack streamed from XRAM plays throughout | blitter expand, masked expand, remap, scaled copy, mirror and backwards, lists in VRAM, signed strides, CAP_BLIT, double-buffered 8-bit bitmap, fonts built from the character ROM at one bit per pixel in XRAM, XRAM windows (96 KB of SID music) |
 | `desktop` | A GEOS-style desktop: icons, menus, overlapping windows (notes that type themselves, a photo, the palette, an About box) dragged with a mouse or joystick | a double-buffered 8-bit bitmap redrawn by 2D DMA copies and fills from XRAM (only what changed), VIC-II text in front, sprite pointer, XRAM window (the CPU writes text into the pictures), palette rotation |
+| `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; 4-bit digitised sound through `$D418` from an NMI), X8 no badlines where the build has it, a 16 MB REU |
 
 ## Artwork
 
@@ -86,6 +87,7 @@ standard interleave the fast loader still works, at half the speed.
 | `bullets` | D64 | 59 KB | 37 s | about 2.5 minutes |
 | `gallery` | D81 | 265 KB | 93 s | about 12 minutes |
 | `bigworld` | D81 | 511 KB | about 3.5 minutes | about 23 minutes |
+| `video` | D81 | 766 KB (the first 10.6 s of the clip) | about 5 minutes | about 35 minutes (estimated) |
 
 The times are from the demo starting to it running, including unpacking
 (1 MB for `bigworld`). `../tests/fastload_check.py` runs a demo from its
@@ -206,5 +208,48 @@ the REU, a demo says what is missing and stops.
   program reaches `LD_IN`. `tests/fastload_check.py` reports XRAM
   differences for it, because the demo writes its text into XRAM after
   loading; stopped at `ld_done`, XRAM matches `desktop.reu`.
+- `video`: the clip is made at build time: `../tools/gen_video.py` renders
+  1200 frames (320x200, a small numpy raytracer, about 25 s) and the
+  soundtrack (marimba notes on the balls' bounce times over a drone), and
+  `../tools/vid2vicx.py` converts them (`VICX_VIDEO_MODE=bitmap2` builds the
+  320x200 2-bit version instead; it plays with the same program, but four
+  shades looked worse than 160x100 in 256 colours). Each frame is a DMA list
+  in XRAM: the CPU reads the frame's entry in an index through window 1,
+  has one descriptor copy the list into VRAM, and starts it with one
+  DMA_CMD write. The list copies the rectangles that changed since the frame
+  before into a 160x100 decode buffer (fills where one is a single colour),
+  then copies the decode buffer into the hidden display buffer twice, to
+  the even and the odd lines. The buffers flip at the first frame boundary
+  after the list is done and the sound has reached the frame. The sound is
+  4-bit samples for `$D418`, one byte each, played by a CIA 2 NMI every
+  126 cycles from XRAM window 0 (7819 Hz, 312 samples = two PAL frames); the
+  three voices are held at full level with the test bit, so the volume
+  register moves a DC level on a 6581 or an 8580 (in VICE, with an 8580,
+  the recorded output matches the samples with a correlation of 0.99). The
+  pictures are timed by the sound, so they cannot drift apart; on NTSC (131
+  cycles a sample) the clip runs at the same speed and frames last two or
+  three NTSC frames (the readout shows 24). Where the build has X8, CTRL
+  bit 5 turns the VIC-II's badlines off from line 59 to 251, so the NMI
+  does not jitter by 40 cycles every eighth line.
+
+  Bandwidth (lores8, the 48-second clip): 4691 bytes a frame on average in
+  XRAM (3549 bytes of pixels and 36 descriptors of 32 bytes; a whole frame
+  is 16000), 117 KB a second of pictures and 7.6 KB of sound, 6.0 MB in
+  all, so 16 MB holds about 133 seconds. The DMA moves about 38 KB a frame
+  (the list twice, the changed pixels, and 32000 bytes doubling the
+  picture): 4700 cycles at VICE's 8 bytes a cycle, 12% of a video frame
+  (24% of a PAL frame). CPU: the NMI takes 39 of every 126 cycles (31%);
+  the player itself about 1200 cycles a video frame (3%), counted from the
+  code, mostly writing descriptor 0 and printing the frame number. The
+  demo needs DMA lists in VRAM (CAP_BLIT bit 4) and a 16 MB REU
+  (`-reusize 16384`; on a MiSTer or an Ultimate, REU size 16 MB).
+
+  The disk: 6 MB of data does not fit a floppy. The D81 holds the first
+  266 frames (10.6 s, 1.3 MB unpacked, 766 KB packed: the disk is full),
+  which loop with their own sound; the fast loader takes about 5 minutes
+  for them in VICE. On an Ultimate the demo loads the whole `video.reu`
+  (16 MB) from USB instead, and the MiSTer launcher (`video.mgl`) preloads
+  it. A disk load writes the same signature as the whole image, so XRAM
+  that holds either is played as it is.
 - Not built: "Nothing breaks" (needs well-known games and demos;
   `tests/stock-compat.py` covers VICE's own VIC-II test programs meanwhile).
