@@ -11,7 +11,8 @@
 Each demo is a PRG plus an REU image that holds its pictures, tiles and
 palettes (XRAM is the REU's memory).  The artwork is art/*.png, made from
 the Nano Banana pictures in art/raw/ by ../tools/prep_art.py (run again with
---prep after changing them); the bullet sprites come from ../tools/gen_art.py.  Run one in the GTK fork with:
+--prep after changing them); the bullet sprites come from ../tools/gen_art.py,
+and everything in the racer from ../tools/gen_racer.py.  Run one in the GTK fork with:
 
   x64sc -vicx -reu -reusize 2048 -reuimage build/<demo>.reu build/<demo>.prg
 
@@ -40,7 +41,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 BUILD = HERE / "build"
 ART = HERE / "art"                  # prepared artwork (committed)
-GEN = BUILD / "art"                 # procedural artwork (bullets)
+GEN = BUILD / "art"                 # procedural artwork (bullets, the racer)
 TOOLS = REPO / "tools"
 
 CC65 = os.environ.get("VICX_CC65", r"D:\Repos\TimeWarrior\tools\cc65\bin")
@@ -108,6 +109,14 @@ DEMOS = {
     ] + [(f"WIN{i}_IMG", f"desk_win{i}.img") for i in range(4)]
       + [("NOTES_CLEAN", "desk_win0.img")]
       + [(f"MENU{i}_{k}", f"desk_menu{i}{s}.img") for i in range(3) for k, s in (("IMG", ""), ("INV", "i"))],
+    "racer": [
+        ("ROAD_TILES", "art/racer_road.tiles"), ("ROAD_MAP", "art/racer_road.map"),
+        ("SKY_TILES", "art/racer_sky.tiles"), ("SKY_MAP", "art/racer_sky.map"),
+        ("PAL", "art/racer_pal.bin"), ("FADE", "art/racer_fade.bin"),
+        ("CAR", "art/racer_car.bin"), ("OBJ", "art/racer_obj.bin"),
+        ("RAM_TABLES", "racer_ram.bin"),
+        ("MUSIC", "racer_music.bin", 0x2000),       # on an 8 KB page: the window
+    ],
 }
 
 WORLD_CAPTIONS = ["THE EDGE OF SPACE", "HIGH SKIES", "ABOVE THE CLOUDS",
@@ -231,7 +240,20 @@ def blitter_files():
     return lines
 
 
-PREPACK = {"bigworld": world_files, "blitter": blitter_files}
+def racer_files():
+    """The racer's soundtrack (music/racer.mus) as SID register frames, 32
+    bytes each, for XRAM."""
+    insts = HERE / "music" / "instruments.txt"
+    mus = HERE / "music" / "racer.mus"
+    n, _ = sidplay.tune_frames(mus, insts)
+    assert n % 256 == 0, f"racer.mus: {n} frames, not whole 8 KB pages"
+    (BUILD / "racer_music.bin").write_bytes(
+        b"".join(f + bytes(7) for f in sidplay.render(mus, insts, n)))
+    racer_tables(BUILD / "racer" / "tables.inc")
+    return [f"MUS_PAGES   = {n // 256}"]
+
+
+PREPACK = {"bigworld": world_files, "blitter": blitter_files, "racer": racer_files}
 
 
 def run(cmd, **kw):
@@ -244,6 +266,7 @@ def make_assets(prep):
     GEN.mkdir(parents=True, exist_ok=True)
     run([sys.executable, TOOLS / "gen_art.py", GEN], stdout=subprocess.DEVNULL)
     run([sys.executable, TOOLS / "gen_desktop.py", ART, BUILD], stdout=subprocess.DEVNULL)
+    run([sys.executable, TOOLS / "gen_racer.py", GEN], stdout=subprocess.DEVNULL)
     for name, folder, args in CONVERSIONS:
         run([sys.executable, TOOLS / "png2vicx.py", folder / f"{name}.png", "-o", BUILD / name] + args)
 
@@ -403,8 +426,126 @@ def blitter_tables(path):
     path.write_text("\n".join(lines) + "\n", newline="\n")
 
 
+# --- the racer's course ------------------------------------------------------
+#
+# The lap is 2^18 units (z(r) = 65536 / r: the bottom of the window, depth
+# row 160, is 410 units ahead), cut into 1024-unit blocks; four stages of 64
+# blocks, a checkpoint at each.  A segment: (blocks, curve, slope, kind,
+# gap, sides).  Curve: the road's centre bends by this many 256ths of a
+# pixel more each two-line entry (positive: to the right); slope: against
+# the camera's, how the depth row moves an entry (ktab); kind: the roadside
+# object (gen_racer's OBJECTS, None for nothing), gap: units between them
+# in 256s, sides: 1 left, 2 right, 3 both.
+
+RACER_RAM = 0xC200                  # the racer's big tables in C64 RAM
+RACER_KINDS = ["car", "tree", "palm", "pine", "cactus", "bush", "rock", "sign", "lamp"]
+RACER_STAGES = [
+    # coast: palms and bushes, gentle curves, a rise
+    [(4, 0, 0, "palm", 7, 3), (4, 0, 0, "bush", 6, 3), (2, 0, 0, "sign", 4, 2),
+     (6, -9, 0, "palm", 6, 2), (4, 0, 12, "bush", 7, 3), (4, 0, -12, "palm", 6, 3),
+     (2, 0, 0, "sign", 4, 1), (8, 10, 0, "palm", 5, 1), (4, 0, 0, "lamp", 8, 3),
+     (2, 0, 0, "sign", 4, 2), (6, -14, 8, "palm", 6, 2), (4, 0, -8, "bush", 6, 3),
+     (6, 6, 0, "palm", 7, 3), (8, 0, 0, "lamp", 8, 3)],
+    # desert: long straights over dunes, cactus and rocks
+    [(6, 0, 16, "cactus", 7, 3), (4, 0, -16, "rock", 8, 3), (2, 0, 0, "sign", 4, 1),
+     (6, 12, 0, "cactus", 6, 1), (6, 0, 20, "rock", 7, 3), (6, 0, -20, "cactus", 7, 3),
+     (2, 0, 0, "sign", 4, 2), (8, -10, 0, "rock", 7, 2), (6, 0, 12, "cactus", 7, 3),
+     (2, 0, 0, "sign", 4, 1), (6, 15, -12, "cactus", 6, 1), (10, 0, 0, "rock", 7, 3)],
+    # snow: pines, tighter bends, hills
+    [(4, 0, 0, "pine", 5, 3), (2, 0, 0, "sign", 4, 2), (6, -15, 12, "pine", 5, 2),
+     (4, 0, -12, "rock", 7, 3), (2, 0, 0, "sign", 4, 1), (6, 15, 0, "pine", 5, 1),
+     (4, 0, 20, "pine", 5, 3), (4, 0, -20, "pine", 5, 3), (2, 0, 0, "sign", 4, 2),
+     (8, -12, 0, "rock", 6, 2), (2, 0, 0, "sign", 4, 1), (6, 16, 0, "pine", 5, 1),
+     (6, 0, 0, "pine", 5, 3), (8, 0, 8, "rock", 7, 3)],
+    # dusk: trees and lamps, an S-bend, the run home
+    [(4, 0, 0, "tree", 6, 3), (4, 0, 0, "lamp", 7, 3), (2, 0, 0, "sign", 4, 2),
+     (6, -12, 0, "tree", 5, 2), (2, 0, 0, "sign", 4, 1), (6, 12, 0, "tree", 5, 1),
+     (6, 0, 16, "bush", 6, 3), (6, 0, -16, "tree", 6, 3), (2, 0, 0, "sign", 4, 1),
+     (8, 9, 0, "lamp", 7, 1), (6, 0, 0, "tree", 6, 3), (12, 0, 0, "lamp", 7, 3)],
+]
+
+
+def racer_track():
+    """The segments: (start block, curve, slope, kind byte, gap, sides)."""
+    segs, blk = [], 0
+    for stage in RACER_STAGES:
+        assert sum(s[0] for s in stage) == 64, f"a stage of {sum(s[0] for s in stage)} blocks"
+        for i, (n, c, g, kind, gap, side) in enumerate(stage):
+            if kind == "sign":                  # pointing into the next curve
+                nxt = stage[i + 1][1] if i + 1 < len(stage) else 0
+                k = RACER_KINDS.index("sign") | (0x80 if nxt > 0 else 0)
+            else:
+                k = 0xFF if kind is None else RACER_KINDS.index(kind)
+            segs.append((blk, c, g, k, gap, side))
+            blk += n
+    assert blk == 256
+    return segs
+
+
+def racer_tables(path):
+    """tables.inc for the racer: the course, and tables of the depth row r
+    and the distance z = 65536 / r."""
+    import shutil
+    path.parent.mkdir(exist_ok=True)
+    shutil.copy(GEN / "racer_gen.inc", path.parent / "racer_gen.inc")
+    segs = racer_track()
+
+    def table(name, vals, fmt="{}", per=16):
+        out = [f"{name}:"]
+        for i in range(0, len(vals), per):
+            out.append("        .byte " + ", ".join(fmt.format(v & 0xFF) for v in vals[i:i + per]))
+        return out
+
+    lines = ["; tables.inc - the racer's course and tables (generated by build.py)", "",
+             f"NSEG = {len(segs)}", ".pushseg", ".rodata"]
+    lines += table("seg_blk", [s[0] for s in segs])
+    lines += table("seg_c", [s[1] for s in segs])
+    lines += table("seg_g", [s[2] for s in segs])
+    lines += table("seg_kind", [s[3] for s in segs], "${:02X}")
+    lines += table("seg_gap", [s[4] for s in segs])
+    lines += table("seg_side", [s[5] for s in segs])
+    lines.append(".popseg")
+    # the big tables go to C64 RAM at RACER_RAM, copied from XRAM at the start
+    ram = []
+    # the depth step an entry line for a slope s (-32..31) against the
+    # camera: 1 / (1 + s / 24), 8.8, kept within 0.5-3
+    k = [min(3.0, max(0.5, 1 / (1 + s / 24))) if 1 + s / 24 > 0 else 3.0 for s in range(-32, 32)]
+    ram.append(("ktab_lo", [round(v * 256) for v in k]))
+    ram.append(("ktab_hi", [round(v * 256) >> 8 for v in k]))
+    # low byte of the distance of depth row r (for the stripes)
+    ram.append(("zl", [round(65536 / r) if r else 0 for r in range(256)]))
+    # depth rows without the maths unit: rn[z / 16] (z < 4096), rf[z / 128]
+    ram.append(("rn", [min(255, round(65536 / max(1, 16 * i + 8))) for i in range(256)]))
+    ram.append(("rf", [min(255, round(65536 / max(1, 128 * i + 64))) for i in range(256)]))
+    # 1.5 r: half the asphalt's width at depth row r, pixels
+    ram.append(("rw", [min(255, round(1.5 * r)) for r in range(256)]))
+    # sizes (gen_racer's SIZES: 64 50 40 32 24 18 12 8) by depth row: a car
+    # 0.42 r pixels wide, a roadside object 0.62 r tall
+    sizes = [64, 50, 40, 32, 24, 18, 12, 8]
+
+    def size_of(px):
+        if px < 5:
+            return 0xFF
+        return min(range(8), key=lambda i: abs(math.log(sizes[i] / min(px, 64))))
+    ram.append(("csz", [size_of(0.42 * r) for r in range(256)]))
+    ram.append(("ssz", [size_of(0.62 * r) for r in range(256)]))
+    # acceleration (256ths of a unit a frame, a frame) by speed (units a frame)
+    ram.append(("acc_tab", [max(6, round(60 * (1 - v / 31) ** 1.3)) for v in range(32)]))
+    data = bytearray()
+    lines.append(f"RACER_RAM = ${RACER_RAM:04X}")
+    for name, vals in ram:
+        assert len(vals) <= 256
+        lines.append(f"{name:<8}= ${RACER_RAM + len(data):04X}")
+        data += bytes(v & 0xFF for v in vals)
+    assert RACER_RAM + len(data) <= 0xD000
+    (BUILD / "racer_ram.bin").write_bytes(bytes(data))
+    lines.append(f"RACER_RAM_LEN = {len(data)}")
+    path.write_text("\n".join(lines) + "\n", newline="\n")
+
+
 EXTRAS = {"bullets": lambda d: bullet_tables(d / "tables.inc"),
-          "blitter": lambda d: blitter_tables(d / "tables.inc")}
+          "blitter": lambda d: blitter_tables(d / "tables.inc"),
+}
 
 
 def assemble(demo):
