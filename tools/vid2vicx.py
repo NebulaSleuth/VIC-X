@@ -32,11 +32,19 @@ XRAM layout (8 KB pages; window 1 reads the header and the index):
   $002000  index: per frame the list's XRAM address (3 bytes) and its
            number of descriptors (1 byte)
   ...      frames: list, then the bytes its copies read
-  ...      sound, on a page boundary: one byte per sample for $D418
-           (0-15), SPF samples per frame, then a page of silence
+  ...      sound for the 6581, on a page boundary: one byte per sample for
+           $D418, SPF samples per frame, then a page of silence
+  ...      the same for the 8580 (header +18: its page)
+  $000040  the 6581's SID registers (25), $000060 the 8580's
 
 The sound is resampled to 25 x SPF samples a second and played by an NMI
 every 126 cycles (PAL): SPF = 312 samples are exactly two PAL frames.
+With --sid filter (the default) voices 1 and 2 go through the filter and
+each sample becomes the $D418 value (of all 256: volume, filter modes,
+voice 3 off) whose output is nearest, from levels measured in VICE for
+each chip by tools/sound/d418_calib.py (tools/sound/d418_levels.json);
+the rounding error is carried to the next sample.  --sid linear uses the
+volume alone.
 """
 
 import argparse
@@ -239,9 +247,10 @@ def encode_frame(cur, prev, mode, k):
     return ops, bytes(data)
 
 
-def build(frames, sound, mode, nframes):
+def build(frames, sounds, mode, nframes):
     """The XRAM image for the first nframes frames (a list of decode-buffer
-    arrays) and sound (samples, 0-15).  Returns (image, stats)."""
+    arrays) and the sound: (samples for $D418, 25 SID registers) for the
+    6581 and for the 8580.  Returns (image, stats)."""
     img = bytearray(PAGE)                           # header and palette
     idx_pages = (nframes * 4 + PAGE - 1) // PAGE
     index = bytearray(idx_pages * PAGE)
@@ -273,7 +282,7 @@ def build(frames, sound, mode, nframes):
         assert len(lst) == n * 32 and n <= MAXDESC
         body += lst + data
         index[k * 4:k * 4 + 4] = at.to_bytes(3, "little") + bytes([n])
-        stats["whole" if ops[0][1:] == (0, DEC, cur.size, 0) else "delta"] += 1
+        stats["whole" if ops and ops[0][1:] == (0, DEC, cur.size, 0) else "delta"] += 1
         stats["descs"] += n
         stats["data"] += len(data)
         stats["lists"] += n * 32
@@ -281,11 +290,13 @@ def build(frames, sound, mode, nframes):
         prev = cur
     img += index + body
     img += bytes(-len(img) % PAGE)
-    audio_at = len(img)
-    snd = np.full(nframes * SPF + PAGE, sound[-1] if len(sound) else 8, dtype=np.uint8)
-    m = min(len(sound), nframes * SPF)
-    snd[:m] = sound[:m]
-    img += snd.tobytes()
+    audio_at = []
+    for sound, _ in sounds:
+        audio_at.append(len(img))
+        snd = np.full(nframes * SPF + PAGE, sound[-1] if len(sound) else 0, dtype=np.uint8)
+        m = min(len(sound), nframes * SPF)
+        snd[:m] = sound[:m]
+        img += snd.tobytes()
 
     hdr = bytearray(64)
     hdr[0:4] = HDR_MAGIC
@@ -295,13 +306,16 @@ def build(frames, sound, mode, nframes):
     hdr[8:10] = mode.stride.to_bytes(2, "little")
     hdr[10] = mode.feat2
     hdr[11] = INDEX // PAGE
-    hdr[12:14] = (audio_at // PAGE).to_bytes(2, "little")
+    hdr[12:14] = (audio_at[0] // PAGE).to_bytes(2, "little")
     hdr[14:16] = SPF.to_bytes(2, "little")
     hdr[16] = 16                                    # first palette entry to load
     hdr[17] = 240                                   # entries
+    hdr[18:20] = (audio_at[-1] // PAGE).to_bytes(2, "little")   # the 8580's sound
     img[0:64] = hdr
+    img[0x40:0x40 + 25] = sounds[0][1]               # SID registers, 6581
+    img[0x60:0x60 + 25] = sounds[-1][1]              # and 8580
     img[PALETTE:PALETTE + 1024] = mode.palette()
-    stats.update(frames=nframes, bytes=len(img), audio_at=audio_at, audio=len(snd))
+    stats.update(frames=nframes, bytes=len(img), audio_at=audio_at[0], audio=len(snd) * len(sounds))
     return bytes(img), stats
 
 
@@ -353,24 +367,77 @@ def read_wav(path):
     return x.reshape(-1, ch).mean(axis=1), rate
 
 
-def to_d418(x, rate, out_rate):
-    """Resample to out_rate (low-pass first) and quantise to 4 bits with
-    first-order noise shaping."""
+def resample(x, rate, out_rate):
+    """Low-pass, resample to out_rate, normalise to -1..1."""
     cut = 0.45 * out_rate / rate
     taps = np.arange(-64, 65)
     h = np.sinc(2 * cut * taps) * 2 * cut * np.hamming(len(taps))
     y = np.convolve(x, h, mode="same")
     pos = np.arange(int(len(x) * out_rate / rate)) * rate / out_rate
     y = np.interp(pos, np.arange(len(y)), y)
-    y = y / max(1e-9, np.max(np.abs(y)))
-    v = (y + 1) * 7.5                              # 0-15
-    out = np.empty(len(v), dtype=np.uint8)
+    return y / max(1e-9, np.max(np.abs(y)))
+
+
+# SID setups (25 registers, $D400-$D418).  In each, the three voices hold a
+# constant level (pulse with the test bit, gate on, sustain 15), so what
+# $D418 writes moves the output.  "linear": no filter; the 16 volume steps
+# (and voice 3 off) are the levels.  "filter": voices 1 and 2 go through
+# the filter, cutoff at the top, so $D418's filter mode bits switch them in
+# and out (the low-pass passes their level, band- and high-pass do not) and
+# shift the filter's own offset: many more distinct levels than 16, which
+# tools/sound/d418_calib.py measures for each chip.
+def _voices(filt):
+    v = [0, 0, 0, 0, 0x49, 0x00, 0xF0]
+    return bytes(v * 3 + [0x00, 0xFF, filt, 0x0F])
+
+
+SID_SETUPS = {"linear": _voices(0x00), "filter": _voices(0x03)}
+LEVELS = Path(__file__).resolve().parent / "sound" / "d418_levels.json"
+
+
+def levels_for(setup, model):
+    """The measured output level of each $D418 value (256), or None."""
+    if not LEVELS.exists():
+        return None
+    return json.loads(LEVELS.read_text()).get(setup, {}).get(model)
+
+
+def quantise(y, levels):
+    """Each sample (-1..1) to the $D418 value whose measured level is
+    nearest, with first-order error feedback (the error is carried to the
+    next sample, so it ends up as high-frequency noise).  levels: 256
+    floats, or None for plain volume steps (0-15)."""
+    if levels is None:
+        vals = np.arange(16)
+        lv = vals.astype(float)
+    else:
+        lv = np.asarray(levels, dtype=float)
+        vals = np.arange(256)
+    order = np.argsort(lv)
+    lv, vals = lv[order], vals[order]
+    lo, hi = lv[0], lv[-1]
+    want_all = lo + (y + 1) / 2 * (hi - lo)
+    out = np.empty(len(y), dtype=np.uint8)
     err = 0.0
-    for i, s in enumerate(v):
-        want = s - err
-        q = min(15, max(0, int(round(want))))
-        err = q - want
-        out[i] = q
+    for i, w in enumerate(want_all):
+        want = w - err
+        j = int(np.searchsorted(lv, want))
+        if j >= len(lv) or (j > 0 and want - lv[j - 1] < lv[j] - want):
+            j -= 1
+        err = lv[j] - want
+        out[i] = vals[j]
+    return out
+
+
+def sound_streams(x, rate, setup):
+    """(samples, SID registers) for the 6581 and the 8580."""
+    y = resample(x, rate, FPS * SPF)
+    out = []
+    for model in ("6581", "8580"):
+        lv = levels_for(setup, model)
+        if lv is None and setup != "linear":
+            raise SystemExit(f"no measured levels for {setup} on the {model}: run tools/sound/d418_calib.py")
+        out.append((quantise(y, lv), SID_SETUPS[setup]))
     return out
 
 
@@ -389,6 +456,8 @@ def main():
     ap.add_argument("--frames", type=int, help="use only the first N frames")
     ap.add_argument("--disk-budget", type=int, help="also write OUT_disk.bin, packed to at most this")
     ap.add_argument("--preview", type=Path, help="write a PNG of decoded frames")
+    ap.add_argument("--sid", choices=SID_SETUPS, default="filter",
+                    help="SID setup for the sound (default: filter, measured levels)")
     ap.add_argument("--max-bytes", type=int, default=16 * 1024 * 1024 - PAGE,
                     help="XRAM the image may use (default 16 MB less a page)")
     args = ap.parse_args()
@@ -404,7 +473,7 @@ def main():
     mode = MODES[args.mode](sample)
     frames = [mode.convert(Image.open(f)) for f in files]
     x, rate = read_wav(args.wav)
-    sound = to_d418(x, rate, FPS * SPF)
+    sound = sound_streams(x, rate, args.sid)
 
     image, stats = build(frames, sound, mode, nf)
     if len(image) > args.max_bytes:

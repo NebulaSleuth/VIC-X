@@ -13,7 +13,8 @@ numpy and Pillow.
 | `lzpack.py`   | an LZ77 packer for data the demos unpack on the 6502 (LZ4-style tokens, 8 KB blocks) |
 | `pngio.py`    | the PNG reader and writer both use |
 | `gen_video.py` | renders the `video` demo's footage: a numpy raytracer (frames) and a synthesised soundtrack (WAV) (needs numpy and Pillow) |
-| `vid2vicx.py` | a frame sequence and a WAV to a VIC-X video image: delta frames as DMA lists, 4-bit samples for `$D418` (needs numpy and Pillow) |
+| `vid2vicx.py` | a frame sequence and a WAV to a VIC-X video image: delta frames as DMA lists, samples for `$D418` mapped to the SID's measured levels (needs numpy and Pillow) |
+| `sound/d418_calib.py` | measures the SID's output for each `$D418` value in VICE, for `vid2vicx.py` |
 
 ## png2vicx
 
@@ -54,7 +55,13 @@ how the outputs are packed into an REU image and loaded with DMA.
   comes out exactly.
 - Sound: any 8- or 16-bit WAV, resampled to 7800 samples a second of clip
   (312 a frame; the demo plays them at 7819 Hz on PAL, two PAL frames per
-  video frame) and quantised to 4 bits with noise shaping.
+  video frame). Each sample becomes the `$D418` value whose output is
+  nearest, out of all 256 with voices 1 and 2 through the filter (`--sid
+  filter`), using levels measured in VICE for the 6581 and the 8580; the
+  clip carries a stream for each. `sound/d418_calib.py` measures the levels
+  (`sound/d418_levels.json`): it plays a square wave between each value and
+  `$00` through the demo and records VICE's output. `--sid linear` uses
+  the volume bits alone.
 - Output: `OUT.bin` (the XRAM image; its layout is in the script's
   docstring), `OUT.json` (sizes and how long 16 MB lasts), and with
   `--disk-budget` `OUT_disk.bin`: the most frames that still fit that many

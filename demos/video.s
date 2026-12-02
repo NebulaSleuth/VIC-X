@@ -15,14 +15,19 @@
 ; list is done, and once the sound has reached the frame, the layer base
 ; flips to the new buffer.
 ;
-; The sound is 4-bit samples for the SID's volume register ($D418), one
-; byte each, played by a CIA 2 timer NMI every 126 cycles (PAL; 131 on
-; NTSC) straight from XRAM through window 0.  312 samples are exactly two
-; PAL frames, one video frame.  The pictures follow the sound: frame k is
-; shown at the first frame boundary after sample 312 * k has played, so
-; picture and sound cannot drift apart, on PAL or NTSC.  The three voices
-; are held at a constant level (test bit, sustain 15), so the volume
-; register moves a DC level on either SID.
+; The sound is one byte per sample for the SID's volume register ($D418),
+; played by a CIA 2 timer NMI every 126 cycles (PAL; 131 on NTSC) straight
+; from XRAM through window 0.  312 samples are exactly two PAL frames, one
+; video frame.  The pictures follow the sound: frame k is shown at the
+; first frame boundary after sample 312 * k has played, so picture and
+; sound cannot drift apart, on PAL or NTSC.  The three voices are held at
+; a constant level (test bit, sustain 15) and voices 1 and 2 go through the
+; filter, so all eight bits of $D418 (volume, filter modes, voice 3 off)
+; move the output: the converter picks, for each 8-bit sample, the value
+; whose measured level is nearest.  Those levels differ between the 6581
+; and the 8580, so the clip has a stream and a SID setup for each; the
+; player tells the chips apart by voice 3's combined triangle and sawtooth
+; read back through $D41B, and shows which on the top row.
 ;
 ; Where the build has CTRL bit 5 (X8, no badlines), the VIC-II's badlines
 ; are turned off below the text row each frame, so the NMI's timing does
@@ -59,6 +64,10 @@ H_AUDPAGE = HWIN + 12
 H_SPF     = HWIN + 14
 H_PALFIRST = HWIN + 16
 H_PALCOUNT = HWIN + 17
+H_AUD8580 = HWIN + 18           ; the 8580's sound, 0 = the same as the 6581's
+H_SID6581 = HWIN + $40          ; 25 SID registers for each model
+H_SID8580 = HWIN + $60
+SID_TEXT  = $0400 + 26          ; "SID 6581" or "SID 8580"
 
 D_SRC   = $F0                   ; 3 bytes: descriptor 0's source...
 D_DST   = $F3                   ; 3 bytes
@@ -143,10 +152,42 @@ main:
         sta nframes + 1
         lda H_IDXPAGE
         sta idxpage
+        jsr sid_model                   ; the sound and SID setup for this chip
+        lda #<H_SID6581
+        sta IPTR
+        lda #>H_SID6581
+        sta IPTR + 1
         lda H_AUDPAGE
         sta audpage
         lda H_AUDPAGE + 1
         sta audpage + 1
+        ldx #$31                        ; "1"
+        lda sid8580
+        beq @sid_ok
+        ldx #$30                        ; "0"
+        lda #<H_SID8580
+        sta IPTR
+        lda #>H_SID8580
+        sta IPTR + 1
+        lda H_AUD8580
+        ora H_AUD8580 + 1
+        beq @sid_ok
+        lda H_AUD8580
+        sta audpage
+        lda H_AUD8580 + 1
+        sta audpage + 1
+@sid_ok:
+        stx SID_TEXT + 7
+        ldx #6
+:       lda sid_label,x
+        sta SID_TEXT,x
+        dex
+        bpl :-
+        ldy #$18                        ; the SID registers, while window 1 shows the header
+:       lda (IPTR),y
+        sta sid_init,y
+        dey
+        bpl :-
         lda H_SPF
         sta spf
         lda H_SPF + 1
@@ -228,22 +269,15 @@ main:
         sta NPTR + 1
         jsr dec4
 
-        ; the SID: three voices held at full level, so $D418 moves a DC level
-        ldx #$18
-        lda #0
-:       sta SID,x
-        dex
-        bpl :-
-        lda #$F0                        ; sustain 15, release 0
-        sta SID + $06
-        sta SID + $0D
-        sta SID + $14
-        lda #$49                        ; pulse, test bit (output held high), gate
-        sta SID + $04
-        sta SID + $0B
-        sta SID + $12
-        lda #8
-        sta SID + $18
+        ; the SID as the clip wants it (vid2vicx.py: the voices held at a
+        ; constant level, so $D418 moves a DC level, and the filter set up
+        ; so its mode bits give more levels)
+        ldx #0
+:       lda sid_init,x
+        sta SID,x
+        inx
+        cpx #$19
+        bne :-
 
         ; RAM under the KERNAL: the NMI vector points straight at our handler
         lda #$35
@@ -623,8 +657,36 @@ pow_hi: .byte >1000, >100, >10, >1
 title:  .byte $06, $12, $01, $0D, $05, $20      ; "FRAME "
         .byte $20, $20, $20, $20, $2F           ; "nnnn/"
         .byte $20, $20, $20, $20, $20, $20
-        .byte $16, $09, $03, $2D, $18, $20     ; "VIC-X "
-        .byte $16, $09, $04, $05, $0F, 0       ; "VIDEO"
+        .byte 0
+sid_label: .byte $13, $09, $04, $20, $36, $35, $38   ; "SID 658"
+; sid8580 = 1 on an 8580, 0 on a 6581: voice 3's triangle and sawtooth
+; together read back as their AND on a 6581 (small values, $3C in VICE),
+; nearly the sawtooth on an 8580 ($FC).
+sid_model:
+        lda #0
+        sta SID + $0E
+        sta sid8580
+        sta tmp
+        lda #$20                        ; a 2048-cycle period: 256 reads see all of it
+        sta SID + $0F
+        lda #$38                        ; triangle + sawtooth, test bit
+        sta SID + $12
+        lda #$30
+        sta SID + $12
+        ldy #0
+@rd:    lda SID + $1B
+        cmp tmp
+        bcc :+
+        sta tmp
+:       dey
+        bne @rd
+        lda #8
+        sta SID + $12
+        lda tmp
+        bpl :+
+        inc sid8580
+:       rts
+
 msg_nolist:
         .byte "THIS BUILD OF VIC-X CANNOT RUN DMA", 13
         .byte "LISTS FROM VRAM (CAP_BLIT BIT 4).", 0
@@ -636,6 +698,8 @@ msg_nodata:
 
 .bss
 tmp:     .res 1
+sid8580: .res 1
+sid_init: .res $19
 nobadl:  .res 1
 nframes: .res 2
 idxpage: .res 1
