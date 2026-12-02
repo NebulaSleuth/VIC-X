@@ -1029,22 +1029,29 @@ begin
         -- sprite is on the lines where the edge comes in (nothing of it
         -- may be left to show when the edge goes out again), one on the
         -- lines where it goes out (all of it shows from the first line).
+        -- Two more overlap there on lines shown only while the edge is in:
+        -- they do not collide in that frame, and do in the next.
         wait_line(10);                      -- the block has latched the table
         set_wide(0, 32, 0, 0);
         set_spr(122, 340, 100, 0, 0, 0, true, false, 1, 0, 0, false, false, 1);
         set_spr(123, 340, 148, 0, 0, 0, true, false, 1, 0, 0, false, false, 1);
+        set_spr(124, 340, 112, 0, 0, 0, true, false, 2, 0, 0, false, false, 2);
+        set_spr(125, 342, 114, 0, 0, 0, true, false, 2, 0, 0, false, false, 2);
         wait_frame;
         wait_frame;
         e_mid := vid_err;
+        wr(16#D04A#, 16#07#);               -- the frame before's collision IRQ
         wait_line(154);
         idle(500);
         set_wide(0, 0, 0, 0);
         wait_line(200);
         idle(500);
         set_wide(0, 32, 0, 0);
+        check_coll("right edge in and out in mid-frame");
         wait_frame;
         report "right edge in and out in mid-frame: " & integer'image(vid_err - e_mid) & " wrong";
         frame_check("right edge in and out, next frame");
+        check_coll("right edge in and out, next frame", some => true);
 
         checking <= false;
         idle(10);
