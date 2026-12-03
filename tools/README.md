@@ -12,10 +12,8 @@ numpy and Pillow.
 | `gen_art.py`  | draws procedural demo art (the bullets; the other pictures are fallbacks) |
 | `lzpack.py`   | an LZ77 packer for data the demos unpack on the 6502 (LZ4-style tokens, 8 KB blocks) |
 | `pngio.py`    | the PNG reader and writer both use |
-| `gen_video.py` | renders the `video` demo's footage: a numpy raytracer (frames) and a synthesised soundtrack (WAV) (needs numpy and Pillow) |
-| `vid2vicx.py` | a frame sequence and a WAV to a VIC-X video image: delta frames as DMA lists, samples for `$D418` mapped to the SID's measured levels (needs numpy and Pillow) |
-| `sound/d418_calib.py` | measures the SID's output for each `$D418` value in VICE, for `vid2vicx.py` |
-| `sound/d418_board.py` | the same for a machine's SID, from its audio stream (the C64U), with `sound/d418_player.s`; and the noise of sound mapped to those levels |
+| `gen_video.py` | renders the `video` demo's footage: a numpy raytracer (frames) and SID music on the bounce times (a register stream) (needs numpy and Pillow) |
+| `vid2vicx.py` | a frame sequence and a SID register stream to a VIC-X video image: delta frames as DMA lists (needs numpy and Pillow) |
 
 ## png2vicx
 
@@ -39,8 +37,8 @@ how the outputs are packed into an REU image and loaded with DMA.
 
 ## vid2vicx
 
-    python gen_video.py frames/                       # frames/frame0000.png ..., frames/sound.wav
-    python vid2vicx.py frames/ frames/sound.wav -o out/video --mode lores8 --disk-budget 790000 --preview out/p.png
+    python gen_video.py frames/                       # frames/frame0000.png ..., frames/music.bin
+    python vid2vicx.py frames/ frames/music.bin -o out/video --mode lores8 --disk-budget 790000 --preview out/p.png
 
 - Frames: `frame*.png`, 25 a second, any size. `lores8` scales them to
   160x100 (shown with double-width pixels and every line twice) with one
@@ -54,20 +52,11 @@ how the outputs are packed into an REU image and loaded with DMA.
   rectangles, then the copy from the decode buffer to the hidden display
   buffer. The converter runs every list in Python and checks that each frame
   comes out exactly.
-- Sound: any 8- or 16-bit WAV, resampled to 7800 samples a second of clip
-  (312 a frame; the demo plays them at 7819 Hz on PAL, two PAL frames per
-  video frame). Each sample becomes the `$D418` value whose output is
-  nearest, out of all 256 with voices 1 and 2 through the filter (`--sid
-  filter`), using levels measured for VICE's 6581 and 8580 and for the
-  C64U's emulated SID; the clip carries a stream for each.
-  `sound/d418_calib.py` measures VICE's levels (`sound/d418_levels.json`):
-  it plays a square wave between each value and `$00` through the demo and
-  records VICE's output. `sound/d418_board.py` does the same on a machine
-  from its UDP audio stream, with a player that needs no VIC-X (the C64U's
-  VIC-X core has no stream: run its plain C64 core), and measures how far
-  sound mapped to the levels is from the soundtrack. The `video` demo
-  plays the 6581's or the 8580's stream, the `videoc64u` build the C64U's.
-  `--sid linear` uses the volume bits alone.
+- Music: a SID register stream, the 25 registers (`$D400`-`$D418`) once a
+  PAL frame in 32-byte records, two per video frame (the format
+  `sound/sidplay.py` renders tunes to; `gen_video.py` writes the clip's
+  from the bounce times). The demo writes one record a PAL frame from an
+  NMI; `sound/render_wav.py` plays a stream in VICE and records it.
 - Output: `OUT.bin` (the XRAM image; its layout is in the script's
   docstring), `OUT.json` (sizes and how long 16 MB lasts), and with
   `--disk-budget` `OUT_disk.bin`: the most frames that still fit that many

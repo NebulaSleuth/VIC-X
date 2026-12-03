@@ -15,7 +15,7 @@ the Nano Banana pictures in art/raw/ by ../tools/prep_art.py (run again with
 
   x64sc -vicx -reu -reusize 2048 -reuimage build/<demo>.reu build/<demo>.prg
 
-(-reusize 16384 for video and videoc64u, whose clip is rendered and converted here by
+(-reusize 16384 for video, whose clip is rendered and converted here by
 ../tools/gen_video.py and ../tools/vid2vicx.py; its disk holds a shorter cut)
 
 or from its disk image (build/<demo>.d64 or .d81), where the demo loads its
@@ -51,7 +51,7 @@ X64SC = os.environ.get("VICX_X64SC", r"D:\Repos\vice-vicx\vice\build-headless\sr
 DLLDIR = os.environ.get("VICX_DLLDIR", r"C:\msys64\ucrt64\bin")
 
 REU_SIZE = 2 * 1024 * 1024          # -reusize 2048
-REU_SIZES = {"video": 16 * 1024 * 1024, "videoc64u": 16 * 1024 * 1024}     # demos that need a bigger REU
+REU_SIZES = {"video": 16 * 1024 * 1024}     # demos that need a bigger REU
 SIG_XRAM = REU_SIZE - 16            # the demo's signature once its data is in XRAM
 BLOCK = 8192                        # data file blocks (unpacked size)
 C1541 = os.environ.get("VICX_C1541", r"D:\Repos\vice-vicx\vice\build-headless\src\c1541.exe")
@@ -116,15 +116,11 @@ DEMOS = {
       + [("NOTES_CLEAN", "desk_win0.img")]
       + [(f"MENU{i}_{k}", f"desk_menu{i}{s}.img") for i in range(3) for k, s in (("IMG", ""), ("INV", "i"))],
     "video": [("VIDEO", "video.bin")],          # first: the player reads its header at XRAM 0
-    "videoc64u": [("VIDEO", "video.bin")],      # the same clip, with the C64U's sound
 }
-
-# demos built from another demo's source: demo -> (source, ca65 symbols)
-VARIANTS = {"videoc64u": ("video", ["C64U"])}
 
 # demos whose disk data file holds less than their REU image (the REU
 # image is too big for a floppy): the file in build/ the .dat is made from
-DAT_SOURCE = {"video": "video_disk.bin", "videoc64u": "video_disk.bin"}
+DAT_SOURCE = {"video": "video_disk.bin"}
 
 WORLD_CAPTIONS = ["THE EDGE OF SPACE", "HIGH SKIES", "ABOVE THE CLOUDS",
                   "THE VALLEY", "CRYSTAL CAVES", "THE MOLTEN CORE"]
@@ -254,12 +250,12 @@ def video_files():
     frames = BUILD / "video_frames"
     run([sys.executable, TOOLS / "gen_video.py", frames], stdout=subprocess.DEVNULL)
     info_path = BUILD / "video.json"
-    inputs = [frames / "sound.wav", TOOLS / "vid2vicx.py", TOOLS / "gen_video.py"] + sorted(frames.glob("frame*.png"))
+    inputs = [frames / "music.bin", TOOLS / "vid2vicx.py", TOOLS / "gen_video.py"] + sorted(frames.glob("frame*.png"))
     fresh = (info_path.exists() and (BUILD / "video_disk.bin").exists()
              and json.loads(info_path.read_text()).get("mode") == VIDEO_MODE
              and info_path.stat().st_mtime >= max(p.stat().st_mtime for p in inputs))
     if not fresh:
-        run([sys.executable, TOOLS / "vid2vicx.py", frames, frames / "sound.wav", "-o", BUILD / "video",
+        run([sys.executable, TOOLS / "vid2vicx.py", frames, frames / "music.bin", "-o", BUILD / "video",
              "--mode", VIDEO_MODE, "--disk-budget", VIDEO_DISK_BUDGET,
              "--preview", BUILD / "video-preview.png"], stdout=subprocess.DEVNULL)
     info = json.loads(info_path.read_text())
@@ -267,7 +263,7 @@ def video_files():
             f"; the disk holds the first {info['disk_frames']} frames ({info['disk_seconds']} s)"]
 
 
-PREPACK = {"bigworld": world_files, "blitter": blitter_files, "video": video_files, "videoc64u": video_files}
+PREPACK = {"bigworld": world_files, "blitter": blitter_files, "video": video_files}
 
 
 def run(cmd, **kw):
@@ -451,10 +447,9 @@ EXTRAS = {"bullets": lambda d: bullet_tables(d / "tables.inc"),
 def assemble(demo):
     obj = BUILD / f"{demo}.o"
     prg = BUILD / f"{demo}.prg"
-    src, syms = VARIANTS.get(demo, (demo, []))
-    defs = [x for d in os.environ.get("VICX_DEMO_DEFS", "").split() + syms for x in ("-D", d)]
+    defs = [x for d in os.environ.get("VICX_DEMO_DEFS", "").split() for x in ("-D", d)]
     run([Path(CC65) / "ca65", "-g", *defs, "-I", REPO / "include", "-I", HERE / "lib", "-I", BUILD / demo,
-         "-o", obj, HERE / f"{src}.s"])
+         "-o", obj, HERE / f"{demo}.s"])
     run([Path(CC65) / "ld65", "-C", HERE / "lib" / "demo.cfg", "-Ln", BUILD / f"{demo}.lbl", "-o", prg, obj])
     return prg
 

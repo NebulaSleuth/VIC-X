@@ -15,26 +15,19 @@
 ; list is done, and once the sound has reached the frame, the layer base
 ; flips to the new buffer.
 ;
-; The sound is one byte per sample for the SID's volume register ($D418),
-; played by a CIA 2 timer NMI every 126 cycles (PAL; 131 on NTSC) straight
-; from XRAM through window 0.  312 samples are exactly two PAL frames, one
-; video frame.  The pictures follow the sound: frame k is shown at the
-; first frame boundary after sample 312 * k has played, so picture and
-; sound cannot drift apart, on PAL or NTSC.  The three voices are held at
-; a constant level (test bit, sustain 15) and voices 1 and 2 go through the
-; filter, so all eight bits of $D418 (volume, filter modes, voice 3 off)
-; move the output: the converter picks, for each 8-bit sample, the value
-; whose measured level is nearest.  Those levels differ between SIDs, so
-; the clip has a stream and a SID setup for VICE's 6581, its 8580 and the
-; C64U's emulated SID.  This program is two builds: video picks the 6581's
-; or the 8580's with sid_probe.inc (voice 3's triangle plus sawtooth read
-; back through $D41B reaches bit 7 only on an 8580); videoc64u (assembled
-; with C64U defined) always plays the C64U's, whose SID readback does not
-; work, so it cannot be recognised.  The top row shows which.
+; The music is a SID register stream (tools/gen_video.py writes it from the
+; same bounce times as the pictures): the 25 registers once a PAL frame, 32
+; bytes each, written by a CIA 2 timer NMI every 19656 cycles (one PAL
+; frame; 20436 on NTSC, the same rate) straight from XRAM through window
+; 0.  Two stream frames make one video frame.  The pictures follow the
+; music: frame k is shown at the first frame boundary after the music has
+; reached it, so picture and sound cannot drift apart, on PAL or NTSC.
+; Plain SID voices sound right on any SID: a real 6581 or 8580, VICE, or
+; the C64U's emulation.
 ;
 ; Where the build has CTRL bit 5 (X8, no badlines), the VIC-II's badlines
-; are turned off below the text row each frame, so the NMI's timing does
-; not jitter by 40 cycles every eighth line.
+; are turned off below the text row each frame, which gives the CPU and
+; the DMA engine those cycles.
 ;
 ; The format comes from the header in XRAM (layer mode, stride, palette
 ; bank, the v2 features it needs), so the same program plays a 160x100
@@ -62,8 +55,8 @@ LISTBUF  = $14000               ; where a frame's list runs from
 AWIN     = $4000                ; window 0: the sound
 HWIN     = $6000                ; window 1: header, then the frame index
 SID      = $D400
-TIMER_PAL  = 126 - 1            ; CIA timer: an underflow every N+1 cycles
-TIMER_NTSC = 131 - 1
+TIMER_PAL  = 156 * 126 - 1      ; CIA timer: an underflow every N+1 cycles,
+TIMER_NTSC = 156 * 131 - 1      ; one PAL frame (19656 cycles), 50 a second
 NUM_TEXT = $0400 + 9            ; "FRAME nnnn/nnnn"
 
 ; header fields (tools/vid2vicx.py)
@@ -74,15 +67,9 @@ H_STRIDE  = HWIN + 8
 H_FEAT2   = HWIN + 10
 H_IDXPAGE = HWIN + 11
 H_AUDPAGE = HWIN + 12
-H_SPF     = HWIN + 14
+H_SPF     = HWIN + 14           ; stream bytes per video frame
 H_PALFIRST = HWIN + 16
 H_PALCOUNT = HWIN + 17
-H_AUD8580 = HWIN + 18           ; the 8580's sound, 0 = the same as the 6581's
-H_AUDC64U = HWIN + 20           ; the C64U's emulated SID's sound
-H_SID6581 = HWIN + $40          ; 25 SID registers for each model
-H_SID8580 = HWIN + $60
-H_SIDC64U = HWIN + $80
-SID_TEXT  = $0400 + 26          ; "SID 6581", "SID 8580" or "SID C64U"
 
 D_SRC   = $F0                   ; 3 bytes: descriptor 0's source...
 D_DST   = $F3                   ; 3 bytes
@@ -167,55 +154,10 @@ main:
         sta nframes + 1
         lda H_IDXPAGE
         sta idxpage
-.ifdef C64U
-        ldx #sid_c64u - sid_labels      ; the C64U's emulated SID
-        lda #<H_SIDC64U
-        sta IPTR
-        lda #>H_SIDC64U
-        sta IPTR + 1
-        lda H_AUDC64U
-        sta audpage
-        lda H_AUDC64U + 1
-        sta audpage + 1
-.else
-        jsr sid_probe                   ; the sound and SID setup for this chip
-        lda #<H_SID6581
-        sta IPTR
-        lda #>H_SID6581
-        sta IPTR + 1
-        lda H_AUDPAGE
+        lda H_AUDPAGE                   ; the music's first page
         sta audpage
         lda H_AUDPAGE + 1
         sta audpage + 1
-        ldx #sid_6581 - sid_labels
-        lda probe_max                   ; triangle + sawtooth: bit 7 only on an 8580
-        bpl @sid_ok
-        ldx #sid_8580 - sid_labels
-        lda #<H_SID8580
-        sta IPTR
-        lda #>H_SID8580
-        sta IPTR + 1
-        lda H_AUD8580
-        ora H_AUD8580 + 1
-        beq @sid_ok
-        lda H_AUD8580
-        sta audpage
-        lda H_AUD8580 + 1
-        sta audpage + 1
-@sid_ok:
-.endif
-        ldy #0                          ; "SID ...."
-:       lda sid_labels,x
-        sta SID_TEXT,y
-        inx
-        iny
-        cpy #8
-        bne :-
-        ldy #$18                        ; the SID registers, while window 1 shows the header
-:       lda (IPTR),y
-        sta sid_init,y
-        dey
-        bpl :-
         lda H_SPF
         sta spf
         lda H_SPF + 1
@@ -297,15 +239,12 @@ main:
         sta NPTR + 1
         jsr dec4
 
-        ; the SID as the clip wants it (vid2vicx.py: the voices held at a
-        ; constant level, so $D418 moves a DC level, and the filter set up
-        ; so its mode bits give more levels)
-        ldx #0
-:       lda sid_init,x
-        sta SID,x
-        inx
-        cpx #$19
-        bne :-
+        ; the SID quiet until the music starts
+        lda #0
+        ldx #$18
+:       sta SID,x
+        dex
+        bpl :-
 
         ; RAM under the KERNAL: the NMI vector points straight at our handler
         lda #$35
@@ -521,7 +460,7 @@ dma_xram_to_vram:
         DMA_WAIT
         rts
 
-; due += spf: the sample the next frame waits for, (shown + 1) * spf
+; due += spf: the stream byte the next frame waits for, (shown + 1) * spf
 ; (audio_start sets it to 0).
 next_due:
         clc
@@ -601,20 +540,21 @@ audio_start:
         sta due
         sta due + 1
         sta due + 2
-        ldx #TIMER_PAL
+        ldx #<TIMER_PAL
+        ldy #>TIMER_PAL
         lda $02A6                       ; the KERNAL's PAL flag
         bne :+
-        ldx #TIMER_NTSC
+        ldx #<TIMER_NTSC
+        ldy #>TIMER_NTSC
 :       stx $DD04
-        lda #0
-        sta $DD05
+        sty $DD05
         lda #$81                        ; timer A underflow -> NMI
         sta $DD0D
         lda #$11                        ; start, continuous, load the latch
         sta $DD0E
         rts
 
-; apos = samples played since the sound started (read twice, since the
+; apos = stream bytes played since the music started (read twice, since the
 ; NMI changes it).
 audio_pos:
 @again: lda smp + 2
@@ -648,24 +588,28 @@ audio_pos:
         sta apos + 2
         rts
 
-; The sample NMI: one byte from window 0 to $D418.  39 cycles with the
-; NMI's own 7, more once a page.
-nmi:    sta nmi_a + 1
-smp:    lda AWIN                        ; the address moves on (self-modified)
-        sta SID + $18
-        inc smp + 1
-        beq nmi_hi
-        bit $DD0D
-nmi_a:  lda #0
-irq_stub:
-        rti
-nmi_hi: inc smp + 2
+; The music NMI: one stream frame from window 0 to the SID, the
+; registers from $D418 down (so a voice's ADSR is set before its gate),
+; then the next 32 bytes, and the next 8 KB page after the window's end.
+; About 390 cycles once a frame.
+nmi:    pha
+        txa
+        pha
+        ldx #$18
+smp:    lda AWIN,x                      ; the address moves on (self-modified)
+        sta SID,x
+        dex
+        bpl smp
+        lda smp + 1
+        clc
+        adc #32
+        sta smp + 1
+        bcc @done
+        inc smp + 2
         lda smp + 2
         cmp #>(AWIN + $2000)
-        beq nmi_pg
-        bit $DD0D
-        jmp nmi_a
-nmi_pg: lda #>AWIN                      ; the next 8 KB page
+        bne @done
+        lda #>AWIN                      ; the next 8 KB page
         sta smp + 2
         inc apg
         inc wpage
@@ -675,8 +619,12 @@ nmi_pg: lda #>AWIN                      ; the next 8 KB page
         sta VICX_W0_PAGEL
         lda wpage + 1
         sta VICX_W0_PAGEH
-        bit $DD0D
-        jmp nmi_a
+@done:  bit $DD0D
+        pla
+        tax
+        pla
+irq_stub:
+        rti
 
 .rodata
 magic:  .byte "VXVD"
@@ -686,14 +634,6 @@ title:  .byte $06, $12, $01, $0D, $05, $20      ; "FRAME "
         .byte $20, $20, $20, $20, $2F           ; "nnnn/"
         .byte $20, $20, $20, $20, $20, $20
         .byte 0
-sid_labels:                                     ; "SID 6581", "SID 8580", "SID C64U"
-sid_6581: .byte $13, $09, $04, $20, $36, $35, $38, $31
-sid_8580: .byte $13, $09, $04, $20, $38, $35, $38, $30
-sid_c64u: .byte $13, $09, $04, $20, $03, $36, $34, $15
-
-.ifndef C64U
-.include "sid_probe.inc"
-.endif
 
 msg_nolist:
         .byte "THIS BUILD OF VIC-X CANNOT RUN DMA", 13
@@ -706,10 +646,6 @@ msg_nodata:
 
 .bss
 tmp:     .res 1
-.ifndef C64U
-probe_buf: .res 256
-.endif
-sid_init: .res $19
 nobadl:  .res 1
 nframes: .res 2
 idxpage: .res 1
@@ -717,7 +653,7 @@ audpage: .res 2
 spf:     .res 2
 shown:   .res 2                         ; the frame on screen
 dfr:     .res 2                         ; the frame being decoded
-due:     .res 3                         ; the sample the next frame waits for
+due:     .res 3                         ; the stream byte the next frame waits for
 apos:    .res 3
 apg:     .res 1                         ; sound pages played (NMI)
 wpage:   .res 2                         ; window 0's page (NMI)

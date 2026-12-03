@@ -15,8 +15,7 @@ counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 | `sixteen` | A plain C64 multicolour bitmap, alternating between the stock palette and 16 colours picked for the picture | VIC-II colour remap (CTRL bit 3) |
 | `blitter` | One scene per optional blitter operation, read from CAP_BLIT: so far expand (a sine scroller of 16x16 letters stamped over a picture with masked expand, and a scrolling text panel, a colour per line, with expand) remap (the picture dimmed to greys through a 256-byte table, with a spotlight in full colour moving over it) scaled copy (one 32x32 ship drawn at any size: a big one zooming and turning like a card, six small ones in orbit sized by depth) and direction (a box panning over the picture that scrolls over itself with the backwards bit, its mirror image, and a rippling reflection drawn upside down through a negative stride), and lists in VRAM (four snakes of 48 balls: one fill and 192 masked copies a frame from one list, started by one DMA_CMD write; the lists sit below a 184-row playfield, hidden by a raster-IRQ split); scenes the build lacks say NOT IN THIS BUILD; a one-minute soundtrack streamed from XRAM plays throughout | blitter expand, masked expand, remap, scaled copy, mirror and backwards, lists in VRAM, signed strides, CAP_BLIT, double-buffered 8-bit bitmap, fonts built from the character ROM at one bit per pixel in XRAM, XRAM windows (96 KB of SID music) |
 | `desktop` | A GEOS-style desktop: icons, menus, overlapping windows (notes that type themselves, a photo, the palette, an About box) dragged with a mouse or joystick | a double-buffered 8-bit bitmap redrawn by 2D DMA copies and fills from XRAM (only what changed), VIC-II text in front, sprite pointer, XRAM window (the CPU writes text into the pictures), palette rotation |
-| `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; digitised sound through `$D418` from an NMI, using the filter's mode bits for finer levels), X8 no badlines where the build has it, a 16 MB REU |
-| `videoc64u` | The same clip for the C64 Ultimate: its sound is mapped to the C64U's emulated SID, which the `video` build cannot recognise | as `video` |
+| `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; SID music as a register stream, written from an NMI), X8 no badlines where the build has it, a 16 MB REU |
 
 ## Artwork
 
@@ -88,8 +87,7 @@ standard interleave the fast loader still works, at half the speed.
 | `bullets` | D64 | 59 KB | 37 s | about 2.5 minutes |
 | `gallery` | D81 | 265 KB | 93 s | about 12 minutes |
 | `bigworld` | D81 | 511 KB | about 3.5 minutes | about 23 minutes |
-| `video` | D81 | 771 KB (the first 8.6 s of the clip) | about 5 minutes | about 35 minutes (estimated) |
-| `videoc64u` | D81 | 771 KB (the same as `video`) | about 5 minutes | about 35 minutes (estimated) |
+| `video` | D81 | 767 KB (the first 11.2 s of the clip) | about 5 minutes | about 35 minutes (estimated) |
 
 The times are from the demo starting to it running, including unpacking
 (1 MB for `bigworld`). `../tests/fastload_check.py` runs a demo from its
@@ -212,7 +210,7 @@ the REU, a demo says what is missing and stops.
   loading; stopped at `ld_done`, XRAM matches `desktop.reu`.
 - `video`: the clip is made at build time: `../tools/gen_video.py` renders
   1200 frames (320x200, a small numpy raytracer, about 25 s) and the
-  soundtrack (marimba notes on the balls' bounce times over a drone), and
+  music (SID notes on the balls' bounce times over a bass line), and
   `../tools/vid2vicx.py` converts them (`VICX_VIDEO_MODE=bitmap2` builds the
   320x200 2-bit version instead; it plays with the same program, but four
   shades looked worse than 160x100 in 256 colours). Each frame is a DMA list
@@ -222,55 +220,40 @@ the REU, a demo says what is missing and stops.
   before into a 160x100 decode buffer (fills where one is a single colour),
   then copies the decode buffer into the hidden display buffer twice, to
   the even and the odd lines. The buffers flip at the first frame boundary
-  after the list is done and the sound has reached the frame. The sound is
-  one byte per sample for `$D418`, played by a CIA 2 NMI every 126 cycles
-  from XRAM window 0 (7819 Hz, 312 samples = two PAL frames). The three
-  voices are held at full level with the test bit and voices 1 and 2 go
-  through the filter, so the filter mode and voice 3 off bits move the
-  output as well as the volume: 256 values give about 200 distinct levels
-  on a 6581 and 160 on an 8580 (largest gap 3% of the range, against 6.7%
-  for the volume alone). `../tools/sound/d418_calib.py` measured them in
-  VICE; the converter picks the nearest level for each 8-bit sample and
-  carries the error to the next. Recorded from VICE and compared with the
-  soundtrack (40 Hz to 3.5 kHz), the noise is 26 dB below the music on a
-  6581 and 20 dB on an 8580, against 14.5 dB for plain 4-bit volume
-  samples; on a 6581 it is also four times as loud.
-
-  The levels depend on the SID: the C64U's emulated SID is exactly linear
-  in each row of `$D418` values, where VICE's 6581 bends them, and the two
-  differ by up to 18% of the range, which on the C64U turned the VICE-made
-  sound into static (13 dB, worse than the volume alone). So the clip has
-  three streams: VICE's 6581, VICE's 8580 and the C64U's, measured from the
-  C64U's audio stream with `../tools/sound/d418_board.py` (25 dB there).
-  So there are two builds from the same `video.s` and the same data:
-  `video` tells a 6581 from an 8580 at the start with `lib/sid_probe.inc`
-  (voice 3's triangle plus sawtooth, read back cycle-exactly with the
-  screen and sprites off, reaches bit 7 only on an 8580), and `videoc64u`
-  always plays the C64U's stream. The C64U cannot be recognised: on its
-  VIC-X core every read of `$D41B` and `$D41C` gives the value last written
-  to `$D412` once, then `$FF`. The top row shows `SID 6581`, `SID 8580` or
-  `SID C64U`. The
-  pictures are timed by the sound, so they cannot drift apart; on NTSC (131
-  cycles a sample) the clip runs at the same speed and frames last two or
-  three NTSC frames (the readout shows 24). Where the build has X8, CTRL
-  bit 5 turns the VIC-II's badlines off from line 59 to 251, so the NMI
-  does not jitter by 40 cycles every eighth line.
+  after the list is done and the music has reached the frame. The music is
+  played on the SID's own voices, made by `../tools/gen_video.py` from the
+  same bounce times as the pictures: voices 1 and 2 play the bounces (a
+  note per ball from the A minor pentatonic scale, a frame of pulse for the
+  strike then triangle; where more than two balls land within two frames,
+  the outer two play: 238 of the loop's 252 bounces), and voice 3 a bass
+  line on A, F, C and G, four seconds each. It is a register stream: the
+  25 SID registers once a PAL frame, written by a CIA 2 NMI every 19656
+  cycles from XRAM window 0, two stream frames per video frame. The
+  pictures are timed by the music, so they cannot drift apart; on NTSC
+  (20436 cycles a tick, the same rate) the clip runs at the same speed and
+  frames last two or three NTSC frames (the readout shows 24). Plain voices
+  sound the same on a 6581, an 8580, VICE and the C64U's emulated SID.
+  (An earlier version played the soundtrack as 8-bit samples through
+  `$D418`; the levels that trick depends on differ between SIDs, and on the
+  C64U it was static.) Where the build has X8, CTRL bit 5 turns the
+  VIC-II's badlines off from line 59 to 251, which gives the CPU and the
+  DMA engine those cycles.
 
   Bandwidth (lores8, the 48-second clip): 4691 bytes a frame on average in
   XRAM (3549 bytes of pixels and 36 descriptors of 32 bytes; a whole frame
-  is 16000), 117 KB a second of pictures and 7.6 KB of sound for each of
-  the three SIDs, 6.8 MB in all, so 16 MB holds about 118 seconds. The DMA moves about 38 KB a frame
+  is 16000), 117 KB a second of pictures and 1.6 KB of music, 5.5 MB in
+  all, so 16 MB holds about 140 seconds. The DMA moves about 38 KB a frame
   (the list twice, the changed pixels, and 32000 bytes doubling the
   picture): 4700 cycles at VICE's 8 bytes a cycle, 12% of a video frame
-  (24% of a PAL frame). CPU: the NMI takes 39 of every 126 cycles (31%);
+  (24% of a PAL frame). CPU: the NMI about 390 cycles a PAL frame (2%);
   the player itself about 1200 cycles a video frame (3%), counted from the
   code, mostly writing descriptor 0 and printing the frame number. The
   demo needs DMA lists in VRAM (CAP_BLIT bit 4) and a 16 MB REU
   (`-reusize 16384`; on a MiSTer or an Ultimate, REU size 16 MB).
 
-  The disk: 6.8 MB of data does not fit a floppy. The D81 holds the first
-  214 frames (8.6 s, 1.2 MB unpacked, 771 KB packed: the disk is full),
-  which loop with their own sound; the fast loader takes about 5 minutes
+  The disk: 5.5 MB of data does not fit a floppy. The D81 holds the first
+  280 frames (11.2 s, 1.3 MB unpacked, 767 KB packed: the disk is full),
+  which loop with their own music; the fast loader takes about 5 minutes
   for them in VICE. On an Ultimate the demo loads the whole `video.reu`
   (16 MB) from USB instead, and the MiSTer launcher (`video.mgl`) preloads
   it. A disk load writes the same signature as the whole image, so XRAM

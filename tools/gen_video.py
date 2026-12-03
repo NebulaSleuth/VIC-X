@@ -9,21 +9,21 @@ reflective checkerboard at sunset, filmed from six camera shots.  Ball i
 bounces 24 + i times in the 48-second clip (its period and height follow
 from one gravity), so the row starts in step, drifts through waves and
 patterns, and lands in step again as the clip loops.  Every bounce plays a
-marimba note, a pentatonic step per ball, over a quiet drone: the sound is
-made from the same bounce times as the pictures, so any drift between
-picture and sound would show.
+note on the SID, a pentatonic step per ball, over a bass line (A, F, C, G):
+the music is made from the same bounce times as the pictures, so any drift
+between picture and sound would show.
 
   python gen_video.py OUTDIR [--seconds 48] [--jobs N]
 
 writes OUTDIR/frame0000.png ... (320x200, 25 per second) and
-OUTDIR/sound.wav (44.1 kHz, 16-bit mono).  Everything is computed here: the
+OUTDIR/music.bin, the SID's 25 registers once a PAL frame (32 bytes each,
+two per video frame).  Everything is computed here: the
 footage is original and free to ship.  Needs numpy and Pillow.
 """
 
 import argparse
 import math
 import os
-import wave
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -178,46 +178,101 @@ def _render_to(args):
 
 
 # --- sound ------------------------------------------------------------------
+# A SID register stream: the 25 registers ($D400-$D418) once a PAL frame (50
+# a second, two per video frame), 32 bytes a frame, as the Big world demo
+# plays its music.  Voices 1 and 2 play the bounces, voice 3 a bass line.
 
-RATE = 44100
-NOTES = [45, 48, 50, 52, 55, 57, 60, 62, 64]      # A minor pentatonic, MIDI
+TICKS = 50                                          # stream frames a second (PAL)
+PAL_CLOCK = 985248
+NOTES = [57, 60, 62, 64, 67, 69, 72, 74, 76]        # A minor pentatonic, MIDI, one per ball
+CHORDS = [33, 29, 36, 31]                           # bass roots, MIDI: A, F, C, G, 4 s each
+BASS = [0, None, 0, 12, None, 0, 7, 12]             # eighths of a 2-second bar, semitones over the root
+BOUNCE_AD, BOUNCE_SR = 0x08, 0x08                   # attack 0, decay 8 to nothing: a struck note
+BASS_AD, BASS_SR = 0x06, 0x64
 
 
-def sound(seconds):
-    n = int(seconds * RATE)
-    out = np.zeros(n)
-    tt = np.arange(int(1.2 * RATE)) / RATE
+def sid_freq(midi):
+    return round(440 * 2 ** ((midi - 69) / 12) * 2 ** 24 / PAL_CLOCK)
+
+
+def bounce_events(seconds):
+    """(tick, ball) for every bounce, as the pictures show them."""
+    ev = []
     for i in range(NB):
-        f = 440 * 2 ** ((NOTES[i] + 12 - 69) / 12)
-        # marimba-ish: fundamental, a quick fourth partial and a click
-        tone = (np.sin(2 * np.pi * f * tt) * np.exp(-tt * 5.5)
-                + 0.35 * np.sin(2 * np.pi * f * 3.93 * tt) * np.exp(-tt * 22))
-        tone[:60] += np.random.default_rng(i).uniform(-0.6, 0.6, 60) * np.linspace(1, 0, 60)
-        loud = 0.55 + 0.45 * HEIGHT[i] / max(HEIGHT)
-        t = 0.0
         k = 0
-        while True:
-            t = k * PERIOD[i]
-            if t >= seconds - 1e-9:
-                break
-            s = int(round(t * RATE))
-            m = min(len(tone), n - s)
-            out[s:s + m] += tone[:m] * loud
+        while k * PERIOD[i] < seconds - 1e-9:
+            ev.append((round(k * PERIOD[i] * TICKS), i))
             k += 1
-    # a quiet drone on A and E, breathing over 8 seconds
-    ts = np.arange(n) / RATE
-    swell = 0.6 + 0.4 * np.sin(2 * np.pi * ts / 8)
-    out += 0.12 * swell * (np.sin(2 * np.pi * 110 * ts) + 0.6 * np.sin(2 * np.pi * 164.8 * ts))
-    out = np.tanh(out * 0.55)
-    return out / np.max(np.abs(out)) * 0.95
+    return sorted(ev)
 
 
-def write_wav(path, x):
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(RATE)
-        w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+def music(seconds):
+    """The stream for `seconds' (bytes) and how many bounces it plays and
+    drops (two voices: a bounce needs one whose last note started two
+    frames before, since its gate goes off for a frame first)."""
+    n = round(seconds * TICKS)
+    regs = [bytearray(25) for _ in range(n)]
+    for r in regs:
+        r[0x18] = 0x0F                              # volume 15, no filter
+    # voices 1 and 2: the bounces.  A note at tick t: gate off at t - 1 (the
+    # hard restart), at t a frame of pulse for the strike, then triangle.
+    start = [-99, -99]
+    note = [None, None]
+    by_tick = {}
+    for t, i in bounce_events(seconds):
+        by_tick.setdefault(t, []).append(i)
+    played = dropped = 0
+    plan = {}
+    for t in sorted(by_tick):
+        balls = sorted(by_tick[t])
+        if len(balls) > 2:                          # more at once than voices: the outer two
+            dropped += len(balls) - 2
+            balls = [balls[0], balls[-1]]
+        for i in balls:
+            free = [v for v in (0, 1) if start[v] <= t - 2]
+            if not free:
+                dropped += 1
+                continue
+            v = min(free, key=lambda v: start[v])
+            start[v] = t
+            plan.setdefault(v, []).append((t, i))
+            played += 1
+    for v in (0, 1):
+        o = 7 * v
+        notes = plan.get(v, [])
+        for j, (t, i) in enumerate(notes):
+            end = notes[j + 1][0] - 1 if j + 1 < len(notes) else n
+            f = sid_freq(NOTES[i])
+            for u in range(max(0, t - 1), min(end, n)):
+                r = regs[u]
+                r[o], r[o + 1] = f & 0xFF, f >> 8
+                r[o + 2], r[o + 3] = 0x00, 0x04         # pulse width 25%
+                r[o + 5], r[o + 6] = BOUNCE_AD, BOUNCE_SR
+                if u == t - 1:
+                    r[o + 4] = 0x10                     # gate off for a frame
+                else:
+                    r[o + 4] = 0x41 if u == t else 0x11
+    # voice 3: the bass, eighths of a 2-second bar, the chord every 4 s;
+    # gate on for two thirds of each eighth
+    for u in range(n):
+        sec = u / TICKS
+        root = CHORDS[int(sec / 4) % len(CHORDS)]
+        e = int(sec / 0.25)
+        step = BASS[e % 8]
+        e0 = round(e * 0.25 * TICKS)
+        e1 = round((e + 1) * 0.25 * TICKS)
+        r = regs[u]
+        r[19], r[20] = BASS_AD, BASS_SR
+        pw = 0x500 + round(0x300 * math.sin(2 * math.pi * sec / 6))
+        r[16], r[17] = pw & 0xFF, pw >> 8
+        if step is None:
+            r[18] = 0x40
+            continue
+        f = sid_freq(root + step)
+        r[14], r[15] = f & 0xFF, f >> 8
+        r[18] = 0x41 if u < e0 + (e1 - e0) * 2 // 3 else 0x40
+    out = b"".join(bytes(r) + bytes(7) for r in regs)
+    return out, played, dropped
 
 
 def main():
@@ -232,8 +287,9 @@ def main():
     if todo:
         with Pool(args.jobs) as pool:
             pool.map(_render_to, todo, chunksize=4)
-    write_wav(args.outdir / "sound.wav", sound(frames / FPS))
-    print(f"{frames} frames and sound.wav in {args.outdir}")
+    mus, played, dropped = music(frames / FPS)
+    (args.outdir / "music.bin").write_bytes(mus)
+    print(f"{frames} frames and music.bin in {args.outdir} ({played} bounces played, {dropped} dropped)")
 
 
 if __name__ == "__main__":
