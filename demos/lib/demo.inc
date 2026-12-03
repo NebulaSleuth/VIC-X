@@ -127,10 +127,17 @@ feat_names:                             ; CAP_FEAT bits 0-4
         .byte "  DMA ENGINE AND BLITTER", 0
         .byte "  XRAM WINDOWS", 0
 msg_noxram:
+.if NEED_XRAM_MB > 2
+        .byte "THIS DEMO NEEDS AN REU OF 16 MB.", 13, 13
+        .byte "X64SC: -REU -REUSIZE 16384", 13
+        .byte "ULTIMATE: RAM EXPANSION UNIT ENABLED,", 13
+        .byte "REU SIZE 16 MB.", 0
+.else
         .byte "THIS DEMO NEEDS AN REU OF 2 MB OR MORE.", 13, 13
         .byte "X64SC: -REU -REUSIZE 2048", 13
         .byte "ULTIMATE: RAM EXPANSION UNIT ENABLED,", 13
         .byte "REU SIZE 2 MB OR MORE.", 0
+.endif
 
 ; --- helpers ------------------------------------------------------------
 
