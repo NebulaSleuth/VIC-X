@@ -14,7 +14,7 @@ C, G; --bass picks its style):
 the music is made from the same bounce times as the pictures, so any drift
 between picture and sound would show.
 
-  python gen_video.py OUTDIR [--seconds 48] [--jobs N]
+  python gen_video.py OUTDIR [--seconds 48] [--jobs N] [--bass STYLE]
 
 writes OUTDIR/frame0000.png ... (320x200, 25 per second) and
 OUTDIR/music.bin, the SID's 25 registers once a PAL frame (32 bytes each,
