@@ -188,6 +188,8 @@ NOTES = [57, 60, 62, 64, 67, 69, 72, 74, 76]        # A minor pentatonic, MIDI, 
 CHORDS = [33, 29, 36, 31]                           # bass roots, MIDI: A, F, C, G, 4 s each
 BASS = [0, None, 0, 12, None, 0, 7, 12]             # eighths of a 2-second bar, semitones over the root
 BOUNCE_AD, BOUNCE_SR = 0x08, 0x08                   # attack 0, decay 8 to nothing: a struck note
+HR = 2                                              # frames a voice is off before each note
+MIN_SOUND = 4                                       # frames a note sounds before its voice is taken
 BASS_AD, BASS_SR = 0x06, 0x64
 
 
@@ -206,55 +208,66 @@ def bounce_events(seconds):
     return sorted(ev)
 
 
-def music(seconds):
-    """The stream for `seconds' (bytes) and how many bounces it plays and
-    drops (two voices: a bounce needs one whose last note started two
-    frames before, since its gate goes off for a frame first)."""
-    n = round(seconds * TICKS)
-    regs = [bytearray(25) for _ in range(n)]
-    for r in regs:
-        r[0x18] = 0x0F                              # volume 15, no filter
-    # voices 1 and 2: the bounces.  A note at tick t: gate off at t - 1 (the
-    # hard restart), at t a frame of pulse for the strike, then triangle.
+def bounce_plan(seconds):
+    """Which voice (0 or 1) plays which bounce: [(tick, voice, ball)], and
+    the number dropped.  Before a note its voice is off for HR frames (the
+    hard restart), and a note sounds for at least MIN_SOUND frames before
+    its voice is taken for another; where more balls land at once than
+    voices are free, the outer ones (lowest and highest) play."""
     start = [-99, -99]
-    note = [None, None]
     by_tick = {}
     for t, i in bounce_events(seconds):
         by_tick.setdefault(t, []).append(i)
-    played = dropped = 0
-    plan = {}
+    plan, dropped = [], 0
     for t in sorted(by_tick):
         balls = sorted(by_tick[t])
-        if len(balls) > 2:                          # more at once than voices: the outer two
-            dropped += len(balls) - 2
-            balls = [balls[0], balls[-1]]
+        balls = [balls[0], balls[-1]][:len(balls)] if len(balls) > 1 else balls
+        dropped += len(by_tick[t]) - len(balls)
         for i in balls:
-            free = [v for v in (0, 1) if start[v] <= t - 2]
+            free = [v for v in (0, 1) if start[v] <= t - HR - MIN_SOUND]
             if not free:
                 dropped += 1
                 continue
             v = min(free, key=lambda v: start[v])
             start[v] = t
-            plan.setdefault(v, []).append((t, i))
-            played += 1
+            plan.append((t, v, i))
+    return plan, dropped
+
+
+def music(seconds, bass=True):
+    """The stream for `seconds' (bytes) and how many bounces it plays and
+    drops.  bass=False leaves voice 3 silent (to listen to the bounces)."""
+    n = round(seconds * TICKS)
+    regs = [bytearray(25) for _ in range(n)]
+    for r in regs:
+        r[0x18] = 0x0F                              # volume 15, no filter
+    # voices 1 and 2: the bounces.  Before a note at tick t its voice is off
+    # for HR frames with ADSR 0 (the hard restart: the envelope's rate
+    # counter must come round to the fast rates, or the SID can hold the
+    # attack back by up to 33 ms), still at the old pitch; at t a frame of
+    # pulse for the strike, then triangle.
+    plan, dropped = bounce_plan(seconds)
     for v in (0, 1):
         o = 7 * v
-        notes = plan.get(v, [])
+        notes = [(t, i) for t, vv, i in plan if vv == v]
         for j, (t, i) in enumerate(notes):
-            end = notes[j + 1][0] - 1 if j + 1 < len(notes) else n
+            end = notes[j + 1][0] - HR if j + 1 < len(notes) else n
             f = sid_freq(NOTES[i])
-            for u in range(max(0, t - 1), min(end, n)):
+            for u in range(t, min(end, n)):
                 r = regs[u]
                 r[o], r[o + 1] = f & 0xFF, f >> 8
                 r[o + 2], r[o + 3] = 0x00, 0x04         # pulse width 25%
                 r[o + 5], r[o + 6] = BOUNCE_AD, BOUNCE_SR
-                if u == t - 1:
-                    r[o + 4] = 0x10                     # gate off for a frame
-                else:
-                    r[o + 4] = 0x41 if u == t else 0x11
+                r[o + 4] = 0x41 if u == t else 0x11
+            for u in range(max(0, end), min(end + HR, n) if j + 1 < len(notes) else 0):
+                r = regs[u]
+                r[o], r[o + 1] = f & 0xFF, f >> 8       # the old pitch while it dies away
+                r[o + 2], r[o + 3] = 0x00, 0x04
+                r[o + 4] = 0x10
+                r[o + 5] = r[o + 6] = 0x00
     # voice 3: the bass, eighths of a 2-second bar, the chord every 4 s;
     # gate on for two thirds of each eighth
-    for u in range(n):
+    for u in range(n if bass else 0):
         sec = u / TICKS
         root = CHORDS[int(sec / 4) % len(CHORDS)]
         e = int(sec / 0.25)
@@ -272,7 +285,7 @@ def music(seconds):
         r[14], r[15] = f & 0xFF, f >> 8
         r[18] = 0x41 if u < e0 + (e1 - e0) * 2 // 3 else 0x40
     out = b"".join(bytes(r) + bytes(7) for r in regs)
-    return out, played, dropped
+    return out, len(plan), dropped
 
 
 def main():

@@ -289,6 +289,14 @@ def build(frames, music, mode, nframes):
     snd = bytearray(nframes * MPF + PAGE)           # after the clip: silence
     m = min(len(music), nframes * MPF)
     snd[:m] = music[:m]
+    # the clip loops: its last two stream frames turn every gate off with
+    # ADSR 0 (a hard restart), or the notes at the start would not sound
+    # again: a gate that is already on does not start a note
+    for k in range(max(0, m // MREC - 2), m // MREC):
+        for v in range(3):
+            r = k * MREC + 7 * v
+            snd[r + 4] &= 0xFE
+            snd[r + 5] = snd[r + 6] = 0
     img += snd
 
     hdr = bytearray(64)
