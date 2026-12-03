@@ -3,7 +3,10 @@
 Status: in the HDL (`vicx.vhd`, CAP_BLIT generic bit 6), its testbench and
 conformance test `t36_fraction`; in the VICE fork on branch
 `vicx-scaled-fraction` (from `vicx`; all tests pass on it, t36 included);
-not yet in the fork's `vicx-v2`, the TRX64 port or the spec website.
+in the TRX64 port on its branch `vicx-scaled-fraction` (from `c64vicx`;
+on the C64U t04 and t34-t36 pass, and Dume's walls are straight); on the
+spec page on the website's branch `vicx-scaled-fraction`. Not yet in the
+VICE fork's `vicx-v2`.
 
 ## Why
 
@@ -70,8 +73,10 @@ this change, its descriptor read (`DSC_LAST`) already reaches +30.
 
 ## Still to do elsewhere
 
-- VICE fork: merge `vicx-scaled-fraction` (`dma_run` and CAP_BLIT bit 6)
-  into `vicx`, and into `vicx-v2`; a build without it skips
-  `t36_fraction` as PASS.
-- TRX64 port (TRX64-VIC-X): the same change in its copy of the block.
-- Spec website: descriptor +28, +29 and CAP_BLIT bit 6.
+- Merge the four branches named above (VIC-X, the VICE fork into `vicx`,
+  TRX64-VIC-X into `c64vicx`, the website).
+- VICE fork `vicx-v2`: take `vicx-scaled-fraction` (it conflicts in
+  `vicx.h`, where CAP_BLIT gets bit 5 from v2 and bit 6 from here); a
+  build without it skips `t36_fraction` as PASS.
+- TRX64-VIC-X: when this branch is in VIC-X `main`, set `VICX_COMMIT`
+  and `PROVENANCE.md` to that commit.
