@@ -190,7 +190,7 @@ BASS = [0, None, 0, 12, None, 0, 7, 12]             # eighths of a 2-second bar,
 BOUNCE_AD, BOUNCE_SR = 0x08, 0x08                   # attack 0, decay 8 to nothing: a struck note
 HR = 2                                              # frames a voice is off before each note
 MIN_SOUND = 4                                       # frames a note sounds before its voice is taken
-ARP = 3                                             # notes in a voice's arpeggio where balls land together
+CHORD = 25                                          # frames voice 3 plays a chord note for
 BASS_AD, BASS_SR = 0x06, 0x64
 
 
@@ -209,79 +209,50 @@ def bounce_events(seconds):
     return sorted(ev)
 
 
-def spread(balls, k):
-    """Up to k of the balls, evenly from lowest to highest."""
-    if len(balls) <= k:
-        return list(balls)
-    return [balls[round(j * (len(balls) - 1) / (k - 1))] for j in range(k)]
-
-
 def bounce_plan(seconds):
-    """Which voice (0 or 1) plays which bounces: [(tick, voice, balls)],
-    and the number of bounces not heard.  A voice plays one ball's note,
-    or, where three or more land at once, an arpeggio of up to ARP of
-    them (a note a frame, heard as a chord): the lower half on one voice,
-    the upper half on the other.  Before a note its voice is off for HR
-    frames (the hard restart), and a note sounds for at least MIN_SOUND
-    frames before its voice is taken for another."""
+    """Which voice plays which bounce: [(tick, voice, ball)], and the
+    number of bounces not heard.  Voices 0 and 1 play the bounces; where
+    three or more balls land at once they play the lowest and highest and
+    voice 2 (the bass) a middle one, a C if one lands (an A minor
+    chord), else an E or an A.
+    Before a note its voice is off for HR frames (the hard restart), and a
+    note sounds for at least MIN_SOUND frames before its voice is taken."""
     start = [-99, -99]
     by_tick = {}
     for t, i in bounce_events(seconds):
         by_tick.setdefault(t, []).append(i)
-    plan, dropped = [], 0
+    plan, heard = [], 0
     for t in sorted(by_tick):
         balls = sorted(by_tick[t])
-        free = sorted((v for v in (0, 1) if start[v] <= t - HR - MIN_SOUND), key=lambda v: start[v])
-        if not free:
-            dropped += len(balls)
-            continue
-        if len(balls) == 1:
-            parts = [balls]
-        elif len(balls) == 2 or len(free) == 1:
-            parts = [[b] for b in balls] if len(free) == 2 else [spread(balls, ARP)]
-        else:
-            h = (len(balls) + 1) // 2
-            parts = [spread(balls[:h], ARP), spread(balls[h:], ARP)]
-        for v, part in zip(free, parts):
+        play = [balls[0], balls[-1]] if len(balls) > 1 else balls
+        for i in play:
+            free = [v for v in (0, 1) if start[v] <= t - HR - MIN_SOUND]
+            if not free:
+                continue
+            v = min(free, key=lambda v: start[v])
             start[v] = t
-            plan.append((t, v, part))
-        heard = {b for _, part in zip(free, parts) for b in part}
-        dropped += len(balls) - len(heard)
-    return plan, dropped
+            plan.append((t, v, i))
+            heard += 1
+        if len(balls) >= 3:
+            inner = balls[1:-1]
+            mid = (balls[0] + balls[-1]) / 2
+            for pc in (0, 4, 9):                    # C (the minor third) first, then E, then A
+                chord = [i for i in inner if NOTES[i] % 12 == pc]
+                if chord:
+                    break
+            plan.append((t, 2, min(chord or inner, key=lambda i: abs(i - mid))))
+            heard += 1
+    return plan, len(bounce_events(seconds)) - heard
 
 
 def music(seconds, bass=True):
     """The stream for `seconds' (bytes) and how many bounces it plays and
-    drops.  bass=False leaves voice 3 silent (to listen to the bounces)."""
+    drops.  bass=False leaves voice 3 out of it except for the chords (to
+    listen to the bounces)."""
     n = round(seconds * TICKS)
     regs = [bytearray(25) for _ in range(n)]
     for r in regs:
         r[0x18] = 0x0F                              # volume 15, no filter
-    # voices 1 and 2: the bounces.  Before a note at tick t its voice is off
-    # for HR frames with ADSR 0 (the hard restart: the envelope's rate
-    # counter must come round to the fast rates, or the SID can hold the
-    # attack back by up to 33 ms), still at the old pitch; at t a frame of
-    # pulse for the strike, then triangle.
-    plan, dropped = bounce_plan(seconds)
-    for v in (0, 1):
-        o = 7 * v
-        notes = [(t, part) for t, vv, part in plan if vv == v]
-        for j, (t, part) in enumerate(notes):
-            end = notes[j + 1][0] - HR if j + 1 < len(notes) else n
-            fs = [sid_freq(NOTES[i]) for i in part]
-            for u in range(t, min(end, n)):
-                f = fs[(u - t) % len(fs)]
-                r = regs[u]
-                r[o], r[o + 1] = f & 0xFF, f >> 8
-                r[o + 2], r[o + 3] = 0x00, 0x04         # pulse width 25%
-                r[o + 5], r[o + 6] = BOUNCE_AD, BOUNCE_SR
-                r[o + 4] = 0x41 if u == t else 0x11
-            for u in range(max(0, end), min(end + HR, n) if j + 1 < len(notes) else 0):
-                r = regs[u]
-                r[o + 2], r[o + 3] = 0x00, 0x04         # the old pitch while it dies away
-                r[o + 4] = 0x10
-                r[o + 5] = r[o + 6] = 0x00
-                r[o], r[o + 1] = regs[u - 1][o], regs[u - 1][o + 1]
     # voice 3: the bass, eighths of a 2-second bar, the chord every 4 s;
     # gate on for two thirds of each eighth
     for u in range(n if bass else 0):
@@ -301,6 +272,35 @@ def music(seconds, bass=True):
         f = sid_freq(root + step)
         r[14], r[15] = f & 0xFF, f >> 8
         r[18] = 0x41 if u < e0 + (e1 - e0) * 2 // 3 else 0x40
+    # the bounces.  Before a note at tick t its voice is off for HR frames
+    # with ADSR 0 (the hard restart: the envelope's rate counter must come
+    # round to the fast rates, or the SID can hold the attack back by up to
+    # 33 ms), still at the old pitch; at t a frame of pulse for the strike,
+    # then triangle.  A chord note on voice 3 lasts CHORD frames, then that
+    # voice is off for HR frames and the bass goes on.
+    plan, dropped = bounce_plan(seconds)
+
+    def note(o, t, end, f):
+        for u in range(max(0, t - HR), min(t, n)):
+            r = regs[u]
+            r[o + 4] &= 0xFE
+            r[o + 5] = r[o + 6] = 0x00
+        for u in range(t, min(end, n)):
+            r = regs[u]
+            r[o], r[o + 1] = f & 0xFF, f >> 8
+            r[o + 2], r[o + 3] = 0x00, 0x04         # pulse width 25%
+            r[o + 5], r[o + 6] = BOUNCE_AD, BOUNCE_SR
+            r[o + 4] = 0x41 if u == t else 0x11
+
+    for v in (0, 1):
+        notes = [(t, i) for t, vv, i in plan if vv == v]
+        for j, (t, i) in enumerate(notes):
+            end = notes[j + 1][0] - HR if j + 1 < len(notes) else n
+            note(7 * v, t, end, sid_freq(NOTES[i]))
+    for t, v, i in plan:
+        if v == 2:
+            note(14, t, t + CHORD, sid_freq(NOTES[i]))
+            note(14, t + CHORD + HR, t + CHORD + HR, 0)     # off for HR frames after it
     out = b"".join(bytes(r) + bytes(7) for r in regs)
     return out, len(bounce_events(seconds)) - dropped, dropped
 

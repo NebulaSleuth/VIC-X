@@ -224,12 +224,12 @@ the REU, a demo says what is missing and stops.
   played on the SID's own voices, made by `../tools/gen_video.py` from the
   same bounce times as the pictures: voices 1 and 2 play the bounces (a
   note per ball from the A minor pentatonic scale, a frame of pulse for the
-  strike then triangle; where three or more balls land at once, each voice
-  plays an arpeggio of up to three of their notes, a note a frame, heard
-  as a chord (the lower half on one voice, the upper half on the other);
-  a note sounds for at least four frames before its voice is taken: 245 of
-  the loop's 252 bounces are heard), and voice 3 a bass line on A, F, C
-  and G, four seconds each. Before every note its voice is off for two
+  strike then triangle; a note sounds for at least four frames before its
+  voice is taken), and voice 3 a bass line on A, F, C and G, four seconds
+  each. Where three or more balls land at once, voices 1 and 2 play the
+  lowest and highest and voice 3 leaves the bass for half a second to play
+  a middle one (a C where one lands, for an A minor chord): 240 of the
+  loop's 252 bounces are heard. Before every note its voice is off for two
   frames with ADSR 0 (the hard restart C64 music players use: without it
   the SID can hold an attack back by up to 33 ms), and so are all three
   before the loop point, or the notes there would not start again. It is a register stream: the
