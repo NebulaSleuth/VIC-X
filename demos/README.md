@@ -225,8 +225,10 @@ the REU, a demo says what is missing and stops.
   same bounce times as the pictures: voices 1 and 2 play the bounces (a
   note per ball from the A minor pentatonic scale, a frame of pulse for the
   strike then triangle; a note sounds for at least four frames before its
-  voice is taken), and voice 3 a bass line on A, F, C and G, four seconds
-  each. Where three or more balls land at once, voices 1 and 2 play the
+  voice is taken), and voice 3 a bass line: a broken chord in sawtooth
+  eighths (root, fifth, octave, tenth and back) over A minor, F, C and G,
+  two seconds each (`gen_video.py --bass` picks one of five styles; this
+  one, `arp`, is the default). Where three or more balls land at once, voices 1 and 2 play the
   lowest and highest and voice 3 leaves the bass for half a second to play
   a middle one (a C where one lands, for an A minor chord): 240 of the
   loop's 252 bounces are heard. Before every note its voice is off for two

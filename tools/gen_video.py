@@ -9,7 +9,8 @@ reflective checkerboard at sunset, filmed from six camera shots.  Ball i
 bounces 24 + i times in the 48-second clip (its period and height follow
 from one gravity), so the row starts in step, drifts through waves and
 patterns, and lands in step again as the clip loops.  Every bounce plays a
-note on the SID, a pentatonic step per ball, over a bass line (A, F, C, G):
+note on the SID, a pentatonic step per ball, over a bass line (A minor, F,
+C, G; --bass picks its style):
 the music is made from the same bounce times as the pictures, so any drift
 between picture and sound would show.
 
@@ -185,13 +186,114 @@ def _render_to(args):
 TICKS = 50                                          # stream frames a second (PAL)
 PAL_CLOCK = 985248
 NOTES = [57, 60, 62, 64, 67, 69, 72, 74, 76]        # A minor pentatonic, MIDI, one per ball
-CHORDS = [33, 29, 36, 31]                           # bass roots, MIDI: A, F, C, G, 4 s each
-BASS = [0, None, 0, 12, None, 0, 7, 12]             # eighths of a 2-second bar, semitones over the root
 BOUNCE_AD, BOUNCE_SR = 0x08, 0x08                   # attack 0, decay 8 to nothing: a struck note
 HR = 2                                              # frames a voice is off before each note
 MIN_SOUND = 4                                       # frames a note sounds before its voice is taken
 CHORD = 25                                          # frames voice 3 plays a chord note for
-BASS_AD, BASS_SR = 0x06, 0x64
+
+
+# --- bass lines (voice 3), all over the chords A minor, F, C, G ---------------
+# Each style gives its notes as (start, length, MIDI) in seconds and its
+# sound: waveform, ADSR, the share of each note the gate is on, and the
+# pulse width (a function of the time, for a slow sweep).
+
+ROOTS = [33, 29, 36, 31]                            # A1, F1, C2, G1
+MINOR = {33}                                        # A minor; the others major
+
+
+def chord_at(sec, per):
+    """The root of the chord at `sec' when each lasts `per' seconds, the next one's, and its third."""
+    k = int(sec / per) % len(ROOTS)
+    r = ROOTS[k]
+    return r, ROOTS[(k + 1) % len(ROOTS)], 3 if r in MINOR else 4
+
+
+def bass_eighths(seconds):
+    """Eighths in a 2-second bar (rests on 2 and 5), the chord every 4 s."""
+    pat = [0, None, 0, 12, None, 0, 7, 12]
+    out = []
+    for e in range(int(seconds / 0.25)):
+        r, _, _ = chord_at(e * 0.25, 4)
+        if pat[e % 8] is not None:
+            out.append((e * 0.25, 0.25, r + pat[e % 8]))
+    return out
+
+
+def bass_walk(seconds):
+    """A walking bass: quarter notes, root, fifth, octave, then a half step
+    below the next chord's root; a chord every 2 s."""
+    out = []
+    for q in range(int(seconds / 0.5)):
+        r, nxt, _ = chord_at(q * 0.5, 2)
+        r += 12
+        nxt += 12
+        step = q % 4
+        m = [r, r + 7, r + 12, nxt - 1 if nxt > r else nxt + 1][step]
+        out.append((q * 0.5, 0.5, m))
+    return out
+
+
+def bass_pad(seconds):
+    """Slow: the root for 2 s, then the fifth for 2 s, a chord every 4 s,
+    swelling in and out."""
+    out = []
+    for h in range(int(seconds / 2)):
+        r, _, _ = chord_at(h * 2, 4)
+        out.append((h * 2, 2, r + 12 + (7 if h % 2 else 0)))
+    return out
+
+
+def bass_arp(seconds):
+    """A broken chord in eighths, root, fifth, octave, tenth and back, a
+    chord every 2 s."""
+    out = []
+    for e in range(int(seconds / 0.25)):
+        r, _, third = chord_at(e * 0.25, 2)
+        out.append((e * 0.25, 0.25, r + 12 + [0, 7, 12, 12 + third, 12, 7, 0, 7][e % 8]))
+    return out
+
+
+def bass_groove(seconds):
+    """Syncopated: eighths grouped 3 + 3 + 2 (root, root, octave, fifth),
+    a chord every 4 s."""
+    out = []
+    for b in range(int(seconds / 2)):
+        r, _, _ = chord_at(b * 2, 4)
+        for at, ln, st in ((0, 3, 0), (3, 3, 0), (6, 1, 12), (7, 1, 7)):
+            out.append((b * 2 + at * 0.25, ln * 0.25, r + st))
+    return out
+
+
+#  style: (notes, waveform, AD, SR, gate share, pulse width over time)
+BASS_STYLES = {
+    "eighths": (bass_eighths, 0x40, 0x06, 0x64, 2 / 3, lambda t: 0x500 + 0x300 * math.sin(2 * math.pi * t / 6)),
+    "walk": (bass_walk, 0x40, 0x0A, 0x40, 0.85, lambda t: 0x800),
+    "pad": (bass_pad, 0x40, 0x9A, 0x89, 0.95, lambda t: 0x800 + 0x600 * math.sin(2 * math.pi * t / 4)),
+    "arp": (bass_arp, 0x20, 0x06, 0x00, 0.7, lambda t: 0x800),
+    "groove": (bass_groove, 0x40, 0x08, 0xA6, 0.8, lambda t: 0x300 + 0x100 * math.sin(2 * math.pi * t / 8)),
+}
+BASS_DEFAULT = "arp"
+
+
+def bass_regs(regs, style):
+    """Voice 3's registers for a bass style, with a hard restart (gate off,
+    ADSR 0, HR frames) before each note whose gate was still on."""
+    fn, wave, ad, sr, share, pwf = BASS_STYLES[style]
+    n = len(regs)
+    notes = fn(n / TICKS)
+    starts = [round(a * TICKS) for a, _, _ in notes]
+    for j, (a, ln, m) in enumerate(notes):
+        t0 = starts[j]
+        t1 = starts[j + 1] if j + 1 < len(notes) else n
+        on = min(t0 + max(1, round(ln * share * TICKS)), t1 - HR)
+        f = sid_freq(m)
+        for u in range(t0, min(t1, n)):
+            r = regs[u]
+            r[14], r[15] = f & 0xFF, f >> 8
+            pw = int(pwf(u / TICKS)) & 0xFFF
+            r[16], r[17] = pw & 0xFF, pw >> 8
+            r[18] = wave | (1 if u < on else 0)
+            r[19], r[20] = (ad, sr) if u < t1 - HR else (0, 0)
 
 
 def sid_freq(midi):
@@ -245,33 +347,16 @@ def bounce_plan(seconds):
     return plan, len(bounce_events(seconds)) - heard
 
 
-def music(seconds, bass=True):
+def music(seconds, bass=BASS_DEFAULT):
     """The stream for `seconds' (bytes) and how many bounces it plays and
-    drops.  bass=False leaves voice 3 out of it except for the chords (to
-    listen to the bounces)."""
+    drops.  bass: a style from BASS_STYLES, or None to leave voice 3 out of
+    it except for the chords (to listen to the bounces)."""
     n = round(seconds * TICKS)
     regs = [bytearray(25) for _ in range(n)]
     for r in regs:
         r[0x18] = 0x0F                              # volume 15, no filter
-    # voice 3: the bass, eighths of a 2-second bar, the chord every 4 s;
-    # gate on for two thirds of each eighth
-    for u in range(n if bass else 0):
-        sec = u / TICKS
-        root = CHORDS[int(sec / 4) % len(CHORDS)]
-        e = int(sec / 0.25)
-        step = BASS[e % 8]
-        e0 = round(e * 0.25 * TICKS)
-        e1 = round((e + 1) * 0.25 * TICKS)
-        r = regs[u]
-        r[19], r[20] = BASS_AD, BASS_SR
-        pw = 0x500 + round(0x300 * math.sin(2 * math.pi * sec / 6))
-        r[16], r[17] = pw & 0xFF, pw >> 8
-        if step is None:
-            r[18] = 0x40
-            continue
-        f = sid_freq(root + step)
-        r[14], r[15] = f & 0xFF, f >> 8
-        r[18] = 0x41 if u < e0 + (e1 - e0) * 2 // 3 else 0x40
+    if bass:
+        bass_regs(regs, bass)
     # the bounces.  Before a note at tick t its voice is off for HR frames
     # with ADSR 0 (the hard restart: the envelope's rate counter must come
     # round to the fast rates, or the SID can hold the attack back by up to
@@ -310,6 +395,7 @@ def main():
     ap.add_argument("outdir", type=Path)
     ap.add_argument("--seconds", type=float, default=LENGTH, help="length (default: the whole loop)")
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
+    ap.add_argument("--bass", choices=BASS_STYLES, default=BASS_DEFAULT, help="the bass line's style")
     args = ap.parse_args()
     args.outdir.mkdir(parents=True, exist_ok=True)
     frames = int(round(args.seconds * FPS))
@@ -317,7 +403,7 @@ def main():
     if todo:
         with Pool(args.jobs) as pool:
             pool.map(_render_to, todo, chunksize=4)
-    mus, played, dropped = music(frames / FPS)
+    mus, played, dropped = music(frames / FPS, args.bass)
     (args.outdir / "music.bin").write_bytes(mus)
     print(f"{frames} frames and music.bin in {args.outdir} ({played} bounces played, {dropped} dropped)")
 
