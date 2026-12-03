@@ -116,6 +116,7 @@ DEMOS = {
       + [("NOTES_CLEAN", "desk_win0.img")]
       + [(f"MENU{i}_{k}", f"desk_menu{i}{s}.img") for i in range(3) for k, s in (("IMG", ""), ("INV", "i"))],
     "video": [("VIDEO", "video.bin")],          # first: the player reads its header at XRAM 0
+    "dume": [("DUME_DATA", "dume_xram.bin")],    # first: the converter's addresses start at XRAM 0
 }
 
 # demos whose disk data file holds less than their REU image (the REU
@@ -263,7 +264,25 @@ def video_files():
             f"; the disk holds the first {info['disk_frames']} frames ({info['disk_seconds']} s)"]
 
 
-PREPACK = {"bigworld": world_files, "blitter": blitter_files, "video": video_files}
+# Dume plays a map of the free Freedoom game data (BSD-style licence; not in
+# this repository): put freedoom1.wad from https://freedoom.github.io/ in
+# demos/freedoom/ (git-ignored) or point DUME_WAD at it.  DUME_MAP picks the
+# map (E1M1).
+DUME_WAD = Path(os.environ.get("DUME_WAD", HERE / "freedoom" / "freedoom1.wad"))
+DUME_MAP = os.environ.get("DUME_MAP", "E1M1")
+
+
+def dume_files():
+    """build/dume_xram.bin and build/dume/dume_map.inc from the WAD's map
+    (tools/dume_conv.py)."""
+    if not DUME_WAD.exists():
+        raise SystemExit(f"dume: no WAD at {DUME_WAD} (get freedoom1.wad from https://freedoom.github.io/, "
+                         "put it in demos/freedoom/ or set DUME_WAD)")
+    run([sys.executable, TOOLS / "dume_conv.py", DUME_WAD, DUME_MAP, BUILD])
+    return []
+
+
+PREPACK = {"bigworld": world_files, "blitter": blitter_files, "video": video_files, "dume": dume_files}
 
 
 def run(cmd, **kw):
@@ -450,7 +469,10 @@ def assemble(demo):
     defs = [x for d in os.environ.get("VICX_DEMO_DEFS", "").split() for x in ("-D", d)]
     run([Path(CC65) / "ca65", "-g", *defs, "-I", REPO / "include", "-I", HERE / "lib", "-I", BUILD / demo,
          "-o", obj, HERE / f"{demo}.s"])
-    run([Path(CC65) / "ld65", "-C", HERE / "lib" / "demo.cfg", "-Ln", BUILD / f"{demo}.lbl", "-o", prg, obj])
+    cfg = HERE / "lib" / f"{demo}.cfg"             # a demo may bring its own memory map
+    if not cfg.exists():
+        cfg = HERE / "lib" / "demo.cfg"
+    run([Path(CC65) / "ld65", "-C", cfg, "-Ln", BUILD / f"{demo}.lbl", "-o", prg, obj])
     return prg
 
 
@@ -471,6 +493,10 @@ def disk(demo, prg):
     the PRG first, so it autostarts, then the data file."""
     dat = BUILD / f"{demo}.dat"
     kind = "d64" if prg.stat().st_size + dat.stat().st_size < D64_BYTES - 2048 else "d81"
+    if prg.stat().st_size + dat.stat().st_size > D81_BYTES - 4096:
+        for old in (BUILD / f"{demo}.d64", BUILD / f"{demo}.d81"):
+            old.unlink(missing_ok=True)
+        return None                             # too big for a disk: the REU image only
     image = BUILD / f"{demo}.{kind}"
     for old in (BUILD / f"{demo}.d64", BUILD / f"{demo}.d81"):
         old.unlink(missing_ok=True)
@@ -523,7 +549,8 @@ def main():
         image = disk(demo, prg)
         mgl(demo)
         print(f"{demo}: {prg.name}, {prg.stat().st_size} bytes; {demo}.reu uses {used} bytes; "
-              f"{image.name} with {(BUILD / f'{demo}.dat').stat().st_size} bytes of packed data")
+              + (f"{image.name} with {(BUILD / f'{demo}.dat').stat().st_size} bytes of packed data" if image
+                 else f"no disk image: {(BUILD / f'{demo}.dat').stat().st_size} bytes of packed data is more than a 1581 disk holds"))
         if args.check:
             print(f"  screenshot: {check(demo, prg, args.cycles, args.ntsc)}")
 

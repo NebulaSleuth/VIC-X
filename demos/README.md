@@ -16,6 +16,20 @@ counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 | `blitter` | One scene per optional blitter operation, read from CAP_BLIT: so far expand (a sine scroller of 16x16 letters stamped over a picture with masked expand, and a scrolling text panel, a colour per line, with expand) remap (the picture dimmed to greys through a 256-byte table, with a spotlight in full colour moving over it) scaled copy (one 32x32 ship drawn at any size: a big one zooming and turning like a card, six small ones in orbit sized by depth) and direction (a box panning over the picture that scrolls over itself with the backwards bit, its mirror image, and a rippling reflection drawn upside down through a negative stride), and lists in VRAM (four snakes of 48 balls: one fill and 192 masked copies a frame from one list, started by one DMA_CMD write; the lists sit below a 184-row playfield, hidden by a raster-IRQ split); scenes the build lacks say NOT IN THIS BUILD; a one-minute soundtrack streamed from XRAM plays throughout | blitter expand, masked expand, remap, scaled copy, mirror and backwards, lists in VRAM, signed strides, CAP_BLIT, double-buffered 8-bit bitmap, fonts built from the character ROM at one bit per pixel in XRAM, XRAM windows (96 KB of SID music) |
 | `desktop` | A GEOS-style desktop: icons, menus, overlapping windows (notes that type themselves, a photo, the palette, an About box) dragged with a mouse or joystick | a double-buffered 8-bit bitmap redrawn by 2D DMA copies and fills from XRAM (only what changed), VIC-II text in front, sprite pointer, XRAM window (the CPU writes text into the pictures), palette rotation |
 | `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; SID music as a register stream, written from an NMI), X8 no badlines where the build has it, a 16 MB REU |
+| `dume` | A first-person engine of its own for Doom-format maps, playing E1M1 of the free Freedoom data: textured walls with upper and lower parts, sector heights, flat-coloured floors and ceilings, light levels, joystick movement with collision; a fixed camera path is timed at three turbo speeds first | BSP walk on the 6502, subsectors by REU DMA from XRAM, per-column scaled copies from pre-shaded textures in XRAM and fills, records scattered into two descriptor lists in VRAM by 2D DMA, three 8-bit bitmaps and a start-of-frame IRQ flip; see `../notes/dume-issues.md` |
+
+## Dume: Freedoom data
+
+Dume needs Freedoom's `freedoom1.wad` (free, BSD-style licence, not in
+this repository): get it from https://freedoom.github.io/, put it in
+`freedoom/` (git-ignored) or set `DUME_WAD`; `DUME_MAP` picks the map
+(default E1M1, the only one tested; larger maps do not fit the 64 KB of
+C64 RAM). `../tools/dume_conv.py` converts the map, `../tools/dume_model.py`
+draws a view the engine's way (for checking it) and
+`../tools/dume_results.py` reads the benchmark the demo leaves at `$CF00`
+(from a dump, or from the C64U over REST). Joystick in port 2: up/down
+walk, left/right turn, fire with left/right steps sideways. Frame rates
+and the problems found are in `../notes/dume-issues.md`.
 
 ## Artwork
 

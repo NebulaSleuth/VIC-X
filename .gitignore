@@ -5,3 +5,4 @@ tests/hw/build/
 .claude/launch.json
 hdl/build/
 tools/sound/build/
+demos/freedoom/
