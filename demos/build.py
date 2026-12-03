@@ -562,7 +562,7 @@ def racer_tables(path):
     lo, hi = bytearray(), bytearray()
     for lv in range(-4, 5):
         for r in range(161):
-            v = -lv * min(4 * RACER_Q0, round(RACER_Q0 / max(r, 1)))
+            v = round(-lv * min(4 * RACER_Q0, RACER_Q0 / max(r, 1)))  # (rounded last: no steps of lv)
             lo.append(v & 255)
             hi.append((v >> 8) & 255)
     (BUILD / "racer_curves.bin").write_bytes(bytes(lo + hi))
