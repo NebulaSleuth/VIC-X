@@ -24,10 +24,12 @@
 ; a constant level (test bit, sustain 15) and voices 1 and 2 go through the
 ; filter, so all eight bits of $D418 (volume, filter modes, voice 3 off)
 ; move the output: the converter picks, for each 8-bit sample, the value
-; whose measured level is nearest.  Those levels differ between the 6581
-; and the 8580, so the clip has a stream and a SID setup for each; the
-; player tells the chips apart by voice 3's combined triangle and sawtooth
-; read back through $D41B, and shows which on the top row.
+; whose measured level is nearest.  Those levels differ between SIDs, so
+; the clip has a stream and a SID setup for VICE's 6581, its 8580 and the
+; C64U's emulated SID.  The player tells them apart with sid_probe.inc
+; (voice 3's combined waveforms read back through $D41B): the C64U by the
+; sums in the header, an 8580 by triangle plus sawtooth reaching bit 7;
+; the top row shows which.
 ;
 ; Where the build has CTRL bit 5 (X8, no badlines), the VIC-II's badlines
 ; are turned off below the text row each frame, so the NMI's timing does
@@ -75,9 +77,12 @@ H_SPF     = HWIN + 14
 H_PALFIRST = HWIN + 16
 H_PALCOUNT = HWIN + 17
 H_AUD8580 = HWIN + 18           ; the 8580's sound, 0 = the same as the 6581's
+H_AUDC64U = HWIN + 20           ; the C64U's emulated SID's sound, 0 = none
+H_PROBE   = HWIN + 22           ; the C64U's SID probe sums (sid_probe.inc), 8 bytes
 H_SID6581 = HWIN + $40          ; 25 SID registers for each model
 H_SID8580 = HWIN + $60
-SID_TEXT  = $0400 + 26          ; "SID 6581" or "SID 8580"
+H_SIDC64U = HWIN + $80
+SID_TEXT  = $0400 + 26          ; "SID 6581", "SID 8580" or "SID C64U"
 
 D_SRC   = $F0                   ; 3 bytes: descriptor 0's source...
 D_DST   = $F3                   ; 3 bytes
@@ -162,7 +167,7 @@ main:
         sta nframes + 1
         lda H_IDXPAGE
         sta idxpage
-        jsr sid_model                   ; the sound and SID setup for this chip
+        jsr sid_probe                   ; the sound and SID setup for this chip
         lda #<H_SID6581
         sta IPTR
         lda #>H_SID6581
@@ -171,10 +176,30 @@ main:
         sta audpage
         lda H_AUDPAGE + 1
         sta audpage + 1
-        ldx #$31                        ; "1"
-        lda sid8580
-        beq @sid_ok
-        ldx #$30                        ; "0"
+        ldx #sid_6581 - sid_labels
+        lda H_AUDC64U                   ; the C64U's SID, by its probe sums
+        ora H_AUDC64U + 1
+        beq @not_c64u
+        ldy #7
+:       lda probe_sum,y
+        cmp H_PROBE,y
+        bne @not_c64u
+        dey
+        bpl :-
+        ldx #sid_c64u - sid_labels
+        lda #<H_SIDC64U
+        sta IPTR
+        lda #>H_SIDC64U
+        sta IPTR + 1
+        lda H_AUDC64U
+        sta audpage
+        lda H_AUDC64U + 1
+        sta audpage + 1
+        jmp @sid_ok
+@not_c64u:
+        lda probe_max                   ; triangle + sawtooth: bit 7 only on an 8580
+        bpl @sid_ok
+        ldx #sid_8580 - sid_labels
         lda #<H_SID8580
         sta IPTR
         lda #>H_SID8580
@@ -187,12 +212,13 @@ main:
         lda H_AUD8580 + 1
         sta audpage + 1
 @sid_ok:
-        stx SID_TEXT + 7
-        ldx #6
-:       lda sid_label,x
-        sta SID_TEXT,x
-        dex
-        bpl :-
+        ldy #0                          ; "SID ...."
+:       lda sid_labels,x
+        sta SID_TEXT,y
+        inx
+        iny
+        cpy #8
+        bne :-
         ldy #$18                        ; the SID registers, while window 1 shows the header
 :       lda (IPTR),y
         sta sid_init,y
@@ -668,34 +694,12 @@ title:  .byte $06, $12, $01, $0D, $05, $20      ; "FRAME "
         .byte $20, $20, $20, $20, $2F           ; "nnnn/"
         .byte $20, $20, $20, $20, $20, $20
         .byte 0
-sid_label: .byte $13, $09, $04, $20, $36, $35, $38   ; "SID 658"
-; sid8580 = 1 on an 8580, 0 on a 6581: voice 3's triangle and sawtooth
-; together read back as their AND on a 6581 (small values, $3C in VICE),
-; nearly the sawtooth on an 8580 ($FC).
-sid_model:
-        lda #0
-        sta SID + $0E
-        sta sid8580
-        sta tmp
-        lda #$20                        ; a 2048-cycle period: 256 reads see all of it
-        sta SID + $0F
-        lda #$38                        ; triangle + sawtooth, test bit
-        sta SID + $12
-        lda #$30
-        sta SID + $12
-        ldy #0
-@rd:    lda SID + $1B
-        cmp tmp
-        bcc :+
-        sta tmp
-:       dey
-        bne @rd
-        lda #8
-        sta SID + $12
-        lda tmp
-        bpl :+
-        inc sid8580
-:       rts
+sid_labels:                                     ; "SID 6581", "SID 8580", "SID C64U"
+sid_6581: .byte $13, $09, $04, $20, $36, $35, $38, $31
+sid_8580: .byte $13, $09, $04, $20, $38, $35, $38, $30
+sid_c64u: .byte $13, $09, $04, $20, $03, $36, $34, $15
+
+.include "sid_probe.inc"
 
 msg_nolist:
         .byte "THIS BUILD OF VIC-X CANNOT RUN DMA", 13
@@ -708,7 +712,7 @@ msg_nodata:
 
 .bss
 tmp:     .res 1
-sid8580: .res 1
+probe_buf: .res 256
 sid_init: .res $19
 nobadl:  .res 1
 nframes: .res 2

@@ -35,7 +35,11 @@ XRAM layout (8 KB pages; window 1 reads the header and the index):
   ...      sound for the 6581, on a page boundary: one byte per sample for
            $D418, SPF samples per frame, then a page of silence
   ...      the same for the 8580 (header +18: its page)
-  $000040  the 6581's SID registers (25), $000060 the 8580's
+  ...      the same for the C64U's emulated SID (header +20: its page)
+  $000040  the 6581's SID registers (25), $000060 the 8580's, $000080
+           the C64U's; header +22: the C64U's SID probe sums (4 x 2 bytes,
+           see tools/sound/sid_probe.s); header +20 is 0 (no C64U stream
+           for the player) until they are measured
 
 The sound is resampled to 25 x SPF samples a second and played by an NMI
 every 126 cycles (PAL): SPF = 312 samples are exactly two PAL frames.
@@ -250,7 +254,7 @@ def encode_frame(cur, prev, mode, k):
 def build(frames, sounds, mode, nframes):
     """The XRAM image for the first nframes frames (a list of decode-buffer
     arrays) and the sound: (samples for $D418, 25 SID registers) for the
-    6581 and for the 8580.  Returns (image, stats)."""
+    6581, the 8580 and the C64U (MODELS).  Returns (image, stats)."""
     img = bytearray(PAGE)                           # header and palette
     idx_pages = (nframes * 4 + PAGE - 1) // PAGE
     index = bytearray(idx_pages * PAGE)
@@ -310,10 +314,16 @@ def build(frames, sounds, mode, nframes):
     hdr[14:16] = SPF.to_bytes(2, "little")
     hdr[16] = 16                                    # first palette entry to load
     hdr[17] = 240                                   # entries
-    hdr[18:20] = (audio_at[-1] // PAGE).to_bytes(2, "little")   # the 8580's sound
+    hdr[18:20] = (audio_at[1] // PAGE).to_bytes(2, "little")    # the 8580's sound
+    sums = probe_sums("c64u")
+    if sums and any(sums):                          # the player knows the C64U by them
+        hdr[20:22] = (audio_at[2] // PAGE).to_bytes(2, "little")
+        for k, v in enumerate(sums):
+            hdr[22 + 2 * k:24 + 2 * k] = v.to_bytes(2, "little")
     img[0:64] = hdr
     img[0x40:0x40 + 25] = sounds[0][1]               # SID registers, 6581
-    img[0x60:0x60 + 25] = sounds[-1][1]              # and 8580
+    img[0x60:0x60 + 25] = sounds[1][1]               # 8580
+    img[0x80:0x80 + 25] = sounds[2][1]               # C64U
     img[PALETTE:PALETTE + 1024] = mode.palette()
     stats.update(frames=nframes, bytes=len(img), audio_at=audio_at[0], audio=len(snd) * len(sounds))
     return bytes(img), stats
@@ -429,11 +439,23 @@ def quantise(y, levels):
     return out
 
 
+MODELS = ("6581", "8580", "c64u")
+
+
+def probe_sums(name):
+    """The SID probe's four readback sums for a machine (sid_probe.s), or
+    None when not measured."""
+    if not LEVELS.exists():
+        return None
+    return json.loads(LEVELS.read_text()).get("probe", {}).get(name)
+
+
 def sound_streams(x, rate, setup):
-    """(samples, SID registers) for the 6581 and the 8580."""
+    """(samples, SID registers) for each of MODELS: the 6581, the 8580
+    and the C64U's emulated SID."""
     y = resample(x, rate, FPS * SPF)
     out = []
-    for model in ("6581", "8580"):
+    for model in MODELS:
         lv = levels_for(setup, model)
         if lv is None and setup != "linear":
             raise SystemExit(f"no measured levels for {setup} on the {model}: run tools/sound/d418_calib.py")

@@ -87,7 +87,7 @@ standard interleave the fast loader still works, at half the speed.
 | `bullets` | D64 | 59 KB | 37 s | about 2.5 minutes |
 | `gallery` | D81 | 265 KB | 93 s | about 12 minutes |
 | `bigworld` | D81 | 511 KB | about 3.5 minutes | about 23 minutes |
-| `video` | D81 | 768 KB (the first 9.3 s of the clip) | about 5 minutes | about 35 minutes (estimated) |
+| `video` | D81 | 771 KB (the first 8.6 s of the clip) | about 5 minutes | about 35 minutes (estimated) |
 
 The times are from the demo starting to it running, including unpacking
 (1 MB for `bigworld`). `../tests/fastload_check.py` runs a demo from its
@@ -229,14 +229,24 @@ the REU, a demo says what is missing and stops.
   on a 6581 and 160 on an 8580 (largest gap 3% of the range, against 6.7%
   for the volume alone). `../tools/sound/d418_calib.py` measured them in
   VICE; the converter picks the nearest level for each 8-bit sample and
-  carries the error to the next. The clip has a stream for each chip, and
-  the player tells them apart by voice 3's triangle-and-sawtooth readback
-  (`SID 6581` or `SID 8580` on the top row). Recorded from VICE and
-  compared with the soundtrack (40 Hz to 3.5 kHz), the noise is 26 dB below
-  the music on a 6581 and 20 dB on an 8580, against 14.5 dB for plain
-  4-bit volume samples; on a 6581 it is also four times as loud. The
-  levels are VICE's reSID ones: a real SID or an FPGA one will differ, and
-  should be measured from a recording of its output. The
+  carries the error to the next. Recorded from VICE and compared with the
+  soundtrack (40 Hz to 3.5 kHz), the noise is 26 dB below the music on a
+  6581 and 20 dB on an 8580, against 14.5 dB for plain 4-bit volume
+  samples; on a 6581 it is also four times as loud.
+
+  The levels depend on the SID: the C64U's emulated SID is exactly linear
+  in each row of `$D418` values, where VICE's 6581 bends them, and the two
+  differ by up to 18% of the range, which on the C64U turned the VICE-made
+  sound into static (13 dB, worse than the volume alone). So the clip has
+  three streams: VICE's 6581, VICE's 8580 and the C64U's, measured from the
+  C64U's audio stream with `../tools/sound/d418_board.py` (25 dB there).
+  The player tells the SIDs apart at the start with `lib/sid_probe.inc`:
+  voice 3's readback for the four combined waveforms, read cycle-exactly
+  with the screen and sprites off; the C64U is known by its sums
+  (`../tools/sound/sid_probe.s` measures them), otherwise triangle plus
+  sawtooth reaching bit 7 means an 8580. The top row shows `SID 6581`,
+  `SID 8580` or `SID C64U`. Until the C64U's sums are in
+  `d418_levels.json` the clip leaves its stream out of the choice. The
   pictures are timed by the sound, so they cannot drift apart; on NTSC (131
   cycles a sample) the clip runs at the same speed and frames last two or
   three NTSC frames (the readout shows 24). Where the build has X8, CTRL
@@ -245,8 +255,8 @@ the REU, a demo says what is missing and stops.
 
   Bandwidth (lores8, the 48-second clip): 4691 bytes a frame on average in
   XRAM (3549 bytes of pixels and 36 descriptors of 32 bytes; a whole frame
-  is 16000), 117 KB a second of pictures and 7.6 KB of sound for each
-  chip, 6.4 MB in all, so 16 MB holds about 125 seconds. The DMA moves about 38 KB a frame
+  is 16000), 117 KB a second of pictures and 7.6 KB of sound for each of
+  the three SIDs, 6.8 MB in all, so 16 MB holds about 118 seconds. The DMA moves about 38 KB a frame
   (the list twice, the changed pixels, and 32000 bytes doubling the
   picture): 4700 cycles at VICE's 8 bytes a cycle, 12% of a video frame
   (24% of a PAL frame). CPU: the NMI takes 39 of every 126 cycles (31%);
@@ -255,8 +265,8 @@ the REU, a demo says what is missing and stops.
   demo needs DMA lists in VRAM (CAP_BLIT bit 4) and a 16 MB REU
   (`-reusize 16384`; on a MiSTer or an Ultimate, REU size 16 MB).
 
-  The disk: 6.4 MB of data does not fit a floppy. The D81 holds the first
-  232 frames (9.3 s, 1.2 MB unpacked, 768 KB packed: the disk is full),
+  The disk: 6.8 MB of data does not fit a floppy. The D81 holds the first
+  214 frames (8.6 s, 1.2 MB unpacked, 771 KB packed: the disk is full),
   which loop with their own sound; the fast loader takes about 5 minutes
   for them in VICE. On an Ultimate the demo loads the whole `video.reu`
   (16 MB) from USB instead, and the MiSTer launcher (`video.mgl`) preloads

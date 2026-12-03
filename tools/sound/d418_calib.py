@@ -75,7 +75,7 @@ def record(setup, model, tmp):
     mode = Black()
     frames = [np.full((mode.rows, mode.cols), 16, dtype=np.uint8)] * nf
     regs = vx.SID_SETUPS[setup]
-    img, _ = vx.build(frames, [(s, regs), (s, regs)], mode, nf)
+    img, _ = vx.build(frames, [(s, regs)] * len(vx.MODELS), mode, nf)
     reu = bytearray((BUILD / "video.reu").read_bytes())
     sig = reu[-16:]
     reu[:] = bytes(len(reu))
