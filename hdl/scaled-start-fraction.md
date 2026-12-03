@@ -3,7 +3,7 @@
 Status (2026-12-03): in `main` (`vicx.vhd`, CAP_BLIT generic bit 6, its
 testbench and conformance test `t36_fraction`); in the VICE fork's `vicx`
 (all 44 conformance runs pass, t36 included); in TRX64-VIC-X `c64vicx`
-and its release 1.1.0 (`eth` and `wifi`); in the MiSTer core's `vicx`
+and its release 0.1.2 (`eth` and `wifi`); in the MiSTer core's `vicx`
 (CAP_BLIT `$5F`, installed as `C64X_20261203.rbf`). The spec page is
 published on the website. Not yet in `v2` or the VICE fork's `vicx-v2`.
 
