@@ -80,7 +80,9 @@ Each: what was expected, what happened, how to see it, and whose it is.
   098319b17). Dume writes the Y fraction when the bit is set: on that VICE
   build its records match the model's (`--fraction`) and the near-wall
   view of the camera path draws straight texture lines where the v1 build
-  zig-zags. The TRX64 port and the spec page still need it.
+  zig-zags. TRX64 port: branch `vicx-scaled-fraction` (8003489, 8899a40,
+  0a79eb0). On the C64U, CAP_BLIT reads $5F, t04 and t34-t36 pass, Dume
+  turns the fractions on, and near walls looked straight on the screen.
 
 ### 2. Scaled copy cannot wrap the source (spec)
 - Expected: a 128-texel texture repeated down a 300-unit wall.
@@ -206,7 +208,7 @@ Each: what was expected, what happened, how to see it, and whose it is.
 
 1. The v2 maths unit: products and quotients are most of the 6502's work
    (log/exp tables alone are over a quarter of it).
-2. The scaled copy: start fractions (under way), a source modulo, a remap
+2. The scaled copy: start fractions (done on branches), a source modulo, a remap
    table, an unmasked mode.
 3. A pending layer base, list chaining or a DMA queue, and more register
    descriptors.
