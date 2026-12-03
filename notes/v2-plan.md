@@ -271,6 +271,7 @@ MiSTer build has to be checked for timing and fit at every step: it is at
 | 8 | X8 no-badlines bit | Changes CPU timing, so the widest regression run (stock-compat and all t-tests). Moved ahead of the BASIC install on 2026-11-28 |
 | 9 | BASIC install by the host (section 1.4) | Needs VIC-X BASIC to exist; no chip change |
 | 10 | Kawari front-end | Built on everything above (basic-extension.md section 12.4) |
+| 11 | VX80, the 80-column editor (software, `vx80/`); Kawari's own 80-column driver, tests and demos on the MiSTer | Uses X1, X3, X4, X7 and X8; added 2026-12-02 |
 
 ## 3. Tests
 
@@ -317,6 +318,7 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 9 X5 | done; t43, t04 and t36 updated (CAP_FEAT2 $7F, CAP_BLIT $3F) | done: the DMA byte loop steps x in pixels for PIXCOPY/PIXFILL, a second 8-byte cache holds the destination block, descriptors and list entries load bytes 0-30 (HAS_PIX); tb_vicx_dma checks every depth and operation, overlap, mirror, backwards, the wrap, lists and a copy with a layer on, with and without X5 | CAP_FEAT2 `$7F`; fits (90% ALMs, 486 RAM blocks), timing met (0.079 ns HDMI, 0.883 ns clk64, 3.032 ns clk_sys); t43 passes on the MiSTer |
 | 10 X8 | done; t44 new, t04 and t36 updated (CAP_FEAT2 $FF) | done: CTRL bit 5 latched per line and out to the VIC-II as `vic_nobadl` (HAS_NOBADL); tb_vicx_v2 checks the readback, the per-line latch, the lock and reset, with and without X8 | CAP_FEAT2 `$FF`; the VIC-II gates its badline and draws its graphics as `$D021` background; fits (90% ALMs, 486 RAM blocks), timing met with seed 1 (0.383 ns HDMI, 0.990 ns clk64, 3.713 ns clk_sys; seeds 7 and 8 miss HDMI in `ascal` by 0.1 ns); t44, t04, t36 pass on the MiSTer |
 | 11 Kawari | done; k01-k07 new, t04 and t36 updated (CAP_FEAT $DF); `tests/run-kawari.py` runs Kawari's regtest, mathtest (2 expected failures from its own 16-bit constants), copyfill and dma, and checks pixels of its 80-column driver and four demos; the text swap bit added to X3 | done: the front-end in `vicx` (HAS_KAWARI, needs X7): decode, 256-byte overlay, one waiting operation, layer 0 set up on hires lines, `vic_hidegfx` split from `vic_nobadl`; tb_vicx_kawari follows k01-k07, the other testbenches run with it built but locked | CAP_FEAT `$5F`; `$D019/$D01A` bit 4 merged in the core, VIC-II `hidegfx` input; fits (92% ALMs, 487 RAM blocks), timing met (0.358 ns HDMI, 0.589 ns clk64, 2.445 ns clk_sys); k01-k07 pass on the MiSTer (k04 by its pixels), and t01, t03-t05, t07, t08, t29, t36-t44 still do |
+| VX80 | done (software): `vx80/`, b20-b22 in `tests/run-basic.py` (`# PRG: vx80`); Kawari's 80-column driver showed lost fills on the MiSTer, fixed by holding the CPU and keeping IDX bytes written during an operation (section 8.5), in VICE too (it ends the running operation instead of holding) | the CPU hold (`kw_hold` into `cpu_halt`); tb_vicx_kawari checks three fills back to back; IDX bytes written during an operation kept at its end (`kw_iw`), checked too | CPU hold and IDX rule built with SEED 2 (92% ALMs, 488 RAM blocks; 0.443 ns HDMI, 0.754 ns clk64, 3.457 ns clk_sys); VX80's `tests/hw/vx80_check.s` passes; Kawari's regtest, mathtest, copyfill and dma pass, and its 80-column driver, ball, grogu, horse and split run (`tests/hw/run_kawari_mister.py`) |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
 of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2
@@ -596,7 +598,18 @@ operation through the DMA engine:
   with the last one waits for it, with the registers as they were when
   `$D03B` was written; the IDX registers read 0 when the last one ends. A
   Kawari fills 80 bytes in 3 cycles, and the 80-column driver starts its
-  second fill straight after the first without polling.
+  second fill straight after the first without polling. One more started
+  while one waits holds the CPU (on its next read, so the registers can't
+  change) until the waiting one starts, then waits in its place (added
+  2026-12-02: on the MiSTer, where DMA is slower while layers fetch, the
+  driver's screen clear started a third fill while one waited, and it
+  replaced the waiting one). VICE, which moves the data at once, ends the
+  running one instead.
+- **IDX written while it runs.** The end of an operation clears only the
+  IDX bytes the CPU has not written since that operation started (added
+  2026-12-02: the 80-column driver writes the next fill's length before a
+  Kawari would have finished the last fill, so on the MiSTer the end
+  wiped it and the next fill was empty).
 - **Speed and the CPU.** The engine's own rate (VICE counts Kawari's 32
   bytes a cycle for fills). Transfers that touch C64
   RAM hold the CPU, as VIC-X DMA always does; a Kawari uses idle VIC-II

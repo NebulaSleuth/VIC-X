@@ -29,6 +29,11 @@ characters.  Directives are lines starting with #:
     # THEN: <line>                  typed after RUN, so it runs at READY once
                                     the program stops (with an error, say);
                                     "goto 500" keeps the variables
+    # PRG: vx80                     autostart VX80 (vx80/build/vx80.prg)
+                                    instead of VIC-X BASIC's PRG, so the
+                                    program is typed into VX80's 80-column
+                                    editor; with -vicxbasic VIC-X BASIC is
+                                    there too
 
 Usage:  python run-basic.py [options] [test-name-substring ...]
 """
@@ -49,14 +54,21 @@ spec.loader.exec_module(rt)
 sys.path.insert(0, str(REPO / "basic"))
 import build as vxbuild  # noqa: E402
 
+spec = importlib.util.spec_from_file_location("vx80build", REPO / "vx80" / "build.py")
+vx80build = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vx80build)
+
 
 def parse(path):
     """Directives (as run-tests.parse_test, with # comments) and the program."""
-    lines, header, after, files = [], [], [], []
+    lines, header, after, files, prg = [], [], [], [], None
     for line in path.read_text(encoding="utf-8").splitlines():
         m = re.match(r"#\s*THEN:\s*(.*?)\s*$", line)
         f = re.match(r"#\s*FILE:\s*(\S+)\s+(\d+)\s*$", line)
-        if m:
+        g = re.match(r"#\s*PRG:\s*(\S+)\s*$", line)
+        if g:
+            prg = g.group(1)
+        elif m:
             after.append(m.group(1))
         elif f:
             files.append((f.group(1), int(f.group(2))))
@@ -70,7 +82,7 @@ def parse(path):
     tmp.write_text("\n".join(header) + "\n", encoding="utf-8")
     runs, _ = rt.parse_test(tmp)
     tmp.unlink()
-    return runs, lines, after, files
+    return runs, lines, after, files, prg
 
 
 def main():
@@ -89,6 +101,7 @@ def main():
     env = dict(rt.os.environ)
     env["PATH"] = opts.dlldir + rt.os.pathsep + env.get("PATH", "")
     prg = vxbuild.build(quiet=True)
+    prgs = {"vx80": vx80build.build(quiet=True)}
 
     tests = sorted((HERE / "basic").glob("b[0-9][0-9]_*.bas"))
     if opts.filters:
@@ -96,7 +109,7 @@ def main():
 
     total = failed = 0
     for src in tests:
-        runs, lines, after, files = parse(src)
+        runs, lines, after, files, which = parse(src)
         for name, n in files:
             (outdir / name).write_bytes(bytes([0x00, 0x10]) + bytes(i % 251 for i in range(n)))
         keys = "\\n".join(lines + ["run"] + after) + "\\n"
@@ -112,7 +125,9 @@ def main():
                       "-busdevice8", "-fs8", str(outdir)]
                    + [a.replace("{basic}", str(prg.parent)) for a in run["args"]]
                    + ["-keybuf", keys])
-            if "-vicxbasic" not in run["args"]:
+            if which:
+                cmd += ["-autostart", str(prgs[which])]
+            elif "-vicxbasic" not in run["args"]:
                 cmd += ["-autostart", str(prg)]
             try:
                 p = subprocess.run(cmd, env=env, capture_output=True, text=True,

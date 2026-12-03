@@ -909,6 +909,39 @@ begin
             peekv(16#5000#, 0, "k06 later registers unused");
             check(kw_irqf_o = '1', "k06 $D019 bit 4 after two");
             wr(16#D019#, 16#10#);
+            -- three back to back (the 80-column driver clearing rows): the
+            -- third finds one waiting, so the CPU is held until that one goes
+            if KW then
+                seta(16#8000#); setb(16#0044#); len(16#8000#);
+                wr(A_VAL, 4);
+                seta(16#8000#); setb(16#0055#); len(16#40#);
+                wr(A_VAL, 4);
+                seta(16#8040#); setb(16#0066#); len(16#40#);
+                wr(A_VAL, 4, 1);
+                wait for 1 ns;
+                check(cpu_halt = '1', "k06 third start: the CPU held");
+                wait until cpu_halt = '0';
+                wait until rising_edge(clk);
+                waitdone("k06 three fills");
+                peekv(16#8000#, 16#55#, "k06 second of three, first byte");
+                peekv(16#803F#, 16#55#, "k06 second of three, last byte");
+                peekv(16#8040#, 16#66#, "k06 third of three, first byte");
+                peekv(16#807F#, 16#66#, "k06 third of three, last byte");
+                peekv(16#8080#, 16#44#, "k06 first of three after them");
+                peekv(16#FFFF#, 16#44#, "k06 first of three, last byte");
+                wr(16#D019#, 16#10#);
+                -- the next fill's length written while one runs: its end
+                -- clears only IDX B, which was not written
+                seta(16#8000#); setb(16#0077#); len(16#8000#);
+                wr(A_VAL, 4);
+                wr(IDX_A, 80);
+                check(kw_irqf_o = '0', "k06 IDX written while the fill runs");
+                wait until kw_irqf_o = '1';
+                wait until rising_edge(clk);
+                expect(IDX_A, 80, "k06 IDX A written during the fill, kept");
+                expect(IDX_B, 0, "k06 IDX B cleared at its end");
+                wr(16#D019#, 16#10#);
+            end if;
             -- copy forwards, then backwards overlapping
             seta(16#2101#); setb(16#2000#); len(4);
             wr(A_VAL, 1);

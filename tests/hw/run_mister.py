@@ -72,8 +72,12 @@ def source(name):
 def assemble(name):
     OUT.mkdir(parents=True, exist_ok=True)
     obj, prg = OUT / f"{name}.o", OUT / f"{name}.prg"
+    if "vx80.bin" in source(name).read_text():
+        # a check of VX80 takes its image from vx80/build
+        subprocess.run([sys.executable, str(REPO / "vx80" / "build.py")], check=True)
     subprocess.run([str(CC65 / "ca65"), "-D", "HW_RESULT",
                     "-I", str(REPO / "include"), "-I", str(TESTS / "lib"),
+                    "--bin-include-dir", str(REPO / "vx80" / "build"),
                     "-o", str(obj), str(source(name))], check=True)
     subprocess.run([str(CC65 / "ld65"), "-C", str(TESTS / "lib" / "test.cfg"),
                     "-o", str(prg), str(obj)], check=True)
@@ -141,6 +145,29 @@ def verdict(rgb):
     return "?"
 
 
+def launch(host, prg, local, wait):
+    """Copy prg to the MiSTer, start it in a freshly loaded C64X core by an
+    MGL, and after `wait' seconds take a screenshot and copy it to `local'.
+    Returns `local', or None if no screenshot appeared."""
+    scp(str(prg), f"root@{host}:{REMOTE_DIR}/{prg.name}")
+    mgl = ('<mistergamedescription><rbf>_Computer/C64X</rbf>'
+           f'<file delay="2" type="f" index="1" path="vicx-tests/{prg.name}"/>'
+           '</mistergamedescription>')
+    ssh(host, f"printf '%s' '{mgl}' > {MGL}; "
+              f"echo 'load_core {MGL}' > /dev/MiSTer_cmd")
+    time.sleep(wait)
+    before = set(ssh(host, f"ls {SHOTS}").split())
+    ssh(host, "echo screenshot > /dev/MiSTer_cmd")
+    for _ in range(20):
+        time.sleep(0.5)
+        new = set(ssh(host, f"ls {SHOTS}").split()) - before
+        if new:
+            time.sleep(0.5)
+            scp(f"root@{host}:{SHOTS}/{sorted(new)[-1]}", str(local))
+            return local
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--host", default="192.168.1.73")
@@ -160,30 +187,11 @@ def main():
     ssh(args.host, f"mkdir -p {REMOTE_DIR} {SHOTS}")
     results = []
     for name in names:
-        prg = assemble(name)
-        scp(str(prg), f"root@{args.host}:{REMOTE_DIR}/{prg.name}")
-        mgl = ('<mistergamedescription><rbf>_Computer/C64X</rbf>'
-               f'<file delay="2" type="f" index="1" path="vicx-tests/{prg.name}"/>'
-               '</mistergamedescription>')
-        ssh(args.host, f"printf '%s' '{mgl}' > {MGL}; "
-                       f"echo 'load_core {MGL}' > /dev/MiSTer_cmd")
-        time.sleep(args.wait)
-        before = set(ssh(args.host, f"ls {SHOTS}").split())
-        ssh(args.host, "echo screenshot > /dev/MiSTer_cmd")
-        shot = None
-        for _ in range(20):
-            time.sleep(0.5)
-            new = set(ssh(args.host, f"ls {SHOTS}").split()) - before
-            if new:
-                shot = sorted(new)[-1]
-                break
-        if shot is None:
+        local = launch(args.host, assemble(name), OUT / f"{name}.png", args.wait)
+        if local is None:
             results.append((name, "no screenshot", None))
             print(f"??    {name}: no screenshot")
             continue
-        time.sleep(0.5)
-        local = OUT / f"{name}.png"
-        scp(f"root@{args.host}:{SHOTS}/{shot}", str(local))
         v = verdict(png_border(local))
         bad = check_pixels(name, local) if v == "pass" else []
         if bad:

@@ -16,7 +16,7 @@ checked in GHDL against the same behaviour as the VICE fork.
 | `tb/tb_vicx_wide.vhd` | the wide window: edges per line and per frame, border pixels as background, sprites and layers from the widened corner |
 | `tb/tb_vicx_dma.vhd` | DMA engine testbench: each transfer also run on a reference that follows VICE's `dma_run`, memories compared; also the XRAM window decode |
 | `tb/tb_vicx_v2.vhd` | v2: capabilities, port offsets (X7), the maths unit (X6), CTRL bit 5 and `vic_nobadl` (X8) |
-| `tb/tb_vicx_kawari.vhd` | v2 step 10, the Kawari front-end (CAP_FEAT bit 6), after conformance tests k01-k07: the key and decode, ports, IDX and the overlay, the maths layout, bitmap and text lines captured off `rgb_out`, the palette mapping, `vic_hidegfx`, DMA with the queue and done report, the IRQ bits, the blit; with `-gKW=false` the build without it |
+| `tb/tb_vicx_kawari.vhd` | v2 step 10, the Kawari front-end (CAP_FEAT bit 6), after conformance tests k01-k07: the key and decode, ports, IDX and the overlay, the maths layout, bitmap and text lines captured off `rgb_out`, the palette mapping, `vic_hidegfx`, DMA with the queue and done report, the CPU held for a third start back to back, IDX written during an operation kept at its end, the IRQ bits, the blit; with `-gKW=false` the build without it |
 | `run_sim.sh` | analyse, elaborate and run every testbench in `tb/`; steps 1 and 2 also with external VRAM; the Kawari testbench with and without the front-end, and the v2, DMA, step 2 and wide-window testbenches again with it built (`-gKW=true`) |
 | `sdram-vram-plan.md` | VRAM in the MiSTer's SDRAM: design, bandwidth, status |
 | `synth_xc7.sh` | Artix-7 (xc7) resource count for each block with GHDL + Yosys (see "On Artix-7" below) |

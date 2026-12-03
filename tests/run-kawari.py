@@ -84,11 +84,13 @@ def cl65(cc65, *args):
     subprocess.run([str(Path(cc65) / "cl65")] + [str(a) for a in args], check=True)
 
 
-def build_self(name, cc65):
-    tdir, calls, _, _ = SELF[name]
+def build_self(name, cc65, hw=False):
+    """Build one self-checking program; with hw, for hardware (kmain.c's
+    KW_HW: keys from the keyboard buffer, the result in the border)."""
+    tdir, calls, _, expect = SELF[name]
     util = KAWARI / "util"
     src = util / "tests" / tdir
-    out = OUT / name
+    out = OUT / "hw" / name if hw else OUT / name
     out.mkdir(parents=True, exist_ok=True)
     (out / "kt_list.h").write_text("".join(f"    T({c});\n" for c in calls))
     inc = ["--include-dir", util / "include", "--include-dir", src, "--include-dir", out]
@@ -104,7 +106,8 @@ def build_self(name, cc65):
         cl65(cc65, *inc, "-o", o, "-c", f)
         objs.append(o)
     o = out / "kmain.o"
-    cl65(cc65, *inc, "-o", o, "-c", HERE / "kawari" / "kmain.c")
+    hwdef = ["-D", "KW_HW", "-D", f"KW_EXPECT={expect}"] if hw else []
+    cl65(cc65, *inc, *hwdef, "-o", o, "-c", HERE / "kawari" / "kmain.c")
     objs.append(o)
     prg = out / f"{name}.prg"
     cl65(cc65, "-o", prg, *objs)
@@ -128,6 +131,18 @@ def build_visual(name):
     petcat = os.environ.get("VICX_PETCAT") or shutil.which("petcat") or "petcat"
     subprocess.run([petcat, "-w2", "-o", str(lprg), "--", str(bas)], check=True)
     return lprg
+
+
+def build_80col_hw(cc65):
+    """The 80-column driver and a line printed through it, in one program
+    (tests/kawari/k80hw.s), for hardware with no drive holding the driver."""
+    build_visual("80col")
+    out = OUT / "hw"
+    out.mkdir(parents=True, exist_ok=True)
+    prg = out / "80col.prg"
+    cl65(cc65, "-t", "c64", "-C", "c64-asm.cfg", "-u", "__EXEHDR__",
+         "--bin-include-dir", OUT, "-o", prg, HERE / "kawari" / "k80hw.s")
+    return prg
 
 
 def run(prg, x64sc, data, env, cycles, keys, shot):

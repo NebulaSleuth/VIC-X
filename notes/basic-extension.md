@@ -592,9 +592,12 @@ the FPGA nothing. It is delivered the same opt-in ways as VIC-X BASIC.
 
 ### 13.3 Where it lives
 
-VIC-X BASIC already fills $C000-$CEFF, so VX80 goes at **$9000-$9FFF**. The
-installer lowers the top of BASIC (MEMSIZ, $0037-$0038) by 4 KB, which
-leaves 34,815 bytes for BASIC. Both can then be installed together.
+VIC-X BASIC fills $C000-$CEFF and $9800-$9FFF, so VX80 goes at
+**$9000-$97FF** (decided 2026-12-02, built in `vx80/`: 1,973 bytes with
+its variables). The installer lowers the top of BASIC (MEMSIZ,
+$0037-$0038) to $9000, which leaves 34,815 bytes for BASIC, with or
+without VIC-X BASIC. Both can then be installed together. Its screen is in
+the top 8 KB of VRAM, $1E000-$1FFFF; `vx80/README.md` has the details.
 Kawari's own editor at $C800 cannot run alongside VIC-X BASIC, but it only
 runs in Kawari mode, where VIC-X BASIC is locked out anyway.
 
@@ -828,9 +831,9 @@ Section 12 (Kawari compatibility):
 
 Section 13 (80-column editor):
 
-15. VX80 at $9000 with BASIC lowered by 4 KB, or somewhere else? VIC-X
-    BASIC now takes $9800-$9FFF, so with both, VX80 would sit at
-    $8800-$97FF and BASIC would end at $8800.
+15. ~~VX80 at $9000 with BASIC lowered by 4 KB, or somewhere else?~~
+    Decided 2026-12-02: $9000-$97FF, 2 KB, so BASIC ends at $9000 with or
+    without VIC-X BASIC (section 13.3).
 
 Section 14 (cartridge):
 

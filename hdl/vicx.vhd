@@ -179,13 +179,15 @@
 --   $D018 (bit 1, the case) and $D021, itself, and ORs flag and enable
 --   into irq.
 --   A $D03B write with both port functions 3 is an operation for the DMA
---   engine: its registers are kept (one waiting at most) and made into a
+--   engine: its registers are kept (one waiting at most: a start while one
+--   waits holds the CPU through cpu_halt until that one goes) and made into a
 --   descriptor in slot 4 when the engine is free (VICE's kw_dma): copy and
 --   copy backwards, fill, C64 RAM in vic_bank to VRAM and back, a copy into
 --   the overlay (bytes landing in $40-$7F to the palette, scaled; the rest
 --   skipped), and the blit as a PIXCOPY at the mode's depth (32 keeps its
 --   source).  When it ends $D019 bit 4 is set and, unless another waits,
---   IDX A/B read 0 (after a blit, port B's high byte).
+--   IDX A/B read 0 (after a blit, port B's high byte), but not a byte the
+--   CPU wrote while it ran (kw_iw).
 --   Kawari mode, from the first unlock until reset or a VIC-X unlock after
 --   a relock: VIC-II colours go through palette entries 0-15, no wide
 --   window; a line with VIDEO_MODE1 bit 4 is drawn by layer 0 with a setup
@@ -389,6 +391,9 @@ architecture rtl of vicx is
     signal kq_fl      : std_logic_vector(7 downto 0) := (others => '0');   -- $D02F (blit flags)
     signal kq_bank    : std_logic_vector(1 downto 0) := "00";
     signal kq_m       : std_logic_vector(2 downto 0) := "000";             -- VIDEO_MODE1 bits 5-7
+    signal kw_hold    : std_logic := '0';      -- a start while one waits: the CPU held until it goes
+    signal kh_op      : std_logic_vector(7 downto 0) := x"00";             -- that start's code
+    signal kw_iw      : std_logic_vector(1 downto 0) := "00";  -- IDX A/B written since the last start
     signal dm_kw      : std_logic := '0';                  -- the engine runs a Kawari operation
     signal dm_kblit   : std_logic := '0';                  -- ... a blit
     signal dm_ovl     : std_logic := '0';                  -- ... into the overlay's palette
@@ -1004,7 +1009,7 @@ begin
     vx_miss  <= miss_r;
     lay_late <= late_r;
     vic_nobadl <= line_ctrl(5);
-    cpu_halt <= dm_c64;
+    cpu_halt <= dm_c64 or kw_hold;
 
     -- XRAM windows: W0 and W1, each in one of the slots $2000, $4000,
     -- $6000, $8000, $A000 or $E000 (codes 0-5) when bit 7 of its slot
@@ -1552,6 +1557,32 @@ begin
     end process;
 
     main : process (clk)
+        -- (Kawari) an operation waits for the DMA engine, one deep, from the
+        -- registers as they are now; op is the code written to $D03B
+        procedure kq_load (op : std_logic_vector(7 downto 0)) is
+        begin
+            kq_v <= '1';
+            kw_iw <= "00";
+            case op is
+                when x"01"  => kq_op <= "001";
+                when x"02"  => kq_op <= "010";
+                when x"04"  => kq_op <= "011";
+                when x"08"  => kq_op <= "100";
+                when x"10"  => kq_op <= "101";
+                when others => kq_op <= "110";
+            end case;
+            if op(7 downto 2) = "000000" then
+                kq_ovl <= kw_fl(5);
+            else
+                kq_ovl <= '0';
+            end if;
+            kq_a    <= port_addr(0)(15 downto 0);
+            kq_b    <= port_addr(1)(15 downto 0);
+            kq_len  <= port_ofs(1) & port_ofs(0);
+            kq_fl   <= kw_ops(0);
+            kq_bank <= vic_bank;
+            kq_m    <= kw_m1(7 downto 5);
+        end procedure;
         variable off     : natural range 0 to 255;
         variable p       : natural range 0 to 1;
         variable vq      : natural range 0 to 3;   -- block copy a port read uses
@@ -1560,6 +1591,7 @@ begin
         variable pi      : natural range 0 to PAL_LO_SZ - 1;
         variable pend_v  : std_logic;
         variable pw_v    : boolean;                -- this clock's palette store
+        variable kiw     : std_logic_vector(1 downto 0);  -- (Kawari) IDX A/B written this clock
         variable pw_a    : unsigned(5 downto 0);
         variable pw_d    : std_logic_vector(7 downto 0);
         variable pc_go   : boolean;                -- the stock copy starts
@@ -1943,6 +1975,7 @@ begin
 
             pend_v := pal_pend;
             pw_v   := false;
+            kiw    := "00";
             pc_go  := false;
 
             -- (Kawari) what it hears of the VIC-II's registers: $D019/$D01A
@@ -2008,6 +2041,8 @@ begin
                                     end if;
                                 when 16#35# | 16#36# =>         -- IDX A/B: the port offsets
                                     port_ofs(off - 16#35#) <= unsigned(cpu_din);
+                                    kw_iw(off - 16#35#) <= '1';
+                                    kiw(off - 16#35#) := '1';
                                 when 16#37# => kw_m1 <= cpu_din;
                                 when 16#38# => kw_m2 <= cpu_din;
                                 when 16#39# | 16#3C# =>
@@ -2033,27 +2068,16 @@ begin
                                                    kw_m1(7 downto 5) /= "100" then
                                                     null;       -- a blit in no blit mode, while busy: dropped
                                                 elsif HAS_DMA then
-                                                    -- it waits here for the engine (one deep)
-                                                    kq_v    <= '1';
-                                                    case cpu_din is
-                                                        when x"01"  => kq_op <= "001";
-                                                        when x"02"  => kq_op <= "010";
-                                                        when x"04"  => kq_op <= "011";
-                                                        when x"08"  => kq_op <= "100";
-                                                        when x"10"  => kq_op <= "101";
-                                                        when others => kq_op <= "110";
-                                                    end case;
-                                                    if cpu_din(7 downto 2) = "000000" then
-                                                        kq_ovl <= kw_fl(5);
+                                                    if kq_v = '1' then
+                                                        -- one waits already: the CPU is held
+                                                        -- (at its next read, so nothing it
+                                                        -- writes changes) until that one goes
+                                                        -- to the engine, then this one waits
+                                                        kw_hold <= '1';
+                                                        kh_op   <= cpu_din;
                                                     else
-                                                        kq_ovl <= '0';
+                                                        kq_load(cpu_din);  -- it waits for the engine
                                                     end if;
-                                                    kq_a    <= port_addr(0)(15 downto 0);
-                                                    kq_b    <= port_addr(1)(15 downto 0);
-                                                    kq_len  <= port_ofs(1) & port_ofs(0);
-                                                    kq_fl   <= kw_ops(0);
-                                                    kq_bank <= vic_bank;
-                                                    kq_m    <= kw_m1(7 downto 5);
                                                 else
                                                     -- no DMA engine: done at once
                                                     kw_irqf <= '1';
@@ -2427,6 +2451,11 @@ begin
                 dsrcv := false;
                 dskip := false;
                 dval := x"FF";
+                -- (Kawari) a held start waits once the one before it has gone
+                if HAS_KAWARI and kw_hold = '1' and kq_v = '0' then
+                    kq_load(kh_op);
+                    kw_hold <= '0';
+                end if;
                 case dm_st is
                     when DM_IDLE =>
                         -- (Kawari) the operation waiting, as a descriptor in
@@ -2919,10 +2948,18 @@ begin
                             dm_ovl  <= '0';
                             kw_irqf <= '1';
                             if kq_v = '0' then
+                                -- (not a byte the CPU has written since the
+                                -- operation started: the 80-column driver
+                                -- sets the next fill's length before a
+                                -- Kawari would have finished this one)
                                 if dm_kblit = '1' then
                                     port_addr(1)(15 downto 8) <= (others => '0');
                                 else
-                                    port_ofs <= (others => (others => '0'));
+                                    for i in 0 to 1 loop
+                                        if kw_iw(i) = '0' and kiw(i) = '0' then
+                                            port_ofs(i) <= (others => '0');
+                                        end if;
+                                    end loop;
                                 end if;
                             end if;
                             dm_st <= DM_IDLE;
@@ -3348,6 +3385,8 @@ begin
                 kb_y      <= (others => '0');
                 kb_st     <= (others => '0');
                 kq_v      <= '0';
+                kw_hold   <= '0';
+                kw_iw     <= "00";
                 dm_kw     <= '0';
                 dm_ovl    <= '0';
                 l_set     <= (others => (others => '0'));
