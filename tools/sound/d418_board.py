@@ -29,8 +29,7 @@ stream; the VIC-X core has none, so run the machine's plain C64 core):
       the signal-to-noise ratio of A and B against the clip (40 Hz to
       3.5 kHz).
 
-The player then has to recognise the machine: sid_probe.s measures its
-SID readback sums, which go into d418_levels.json under probe -> MODEL.
+The video demo's videoc64u build plays the stream for the c64u levels.
 """
 
 import argparse

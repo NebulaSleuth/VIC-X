@@ -26,10 +26,11 @@
 ; move the output: the converter picks, for each 8-bit sample, the value
 ; whose measured level is nearest.  Those levels differ between SIDs, so
 ; the clip has a stream and a SID setup for VICE's 6581, its 8580 and the
-; C64U's emulated SID.  The player tells them apart with sid_probe.inc
-; (voice 3's combined waveforms read back through $D41B): the C64U by the
-; sums in the header, an 8580 by triangle plus sawtooth reaching bit 7;
-; the top row shows which.
+; C64U's emulated SID.  This program is two builds: video picks the 6581's
+; or the 8580's with sid_probe.inc (voice 3's triangle plus sawtooth read
+; back through $D41B reaches bit 7 only on an 8580); videoc64u (assembled
+; with C64U defined) always plays the C64U's, whose SID readback does not
+; work, so it cannot be recognised.  The top row shows which.
 ;
 ; Where the build has CTRL bit 5 (X8, no badlines), the VIC-II's badlines
 ; are turned off below the text row each frame, so the NMI's timing does
@@ -77,8 +78,7 @@ H_SPF     = HWIN + 14
 H_PALFIRST = HWIN + 16
 H_PALCOUNT = HWIN + 17
 H_AUD8580 = HWIN + 18           ; the 8580's sound, 0 = the same as the 6581's
-H_AUDC64U = HWIN + 20           ; the C64U's emulated SID's sound, 0 = none
-H_PROBE   = HWIN + 22           ; the C64U's SID probe sums (sid_probe.inc), 8 bytes
+H_AUDC64U = HWIN + 20           ; the C64U's emulated SID's sound
 H_SID6581 = HWIN + $40          ; 25 SID registers for each model
 H_SID8580 = HWIN + $60
 H_SIDC64U = HWIN + $80
@@ -167,6 +167,17 @@ main:
         sta nframes + 1
         lda H_IDXPAGE
         sta idxpage
+.ifdef C64U
+        ldx #sid_c64u - sid_labels      ; the C64U's emulated SID
+        lda #<H_SIDC64U
+        sta IPTR
+        lda #>H_SIDC64U
+        sta IPTR + 1
+        lda H_AUDC64U
+        sta audpage
+        lda H_AUDC64U + 1
+        sta audpage + 1
+.else
         jsr sid_probe                   ; the sound and SID setup for this chip
         lda #<H_SID6581
         sta IPTR
@@ -177,26 +188,6 @@ main:
         lda H_AUDPAGE + 1
         sta audpage + 1
         ldx #sid_6581 - sid_labels
-        lda H_AUDC64U                   ; the C64U's SID, by its probe sums
-        ora H_AUDC64U + 1
-        beq @not_c64u
-        ldy #7
-:       lda probe_sum,y
-        cmp H_PROBE,y
-        bne @not_c64u
-        dey
-        bpl :-
-        ldx #sid_c64u - sid_labels
-        lda #<H_SIDC64U
-        sta IPTR
-        lda #>H_SIDC64U
-        sta IPTR + 1
-        lda H_AUDC64U
-        sta audpage
-        lda H_AUDC64U + 1
-        sta audpage + 1
-        jmp @sid_ok
-@not_c64u:
         lda probe_max                   ; triangle + sawtooth: bit 7 only on an 8580
         bpl @sid_ok
         ldx #sid_8580 - sid_labels
@@ -212,6 +203,7 @@ main:
         lda H_AUD8580 + 1
         sta audpage + 1
 @sid_ok:
+.endif
         ldy #0                          ; "SID ...."
 :       lda sid_labels,x
         sta SID_TEXT,y
@@ -699,7 +691,9 @@ sid_6581: .byte $13, $09, $04, $20, $36, $35, $38, $31
 sid_8580: .byte $13, $09, $04, $20, $38, $35, $38, $30
 sid_c64u: .byte $13, $09, $04, $20, $03, $36, $34, $15
 
+.ifndef C64U
 .include "sid_probe.inc"
+.endif
 
 msg_nolist:
         .byte "THIS BUILD OF VIC-X CANNOT RUN DMA", 13
@@ -712,7 +706,9 @@ msg_nodata:
 
 .bss
 tmp:     .res 1
+.ifndef C64U
 probe_buf: .res 256
+.endif
 sid_init: .res $19
 nobadl:  .res 1
 nframes: .res 2

@@ -16,7 +16,6 @@ numpy and Pillow.
 | `vid2vicx.py` | a frame sequence and a WAV to a VIC-X video image: delta frames as DMA lists, samples for `$D418` mapped to the SID's measured levels (needs numpy and Pillow) |
 | `sound/d418_calib.py` | measures the SID's output for each `$D418` value in VICE, for `vid2vicx.py` |
 | `sound/d418_board.py` | the same for a machine's SID, from its audio stream (the C64U), with `sound/d418_player.s`; and the noise of sound mapped to those levels |
-| `sound/sid_probe.s` | a machine's SID readback sums (`../demos/lib/sid_probe.inc`), by which the `video` demo knows the C64U |
 
 ## png2vicx
 
@@ -66,10 +65,9 @@ how the outputs are packed into an REU image and loaded with DMA.
   records VICE's output. `sound/d418_board.py` does the same on a machine
   from its UDP audio stream, with a player that needs no VIC-X (the C64U's
   VIC-X core has no stream: run its plain C64 core), and measures how far
-  sound mapped to the levels is from the soundtrack. The player picks the
-  C64U's stream by its SID probe sums (`probe` -> `c64u` in the levels
-  file, from `sound/sid_probe.s`). `--sid linear` uses the volume bits
-  alone.
+  sound mapped to the levels is from the soundtrack. The `video` demo
+  plays the 6581's or the 8580's stream, the `videoc64u` build the C64U's.
+  `--sid linear` uses the volume bits alone.
 - Output: `OUT.bin` (the XRAM image; its layout is in the script's
   docstring), `OUT.json` (sizes and how long 16 MB lasts), and with
   `--disk-budget` `OUT_disk.bin`: the most frames that still fit that many

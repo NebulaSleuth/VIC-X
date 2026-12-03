@@ -16,6 +16,7 @@ counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 | `blitter` | One scene per optional blitter operation, read from CAP_BLIT: so far expand (a sine scroller of 16x16 letters stamped over a picture with masked expand, and a scrolling text panel, a colour per line, with expand) remap (the picture dimmed to greys through a 256-byte table, with a spotlight in full colour moving over it) scaled copy (one 32x32 ship drawn at any size: a big one zooming and turning like a card, six small ones in orbit sized by depth) and direction (a box panning over the picture that scrolls over itself with the backwards bit, its mirror image, and a rippling reflection drawn upside down through a negative stride), and lists in VRAM (four snakes of 48 balls: one fill and 192 masked copies a frame from one list, started by one DMA_CMD write; the lists sit below a 184-row playfield, hidden by a raster-IRQ split); scenes the build lacks say NOT IN THIS BUILD; a one-minute soundtrack streamed from XRAM plays throughout | blitter expand, masked expand, remap, scaled copy, mirror and backwards, lists in VRAM, signed strides, CAP_BLIT, double-buffered 8-bit bitmap, fonts built from the character ROM at one bit per pixel in XRAM, XRAM windows (96 KB of SID music) |
 | `desktop` | A GEOS-style desktop: icons, menus, overlapping windows (notes that type themselves, a photo, the palette, an About box) dragged with a mouse or joystick | a double-buffered 8-bit bitmap redrawn by 2D DMA copies and fills from XRAM (only what changed), VIC-II text in front, sprite pointer, XRAM window (the CPU writes text into the pictures), palette rotation |
 | `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; digitised sound through `$D418` from an NMI, using the filter's mode bits for finer levels), X8 no badlines where the build has it, a 16 MB REU |
+| `videoc64u` | The same clip for the C64 Ultimate: its sound is mapped to the C64U's emulated SID, which the `video` build cannot recognise | as `video` |
 
 ## Artwork
 
@@ -88,6 +89,7 @@ standard interleave the fast loader still works, at half the speed.
 | `gallery` | D81 | 265 KB | 93 s | about 12 minutes |
 | `bigworld` | D81 | 511 KB | about 3.5 minutes | about 23 minutes |
 | `video` | D81 | 771 KB (the first 8.6 s of the clip) | about 5 minutes | about 35 minutes (estimated) |
+| `videoc64u` | D81 | 771 KB (the same as `video`) | about 5 minutes | about 35 minutes (estimated) |
 
 The times are from the demo starting to it running, including unpacking
 (1 MB for `bigworld`). `../tests/fastload_check.py` runs a demo from its
@@ -240,13 +242,14 @@ the REU, a demo says what is missing and stops.
   sound into static (13 dB, worse than the volume alone). So the clip has
   three streams: VICE's 6581, VICE's 8580 and the C64U's, measured from the
   C64U's audio stream with `../tools/sound/d418_board.py` (25 dB there).
-  The player tells the SIDs apart at the start with `lib/sid_probe.inc`:
-  voice 3's readback for the four combined waveforms, read cycle-exactly
-  with the screen and sprites off; the C64U is known by its sums
-  (`../tools/sound/sid_probe.s` measures them), otherwise triangle plus
-  sawtooth reaching bit 7 means an 8580. The top row shows `SID 6581`,
-  `SID 8580` or `SID C64U`. Until the C64U's sums are in
-  `d418_levels.json` the clip leaves its stream out of the choice. The
+  So there are two builds from the same `video.s` and the same data:
+  `video` tells a 6581 from an 8580 at the start with `lib/sid_probe.inc`
+  (voice 3's triangle plus sawtooth, read back cycle-exactly with the
+  screen and sprites off, reaches bit 7 only on an 8580), and `videoc64u`
+  always plays the C64U's stream. The C64U cannot be recognised: on its
+  VIC-X core every read of `$D41B` and `$D41C` gives the value last written
+  to `$D412` once, then `$FF`. The top row shows `SID 6581`, `SID 8580` or
+  `SID C64U`. The
   pictures are timed by the sound, so they cannot drift apart; on NTSC (131
   cycles a sample) the clip runs at the same speed and frames last two or
   three NTSC frames (the readout shows 24). Where the build has X8, CTRL
