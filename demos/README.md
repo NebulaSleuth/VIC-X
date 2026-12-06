@@ -252,7 +252,8 @@ the REU, a demo says what is missing and stops.
   scrolls sideways with the curves and puts its horizon at the road's
   top. Rival cars and roadside objects (eight kinds) are 4-bit sprites in
   their own palette banks, pre-drawn at eight sizes from 8 to 64 pixels
-  (53 KB in XRAM, `../tools/gen_racer.py`); an object that changes size
+  (41 KB in XRAM, `../tools/gen_racer.py`; each kind keeps its
+  size against the others: a palm 2.4 cars tall, a bush lower than a car); an object that changes size
   gets the new one copied by DMA into the spare of its two 2 KB VRAM
   slots, and its entry points there in the next table. The player's car
   is entries 7 and 8; a nearby object belongs to a collision group the
