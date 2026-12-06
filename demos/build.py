@@ -494,7 +494,8 @@ def racer_track():
     return segs
 
 
-RACER_GSCALE = 2.5                  # a segment's slope times this is its grade
+RACER_SBAND = 2                     # moving stripes only where a band is this many entries
+RACER_GSCALE = 2.5                 # a segment's slope times this is its grade
 RACER_GSMOOTH = 2                   # the grades are averaged over 5 blocks, twice
 RACER_GSTEP = 24                    # a block's grade differs from the last by this at most
 
@@ -534,6 +535,14 @@ def racer_tables(path):
     ram = []
     # low byte of the distance of depth row r (for the stripes)
     ram.append(("zl", [round(65536 / r) if r else 0 for r in range(256)]))
+    # the far stripes held still: one entry light (4: the dark copy), one
+    # dark, by entry (page aligned, after zl)
+    ram.append(("stpar", [4 * (x & 1) for x in range(256)]))
+    # where the stripes stop moving: a band (64 units of z) is r^2 / 1024
+    # rows, so RACER_SBAND entries of k rows (8.8, k = 8 i + 4) from depth
+    # row sqrt(1024 * RACER_SBAND * k); above it they would come and go
+    ram.append(("stn", [max(1, min(255, math.ceil(math.sqrt(4 * RACER_SBAND * (8 * i + 4)))))
+                        for i in range(256)]))
     # depth rows without the maths unit: rn[z / 16] (z < 4096; beyond, rq)
     ram.append(("rn", [min(255, round(65536 / max(1, 16 * i + 8))) for i in range(256)]))
     # 1.5 r: half the asphalt's width at depth row r, pixels
