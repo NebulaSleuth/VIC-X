@@ -432,10 +432,10 @@ def blitter_tables(path):
 # row 160, is 410 units ahead), cut into 1024-unit blocks; four stages of 64
 # blocks, a checkpoint at each.  A segment: (blocks, curve, slope, kind,
 # gap, sides).  Curve: the road's centre bends by this many 256ths of a
-# pixel more each two-line entry (positive: to the right); slope: against
-# the camera's, how the depth row moves an entry (ktab); kind: the roadside
-# object (gen_racer's OBJECTS, None for nothing), gap: units between them
-# in 256s, sides: 1 left, 2 right, 3 both.
+# pixel more each two-line entry (positive: to the right); slope: the grade
+# the road tends to there, in units of 1/384 (16: 4%; racer_grades rounds
+# the changes off); kind: the roadside object (gen_racer's OBJECTS, None for
+# nothing), gap: units between them in 256s, sides: 1 left, 2 right, 3 both.
 
 RACER_RAM = 0xC200                  # the racer's big tables in C64 RAM
 RACER_CURVE_RAM = 0xE000            # and its curve tables (under the KERNAL)
@@ -456,20 +456,20 @@ RACER_STAGES = [
      (2, 0, 0, "sign", 4, 2), (6, -14, 8, "palm", 7, 2), (4, 0, -8, "bush", 7, 3),
      (6, 6, 0, "palm", 7, 3), (8, 0, 0, "lamp", 8, 3)],
     # desert: long straights over dunes, cactus and rocks
-    [(6, 0, 16, "cactus", 7, 3), (4, 0, -16, "rock", 8, 3), (2, 0, 0, "sign", 4, 1),
-     (6, 12, 0, "cactus", 7, 1), (6, 0, 20, "rock", 7, 3), (6, 0, -20, "cactus", 7, 3),
-     (2, 0, 0, "sign", 4, 2), (8, -10, 0, "rock", 7, 2), (6, 0, 12, "cactus", 7, 3),
+    [(6, 0, 18, "cactus", 7, 3), (4, 0, -18, "rock", 8, 3), (2, 0, 0, "sign", 4, 1),
+     (6, 12, 0, "cactus", 7, 1), (6, 0, 22, "rock", 7, 3), (6, 0, -22, "cactus", 7, 3),
+     (2, 0, 0, "sign", 4, 2), (8, -10, -6, "rock", 7, 2), (6, 0, 12, "cactus", 7, 3),
      (2, 0, 0, "sign", 4, 1), (6, 15, -12, "cactus", 7, 1), (10, 0, 0, "rock", 7, 3)],
     # snow: pines, tighter bends, hills
     [(4, 0, 0, "pine", 7, 3), (2, 0, 0, "sign", 4, 2), (6, -15, 12, "pine", 7, 2),
      (4, 0, -12, "rock", 7, 3), (2, 0, 0, "sign", 4, 1), (6, 15, 0, "pine", 7, 1),
-     (4, 0, 20, "pine", 7, 3), (4, 0, -20, "pine", 7, 3), (2, 0, 0, "sign", 4, 2),
+     (4, 0, 22, "pine", 7, 3), (4, 0, -22, "pine", 7, 3), (2, 0, 0, "sign", 4, 2),
      (8, -12, 0, "rock", 7, 2), (2, 0, 0, "sign", 4, 1), (6, 16, 0, "pine", 7, 1),
      (6, 0, 0, "pine", 7, 3), (8, 0, 8, "rock", 7, 3)],
     # dusk: trees and lamps, an S-bend, the run home
     [(4, 0, 0, "tree", 7, 3), (4, 0, 0, "lamp", 7, 3), (2, 0, 0, "sign", 4, 2),
      (6, -12, 0, "tree", 7, 2), (2, 0, 0, "sign", 4, 1), (6, 12, 0, "tree", 7, 1),
-     (6, 0, 16, "bush", 7, 3), (6, 0, -16, "tree", 7, 3), (2, 0, 0, "sign", 4, 1),
+     (6, 0, 20, "bush", 7, 3), (6, 0, -20, "tree", 7, 3), (2, 0, 0, "sign", 4, 1),
      (8, 9, 0, "lamp", 7, 1), (6, 0, 0, "tree", 7, 3), (12, 0, 0, "lamp", 7, 3)],
 ]
 
@@ -491,6 +491,25 @@ def racer_track():
     return segs
 
 
+RACER_GSMOOTH = 3                   # the grades are averaged over 7 blocks, twice
+RACER_GSTEP = 8                     # a block's grade differs from the last by this at most
+
+
+def racer_grades():
+    """The grade of each of the lap's 256 blocks: the segments' slopes with
+    the changes spread over a dozen blocks (a moving average, twice), so a
+    hill has a round foot and a round crest.  In units of 1/384: the camera
+    is 65536 / 384 units above the road, so a grade of g lifts the road's
+    vanishing point g lines."""
+    g = [s[2] for stage in RACER_STAGES for s in stage for _ in range(s[0])]
+    w = RACER_GSMOOTH
+    for _ in range(2):
+        g = [sum(g[(i + j) % 256] for j in range(-w, w + 1)) / (2 * w + 1) for i in range(256)]
+    g = [round(v) for v in g]
+    assert all(abs(g[i] - g[i - 1]) <= RACER_GSTEP for i in range(256)), "a grade changes too fast"
+    return g
+
+
 def racer_tables(path):
     """tables.inc for the racer: the course, and tables of the depth row r
     and the distance z = 65536 / r."""
@@ -509,7 +528,6 @@ def racer_tables(path):
              f"NSEG = {len(segs)}", ".pushseg", ".rodata"]
     lines += table("seg_blk", [s[0] for s in segs])
     lines += table("seg_c", [s[1] for s in segs])
-    lines += table("seg_g", [s[2] for s in segs])
     lines += table("seg_kind", [s[3] for s in segs], "${:02X}")
     lines += table("seg_gap", [s[4] for s in segs])
     lines += table("seg_side", [s[5] for s in segs])
@@ -517,16 +535,10 @@ def racer_tables(path):
     lines.append(".popseg")
     # the big tables go to C64 RAM at RACER_RAM, copied from XRAM at the start
     ram = []
-    # the depth step an entry line for a slope s (-32..31) against the
-    # camera: 1 / (1 + s / 24), 8.8, kept within 0.5-3
-    k = [min(3.0, max(0.5, 1 / (1 + s / 24))) if 1 + s / 24 > 0 else 3.0 for s in range(-32, 32)]
-    ram.append(("ktab_lo", [round(v * 256) for v in k]))
-    ram.append(("ktab_hi", [round(v * 256) >> 8 for v in k]))
     # low byte of the distance of depth row r (for the stripes)
     ram.append(("zl", [round(65536 / r) if r else 0 for r in range(256)]))
-    # depth rows without the maths unit: rn[z / 16] (z < 4096), rf[z / 128]
+    # depth rows without the maths unit: rn[z / 16] (z < 4096; beyond, rq)
     ram.append(("rn", [min(255, round(65536 / max(1, 16 * i + 8))) for i in range(256)]))
-    ram.append(("rf", [min(255, round(65536 / max(1, 128 * i + 64))) for i in range(256)]))
     # 1.5 r: half the asphalt's width at depth row r, pixels
     ram.append(("rw", [min(255, round(1.5 * r)) for r in range(256)]))
     # sizes (gen_racer's SIZES: 64 50 40 32 24 18 12 8) by depth row: a car
@@ -565,7 +577,45 @@ def racer_tables(path):
             v = round(-lv * min(4 * RACER_Q0, RACER_Q0 / max(r, 1)))  # (rounded last: no steps of lv)
             lo.append(v & 255)
             hi.append((v >> 8) & 255)
-    (BUILD / "racer_curves.bin").write_bytes(bytes(lo + hi))
+    # More tables behind the curves', the first five a page each.  By
+    # block: the grade, the curve's level, and how many blocks on the grade
+    # or the level changes; then the grade in steps of two blocks and its
+    # count, for entries of two and three lines (fewer planes to work out)
+    grade = racer_grades()
+    level = [0] * 256
+    for i, sg in enumerate(segs):
+        end = segs[i + 1][0] if i + 1 < len(segs) else 256
+        for b in range(sg[0], end):
+            level[b] = racer_level(sg[1])
+    grade2 = [grade[b & ~1] for b in range(256)]
+
+    def runs(g):
+        out = []
+        for b in range(256):
+            n = 1
+            while n < 64 and (g[(b + n) % 256], level[(b + n) % 256]) == (g[b], level[b]):
+                n += 1
+            out.append(n)
+        return out
+    ram2 = [("blk_g", grade), ("blk_lv", level), ("blk_run", runs(grade)),
+            ("blk_g2", grade2), ("blk_run2", runs(grade2))]
+    # without the maths unit: the depth step a line, 65536 / H (8.8, 16 at
+    # most), by H / 4 (H: the camera's height over the road's plane, 256 on
+    # the flat); and 16 times the depth row of a distance from 4096 on, by
+    # distance / 64 - 64
+    kt = [min(4095, round(65536 / (4 * i + 2))) for i in range(256)]
+    ram2.append(("ktab_lo", [v & 255 for v in kt]))
+    ram2.append(("ktab_hi", [v >> 8 for v in kt]))
+    ram2.append(("ktab3_lo", [(3 * v) & 255 for v in kt]))     # three-line entries
+    ram2.append(("ktab3_hi", [(3 * v) >> 8 for v in kt]))
+    ram2.append(("rq", [min(255, round(16 * 65536 / (64 * (i + 64) + 32))) for i in range(280)]))
+    base = (RACER_CURVE_RAM + len(lo) + len(hi) + 255) & ~255
+    blob = bytearray(lo + hi) + bytes(base - RACER_CURVE_RAM - len(lo) - len(hi))
+    for name, vals in ram2:
+        lines.append(f"{name:<8}= ${RACER_CURVE_RAM + len(blob):04X}")
+        blob += bytes(v & 0xFF for v in vals)
+    assert RACER_CURVE_RAM + len(blob) <= 0xFF00
+    (BUILD / "racer_curves.bin").write_bytes(bytes(blob))
     lines += [f"CURVE_RAM = ${RACER_CURVE_RAM:04X}", f"cq_lo    = ${RACER_CURVE_RAM:04X}",
               f"cq_hi    = ${RACER_CURVE_RAM + len(lo):04X}"]
     path.write_text("\n".join(lines) + "\n", newline="\n")
