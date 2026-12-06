@@ -296,9 +296,11 @@ def pack(demo, assets):
     # packed 8 KB blocks
     out = bytearray(b"VX")
     blocks = 0
+    packmax = 0                                 # the longest packed block
     for a in range(0, end, BLOCK):
         raw = bytes(image[a:min(a + BLOCK, end)])
         packed = lzpack.pack(raw)
+        packmax = max(packmax, len(packed))
         out += len(packed).to_bytes(2, "little") + a.to_bytes(3, "little")
         out += len(raw).to_bytes(2, "little") + packed
         blocks += 1
@@ -313,6 +315,7 @@ def pack(demo, assets):
     image[SIG_XRAM:SIG_XRAM + 16] = sig        # a preloaded image needs no loading
     name = f"{demo.upper()}.DAT"
     lines += ["", f"SIG_XRAM      = ${SIG_XRAM:06X}", f"DATA_BLOCKS   = {blocks}",
+              f"DATA_PACKMAX  = {packmax}",
               f"DATA_NAME_LEN = {len(name) + 4}",
               ".pushseg", ".rodata",
               f'data_name:    .byte "{name},S,R"',
