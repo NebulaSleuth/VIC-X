@@ -16,6 +16,26 @@ needs ca65/ld65 (cc65; `VICX_CC65` names the directory). It writes:
 | `build/vxbasic.prg` | `LOAD"VXBASIC",8` then `RUN`: installs, prints `VIC-X BASIC 1.0`, does `NEW` |
 | `build/vxbasic.bin` | for a host install: load address `$9800`, then 14,080 bytes up to `$CEFF` (zeros at `$A000-$BFFF`); the 12 bytes at `$C000` are the values for `$0300-$030B` |
 
+## The disk
+
+    python disk.py
+
+writes `build/vxbasic.d64` (needs VICE's `c1541`; `VICX_C1541` names it):
+`VXBASIC`, `VX80` and the programs in `examples/`. `LOAD"VXBASIC",8` and
+`RUN`, then `LOAD"VX80",8` and `RUN` for 80 columns (either order), then
+load an example:
+
+| Program | What it shows |
+|---------|---------------|
+| `BITMAP` | a 256-colour bitmap: a palette ramp, boxes and a line (any key ends it) |
+| `SPRITE` | a 16x16 sprite moved across the screen, one step a frame |
+| `FADE` | the palette faded out and back with `PALSAVE` and `PALFADE` |
+| `80COL` | `VTEXT 80` and a table in 80 columns (needs VX80) |
+
+`disk.py` tokenises the examples itself, by the wedge's rules: VIC-X
+keywords before the ROM's, `$` hex constants copied as they are. It gives
+the same bytes as the wedge for every line of `tests/basic/b02_tokens.bas`.
+
 ## Memory
 
 | Range | Use |

@@ -806,12 +806,11 @@ itself.
 5. ~~`VLOAD` and the 2-byte load address.~~ Decided: optional skip count,
    default 2. (section 5)
 6. ~~`%` binary constants?~~ Decided: not now. (section 6)
-7. Name style: `V`-prefixed (`VPOKE`, `VCLS`) for anything that would
-   otherwise read like a ROM or C128 keyword, plain words (`PLOT`, `BOX`,
-   `SPRITE`) where there's no clash. Keep that, or prefix everything with
-   `V`, so the names never collide with another extension's keywords?
-8. Also ship it on the demo disk image, and mention it in the spec's BASIC
-   section?
+7. ~~Name style?~~ Decided 2026-12-05: keep it. `V`-prefixed (`VPOKE`,
+   `VCLS`) where a name would read like a ROM or C128 keyword, plain words
+   (`PLOT`, `BOX`, `SPRITE`) where there's no clash.
+8. ~~Ship it?~~ Decided 2026-12-05: yes, on a disk image and in the spec's
+   BASIC section.
 
 Section 11 (XRAM install):
 
@@ -822,8 +821,9 @@ Section 11 (XRAM install):
 
 Section 12 (Kawari compatibility):
 
-11. Adopt the additions X1-X8 into the VIC-X spec as optional features?
-    They change the spec even if Kawari mode is never built.
+11. ~~Adopt X1-X8 into the spec?~~ Decided 2026-12-05: yes, as optional
+    features, each behind its capability bit (CAP_FEAT2, CAP_BLIT bit 5,
+    CTRL bit 5 for X8), so v1 software and v1 builds are unaffected.
 12. ~~Order: phase 3 first?~~ Settled by v2-plan.md section 2: X1-X3
     came before the blitter and the Kawari front-end.
 13. ~~Keep X8?~~ Kept: built in v2 step 10 (CTRL bit 5, CAP_FEAT2 bit 7).
