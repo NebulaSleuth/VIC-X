@@ -298,7 +298,7 @@ the REU, a demo says what is missing and stops.
   (each a list of straight pieces) and `shooter_waves` the script (what
   arrives when, where and on which path). A level's ground (tiles, map,
   colours) and script are copied from XRAM when it starts. The frame is
-  384x272 on PAL and 384x223 on NTSC. Sprite entries are fixed by kind
+  384x272 on PAL and 384x224 on NTSC. Sprite entries are fixed by kind
   (text 0-6, explosions, 28 enemy bullets, the two ships, 6 shots each,
   20 enemies, the large enemy as one 64x64 pattern and its mirror image),
   so an entry number in the collision list says what was hit and whose
@@ -339,9 +339,8 @@ the REU, a demo says what is missing and stops.
   on line 224 of 263 (85%), and six minutes of the menu, the first two
   levels and one-player games on line 202 (the build of 2026-11-30,
   before the menu's panel and the keyboard). Two players and the keyboard
-  have not been tried there. The NTSC window stops 11 lines below the 200, not
-  12: the HDL engine publishes the collision list on the line after the
-  window's last, and a window that reaches the frame's last line never
-  gets one.
+  have not been tried there. The NTSC window reaches the frame's last line (12
+  lines below the 200); cores from before 2026-12-03 published no collision
+  list for such a window, and on those nothing collides at 60 Hz.
 - Not built: "Nothing breaks" (needs well-known games and demos;
   `tests/stock-compat.py` covers VICE's own VIC-II test programs meanwhile).

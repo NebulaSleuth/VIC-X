@@ -4,7 +4,7 @@
 ; shooter.s - Shooter: a vertical shooter in four levels on a 1 MHz 6510.
 ;
 ; The whole visible frame is the playfield (the wide window: 384x272 on PAL,
-; 384x223 on NTSC).  Layer 1 is the ground, 16x16 tiles in 256 colours, a
+; 384x224 on NTSC).  Layer 1 is the ground, 16x16 tiles in 256 colours, a
 ; map of 32x256 tiles (512x4096 pixels) that scrolls down one pixel a frame
 ; from the bottom of the map to a metal deck at the top, where it stops for
 ; the end-of-level enemy.  Each of the four levels has its own ground (tiles,
@@ -268,10 +268,10 @@ main:
 .endif
 
         ; the whole visible frame.  PAL: 35 lines above the 200 and 37 below.
-        ; NTSC: 12 above and 11 below.  The frame ends 12 lines below (as
-        ; wide.s found), but the HDL engine publishes the collision list at
-        ; the start of the line after the window's last, and with 12 there
-        ; is no such line: on a 60 Hz board nothing ever collided.
+        ; NTSC: 12 above and 12 below, where the frame ends (as wide.s
+        ; found).  (Cores from before 2026-12-03 published no collision
+        ; list for a window that reached the frame's last line: on those
+        ; nothing collides on a 60 Hz machine.)
         ldx #35
         ldy #37
         lda #<272
@@ -281,10 +281,10 @@ main:
         lda $02A6
         bne :+
         ldx #12
-        ldy #11
-        lda #<223
+        ldy #12
+        lda #<224
         sta scr_h
-        lda #>223
+        lda #>224
         sta scr_h + 1
 :       VICX_P0_SET VICX_WIDE_LEFT, VICX_STEP_1
         lda #32
