@@ -43,6 +43,9 @@ OUT = TESTS / "build" / "mister"
 REMOTE_DIR = "/media/fat/games/C64X/vicx-tests"
 MGL = "/media/fat/vicx-test.mgl"
 SHOTS = "/media/fat/screenshots/C64X"
+# the v2 core: a bare _Computer/C64X loads the newest date, which is v1
+# (C64X_20261203) since 2026-12-03
+RBF = "_Computer/C64X_20261202"
 
 # tests that run on hardware without VICE's monitor or snapshots
 DEFAULT_TESTS = ["t01_locked", "t03_unlock", "t04_id_caps", "t05_ports",
@@ -145,12 +148,12 @@ def verdict(rgb):
     return "?"
 
 
-def launch(host, prg, local, wait):
-    """Copy prg to the MiSTer, start it in a freshly loaded C64X core by an
+def launch(host, prg, local, wait, rbf=RBF):
+    """Copy prg to the MiSTer, start it in a freshly loaded core `rbf' by an
     MGL, and after `wait' seconds take a screenshot and copy it to `local'.
     Returns `local', or None if no screenshot appeared."""
     scp(str(prg), f"root@{host}:{REMOTE_DIR}/{prg.name}")
-    mgl = ('<mistergamedescription><rbf>_Computer/C64X</rbf>'
+    mgl = (f'<mistergamedescription><rbf>{rbf}</rbf>'
            f'<file delay="2" type="f" index="1" path="vicx-tests/{prg.name}"/>'
            '</mistergamedescription>')
     ssh(host, f"printf '%s' '{mgl}' > {MGL}; "
@@ -173,6 +176,8 @@ def main():
     ap.add_argument("--host", default="192.168.1.73")
     ap.add_argument("--wait", type=float, default=9.0,
                     help="seconds from launch to screenshot")
+    ap.add_argument("--rbf", default=RBF,
+                    help=f"core to load, from /media/fat (default {RBF})")
     ap.add_argument("names", nargs="*")
     args = ap.parse_args()
 
@@ -187,7 +192,8 @@ def main():
     ssh(args.host, f"mkdir -p {REMOTE_DIR} {SHOTS}")
     results = []
     for name in names:
-        local = launch(args.host, assemble(name), OUT / f"{name}.png", args.wait)
+        local = launch(args.host, assemble(name), OUT / f"{name}.png", args.wait,
+                       args.rbf)
         if local is None:
             results.append((name, "no screenshot", None))
             print(f"??    {name}: no screenshot")

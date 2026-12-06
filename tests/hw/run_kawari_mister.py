@@ -46,6 +46,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--host", default="192.168.1.73")
     ap.add_argument("--cc65", default=rk.rt.DEFAULT_CC65)
+    ap.add_argument("--rbf", default=rm.RBF,
+                    help=f"core to load, from /media/fat (default {rm.RBF})")
     ap.add_argument("names", nargs="*")
     args = ap.parse_args()
     names = args.names or list(rk.SELF) + list(rk.VISUAL)
@@ -66,7 +68,7 @@ def main():
         remote = prg.with_name(f"kawari-{name}.prg")
         remote.write_bytes(prg.read_bytes())
         local = rm.launch(args.host, remote, rm.OUT / f"kawari-{name}.png",
-                          WAIT.get(name, 20))
+                          WAIT.get(name, 20), args.rbf)
         if local is None:
             print(f"??    {name}: no screenshot")
             if name in rk.SELF:
