@@ -220,7 +220,8 @@ the REU, a demo says what is missing and stops.
   car slows down; a rival car hit halves the speed and pushes the car
   aside; a roadside object hit spins it. At 0, TIME UP, and the demo
   again. The course (`RACER_STAGES` in `build.py`) is 52 segments of a
-  curve, a slope and a kind of roadside object, a lap of 262,144 units.
+  curve, a slope (rounded off into a grade for each 1024-unit block) and
+  a kind of roadside object, a lap of 262,144 units.
 
   How the road is drawn: layer 1 is one picture of a straight road in
   perspective, 4-bit 8x8 tiles in a 2048x256 map (126 tiles, 4 KB): row r
@@ -234,9 +235,23 @@ the REU, a demo says what is missing and stops.
   faster or slower than one a line). VIC-X latches the layer setup at the
   start of each line, so the writes show from the next. The main program
   computes the next frame's entries into a second buffer: from the
-  bottom of the window up, the depth row falls by each visible segment's
-  step (up to six segments at once), and the road's centre follows the
-  curves in perspective. In a segment of constant curve the road's
+  bottom of the window up, the depth row falls by the step of each
+  stretch of road in view, and the road's centre follows the curves in
+  perspective. The hills: every 1024-unit block of the lap has a grade
+  (`racer_grades` in `build.py`: the segments' slopes averaged over seven
+  blocks, twice, so a hill's foot and crest are round), and a stretch of
+  one grade is a plane. Seen from the camera a plane's depth rows go by
+  evenly, 256 / H rows a line, H the camera's height over that plane (256
+  over the road it stands on); a bend of d in the grade z units ahead
+  changes H by d z / 256. So a rise ahead takes more lines and stands up
+  over the horizon, a dip shows the road climbing out of it, and past a
+  crest H comes to nothing and the road beyond is hidden until it rises
+  into view again. With one-line entries every block is a plane; with two
+  and three lines the planes are two blocks long, about 300 cycles each
+  to work out and as many where the entries cross into it (an earlier
+  version gave each segment a depth step for its slope whatever the
+  distance, and the slopes jumped from one segment to the next: the hills
+  came suddenly however the jump was spread). In a segment of constant curve the road's
   offset is a + b z + c z * z at distance z, which on the screen, in the
   depth row r = 65536 / z, is A / r + B r + C: A / r comes from a table for
   each of nine curve levels, B r + C is a running sum, and where a segment
@@ -249,8 +264,9 @@ the REU, a demo says what is missing and stops.
   lines tall would no longer touch, so there (above depth row 22) an
   entry's centre moves at most r pixels from the one below it: the far
   road stays one piece and bends a little less. The sky (layer 0, 8-bit tiles)
-  scrolls sideways with the curves and puts its horizon at the road's
-  top. Rival cars and roadside objects (eight kinds) are 4-bit sprites in
+  scrolls sideways with the curves and puts its horizon where a level
+  road would end: it sinks on a climb, rises on a descent, and its ground
+  shows over a crest. Rival cars and roadside objects (eight kinds) are 4-bit sprites in
   their own palette banks, pre-drawn at eight sizes from 8 to 64 pixels
   (53 KB in XRAM, `../tools/gen_racer.py`); an object that changes size
   gets the new one copied by DMA into the spare of its two 2 KB VRAM

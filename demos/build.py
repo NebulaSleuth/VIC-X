@@ -609,6 +609,11 @@ def racer_tables(path):
     ram2.append(("ktab3_lo", [(3 * v) & 255 for v in kt]))     # three-line entries
     ram2.append(("ktab3_hi", [(3 * v) >> 8 for v in kt]))
     ram2.append(("rq", [min(255, round(16 * 65536 / (64 * (i + 64) + 32))) for i in range(280)]))
+    # near the horizon: the most an entry's centre moves from the last one,
+    # by depth row (the row, at least 2), and 256 less that
+    lines.append("SLIM_N = 22")
+    ram2.append(("slim", [max(2, r) for r in range(22)]))
+    ram2.append(("snlim", [256 - max(2, r) for r in range(22)]))
     base = (RACER_CURVE_RAM + len(lo) + len(hi) + 255) & ~255
     blob = bytearray(lo + hi) + bytes(base - RACER_CURVE_RAM - len(lo) - len(hi))
     for name, vals in ram2:
