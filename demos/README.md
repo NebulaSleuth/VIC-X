@@ -238,16 +238,21 @@ the REU, a demo says what is missing and stops.
   bottom of the window up, the depth row falls by the step of each
   stretch of road in view, and the road's centre follows the curves in
   perspective. The hills: every 1024-unit block of the lap has a grade
-  (`racer_grades` in `build.py`: the segments' slopes averaged over seven
-  blocks, twice, so a hill's foot and crest are round), and a stretch of
+  (`racer_grades` in `build.py`: the segments' slopes times 2.5, averaged
+  over five blocks, twice, so a hill's foot and crest are round; up to 44,
+  11%), and a stretch of
   one grade is a plane. Seen from the camera a plane's depth rows go by
   evenly, 256 / H rows a line, H the camera's height over that plane (256
   over the road it stands on); a bend of d in the grade z units ahead
   changes H by d z / 256. So a rise ahead takes more lines and stands up
   over the horizon, a dip shows the road climbing out of it, and past a
-  crest H comes to nothing and the road beyond is hidden until it rises
-  into view again. With one-line entries every block is a plane; with two
-  and three lines the planes are two blocks long, about 300 cycles each
+  crest H comes to nothing and the road beyond is hidden: no lines are
+  spent on it, and what falls away below the line of sight is paid off
+  by the road rising again before that shows, so the far road stands on
+  the crest line as narrow as it is that far away (objects in the hidden
+  rows are not drawn). With one-line entries every block is a plane; with two
+  and three lines the planes are two blocks long (four from 8192 units
+  on), about 300 cycles each
   to work out and as many where the entries cross into it (an earlier
   version gave each segment a depth step for its slope whatever the
   distance, and the slopes jumped from one segment to the next: the hills
