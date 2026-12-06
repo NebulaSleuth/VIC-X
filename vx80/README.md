@@ -29,8 +29,10 @@ At 40 columns the KERNAL's own screen is back, cleared, and layer 0 and
 CTRL are as they were before 80 columns. VIC-X stays unlocked, since a
 program may be using it.
 
-VIC-X BASIC's `VTEXT 80` and `VTEXT 40` (design section 13.2) are not
-there yet; use the `SYS` calls.
+With VIC-X BASIC loaded too, `VTEXT 80` and `VTEXT 40` do the same as
+the two `SYS` calls; without VX80 at `$9000` they stop with
+`?VX80 NOT FOUND ERROR`. VIC-X BASIC finds VX80 by the bytes `VX80` after
+its three `JMP`s (`$9009`).
 
 On a C64 without VIC-X v2 the PRG prints `VX80 1.0: NEEDS VIC-X V2` and
 stays at 40 columns; `SYS 36864` then does nothing.
@@ -86,12 +88,16 @@ and X8 (the VIC-II's screen hidden).
 
 ## Tests
 
-`tests/run-basic.py b2` runs `tests/basic/b20-b22` in the VICE fork:
+`tests/run-basic.py b2` runs `tests/basic/b20-b25` in the VICE fork:
 printing, wrapping, colour, reverse and scrolling (b20); `INPUT` with a
 prompt, DEL, INST, and the switch to 40 columns and back (b21); a C64
-without VIC-X (b22). The programs are typed through VX80's own line
+without VIC-X (b22); `VTEXT` (b23, and b24 without VX80); C= F1 and
+RUN/STOP-RESTORE (b25). The programs are typed through VX80's own line
 editor. On a MiSTer, `tests/hw/run_mister.py vx80_check` runs
 `tests/hw/vx80_check.s`, which prints and checks VRAM without typing.
 
-Not covered by a test: the C= F1 swap and RUN/STOP-RESTORE (neither can be
-typed into VICE's keyboard buffer).
+VICE's keyboard buffer can't hold C= or RESTORE, so b25 enters both where
+the KERNAL hands them on: C= F1 by calling the KEYLOG vector with the
+scan's result set as SCNKEY leaves it, RUN/STOP-RESTORE by `SYS 65126`
+(`$FE66`, where the NMI handler goes once it has seen STOP). The KERNAL's
+own scan and NMI check are not part of the test.

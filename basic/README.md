@@ -54,7 +54,9 @@ typed line (the `RUN` of an autostart too), and while BASIC's top is above
   mean what they always did.
 - `VMODE` also makes the VIC-II background transparent, so the layer shows
   behind the text.
-- Tokens `$CC-$E9` clash with other extensions (Simons' BASIC, Final
+- `VTEXT 80` and `VTEXT 40` switch VX80 (`vx80/`) between 80 and 40
+  columns when it is loaded at `$9000`, else `?VX80 NOT FOUND ERROR`.
+- Tokens `$CC-$EA` clash with other extensions (Simons' BASIC, Final
   Cartridge III), so don't load it alongside them.
 
 ## Tests

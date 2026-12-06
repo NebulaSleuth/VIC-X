@@ -201,6 +201,7 @@ time.
 | `BLIT ss,src,ds,dst,len[,h,sstride,dstride[,trans]]` | One DMA job, waited for. Without h it is a linear copy of len bytes. With h it is 2D (len = width). With trans it is a masked copy: bytes equal to trans are skipped. |
 | `BFILL ds,dst,len,v[,h,dstride]` | Fill, linear or 2D. |
 | `VSYNC [n]` | Waits for n frame changes (default 1), using FRAME $D04B. |
+| `VTEXT 80` / `VTEXT 40` | VX80's 80 or 40 columns (section 13), as `SYS 36864` and `SYS 36867`. `?VX80 NOT FOUND ERROR` when VX80 is not at $9000 (it is found by the bytes `VX80` at $9009), `?ILLEGAL QUANTITY ERROR` for any other width. The first v2 token, $EA, a statement after the functions. Built 2026-12-05. |
 | `VLOAD "name",dev,ds,dst[,skip]` | Loads a file straight into VRAM or XRAM, 256 bytes at a time through $CF00, so pictures bigger than C64 RAM load. Skips the first `skip` bytes, default 2 (a load address); `skip` 0 loads the whole file. KERNAL errors (`FILE NOT FOUND`, `DEVICE NOT PRESENT`) stop the program as for `LOAD`. Decided 2026-11-29: the optional argument rather than a guess. |
 
 Optional blitter operations (expand, remap, scaled, mirror, lists) are left
@@ -252,8 +253,10 @@ Statements come first, then functions, so dispatch is a range check.
 | $D8 | VCLS | $E7 | VX (function) |
 | $D9 | PLOT | $E8 | HIT (function) |
 | $DA | LINE | $E9 | VBUSY (function) |
+| | | $EA | VTEXT (v2) |
 
-Statements are $CC-$E4 (25), functions $E5-$E9 (5), well within $CC-$FE
+Statements are $CC-$E4 (25), functions $E5-$E9 (5), then v2's statements
+from $EA (`VTEXT`, so `IGONE` checks $EA as well), well within $CC-$FE
 (51 tokens), so v2 has about 20 left. `$FF` (pi) is untouched.
 
 Tokeniser rules, checked against the ROM keyword list:
@@ -587,7 +590,7 @@ the FPGA nothing. It is delivered the same opt-in ways as VIC-X BASIC.
 | Scrolling and clearing | DMA copy and fill, so no CPU time goes on moving text |
 | Cursor and blink | The text layer's hardware cursor and blink attribute; no IRQ code |
 | Line input | Reads the logical line back from VRAM through a port, as the KERNAL editor does from screen RAM |
-| Switching | `C=` + F1 swaps 40 and 80 columns; with VIC-X BASIC loaded, `VTEXT 80` and `VTEXT 40` do the same (`VTEXT` would be the first v2 token, $EA) |
+| Switching | `C=` + F1 swaps 40 and 80 columns; with VIC-X BASIC loaded, `VTEXT 80` and `VTEXT 40` do the same (`VTEXT`, the first v2 token, $EA; built 2026-12-05) |
 | Size | Estimated 2-2.5 KB of code |
 
 ### 13.3 Where it lives
@@ -812,20 +815,18 @@ itself.
 
 Section 11 (XRAM install):
 
-9. Where to report the install result: CAP_FEAT bit 7, or a status bit in
-   `$D05C-$D05F`? (section 11.4)
-10. Is the top 4 KB of XRAM the right place, or should it sit just below a
-    configurable limit, so REU programs can be told to keep out?
+9. ~~Where to report the install result?~~ Superseded 2026-11-28: the host
+   installs BASIC (v2-plan.md section 1.4), so there is no XRAM image and
+   no register; a program checks IGONE (`PEEK(776)`/`PEEK(777)`).
+10. ~~The top 4 KB of XRAM?~~ Superseded with 9.
 
 Section 12 (Kawari compatibility):
 
 11. Adopt the additions X1-X8 into the VIC-X spec as optional features?
     They change the spec even if Kawari mode is never built.
-12. Order: is phase 3 (the double-rate pixel path and the text layer) worth
-    doing first, since it is what most Kawari software and the 80-column
-    editor need?
-13. X8 (no badlines) changes CPU timing. Keep it, or leave it out and
-    accept that cycle-timed Kawari demos may run differently?
+12. ~~Order: phase 3 first?~~ Settled by v2-plan.md section 2: X1-X3
+    came before the blitter and the Kawari front-end.
+13. ~~Keep X8?~~ Kept: built in v2 step 10 (CTRL bit 5, CAP_FEAT2 bit 7).
 14. Ask the Kawari author first (variant name, the flashing utilities, the
     licence questions in kawari.md)?
 

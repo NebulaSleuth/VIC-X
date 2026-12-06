@@ -14,8 +14,9 @@
 ; a host can do the same with VXBASIC.BIN, the image of $9800-$CEFF: write
 ; it, then copy the 12 bytes at $C000 to $0300 (README.md).
 ;
-; Hooks: IERROR (errors 30-31), ICRNCH (tokeniser), IQPLOP (LIST), IGONE
-; (statements $CC-$E4), IEVAL (functions $E5-$E9 and $hex constants).
+; Hooks: IERROR (errors 30-32), ICRNCH (tokeniser), IQPLOP (LIST), IGONE
+; (statements $CC-$E4 and $EA), IEVAL (functions $E5-$E9 and $hex
+; constants).
 ; Uses port 1 and DMA descriptor 3 only; $CF00-$CFFF is its buffer and
 ; $FB-$FE its zero page.
 
@@ -79,9 +80,15 @@ READST  = $FFB7
 
 ERR_NOTFOUND = 30
 ERR_LOCKED   = 31
+ERR_NOVX80   = 32
 FIRSTTOK = $CC
 FIRSTFN  = $E5
-LASTTOK  = $E9
+LASTFN   = $E9
+VTEXTTOK = $EA                  ; the first v2 token, a statement
+LASTTOK  = $EA
+
+VX80    = $9000                 ; VX80's entry points: 80 columns, then 40
+VX80SIG = VX80 + 9              ; "VX80" after its three JMPs
 
 ZP      = $FB                   ; $FB-$FE
 XBUF    = $CF00                 ; VLOAD and XPOKE buffer; XPEEK uses $CFFF
@@ -170,12 +177,12 @@ vectors:
         .word ierror, $A483, crunch, qplop, igone, ieval
 
 
-; --- IERROR: messages for errors 30 and 31 ------------------------------
+; --- IERROR: messages for errors 30 to 32 ------------------------------
 ierror: txa
         bmi @rom
         cpx #ERR_NOTFOUND
         bcc @rom
-        cpx #ERR_LOCKED + 1
+        cpx #ERR_NOVX80 + 1
         bcs @rom
         lda msglo - ERR_NOTFOUND,x
         sta INDEX
@@ -186,8 +193,9 @@ ierror: txa
 
 msg30:  .byte "VIC-X NOT FOUN", 'D' | $80
 msg31:  .byte "VIC-X LOCKE", 'D' | $80
-msglo:  .byte <msg30, <msg31
-msghi:  .byte >msg30, >msg31
+msg32:  .byte "VX80 NOT FOUN", 'D' | $80
+msglo:  .byte <msg30, <msg31, <msg32
+msghi:  .byte >msg30, >msg31, >msg32
 
 ; --- ICRNCH: the tokeniser ----------------------------------------------
 ; The ROM's CRUNCH ($A57C) with our keyword table searched before the
@@ -392,8 +400,11 @@ igone:  jsr CHRGET
         cmp #FIRSTTOK
         bcc @rom
         cmp #FIRSTFN
-        bcs @rom
-        jsr @run
+        bcc @stmt
+        cmp #VTEXTTOK
+        bne @rom
+        clc                     ; (@run wants C clear)
+@stmt:  jsr @run
         jmp NEWSTT
 @rom:   jsr CHRGOT
         jmp GONE3
@@ -414,7 +425,7 @@ ieval:  lda #0
         beq hexnum
         cmp #FIRSTFN
         bcc @rom
-        cmp #LASTTOK + 1
+        cmp #LASTFN + 1
         bcs @rom
         pha
         jsr CHRGET              ; to the '('
@@ -2610,6 +2621,25 @@ vbusy:  jsr chk
         rol
         jmp retA
 
+; VTEXT 80 | 40: VX80's 80 or 40 columns (vx80/), if it is loaded at $9000
+vtext:  ldy #3
+@sig:   lda VX80SIG,y
+        cmp vx80sig,y
+        bne @nf
+        dey
+        bpl @sig
+        jsr GETBYT
+        cpx #80
+        beq @on
+        cpx #40
+        bne @iq
+        jmp VX80 + 3            ; (its RTS goes on to the next statement)
+@on:    jmp VX80
+@iq:    jmp IQERR
+@nf:    ldx #ERR_NOVX80
+        jmp ERROR
+vx80sig: .byte $56, $58, $38, $30       ; "VX80"
+
 ; =======================================================================
 ; Keywords, in token order from $CC.  A keyword that starts another one
 ; comes after it (PALSAVE and PALFADE before PAL, VXON and VXOFF before VX).
@@ -2651,6 +2681,7 @@ kwtab:  KW "VXON"               ; $CC
         KW "VX"
         KW "HIT"
         KW "VBUSY"
+        KW "VTEXT"              ; $EA statement
         .byte 0
 
 stmts:  .word vxon-1, vxoff-1, vmode-1, vctrl-1, prio-1, wide-1, palsave-1
@@ -2658,6 +2689,7 @@ stmts:  .word vxon-1, vxoff-1, vmode-1, vctrl-1, prio-1, wide-1, palsave-1
         .word line-1, box-1, sprite-1, sproff-1, sprgroup-1, vpoke-1
         .word xpoke-1, blit-1, bfill-1, vsync-1, vload-1
 funcs:  .word vpeek-1, xpeek-1, vx-1, hit-1, vbusy-1
+        .word vtext-1           ; (stmts' entry for $EA, after the functions)
 
 ; =======================================================================
 ; Variables (part of the image, so a host install starts them at 0)

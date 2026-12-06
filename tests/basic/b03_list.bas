@@ -11,6 +11,7 @@
 20 layer:scroll:tile:vcls:plot:line:box:sprite
 30 sproff:sprgroup:vpoke:xpoke:blit:bfill:vsync:vload
 40 a=vpeek(0)+xpeek(0)+vx(0)+hit(0)+vbusy(0)
+45 vtext 80
 50 print"vxon":rem vxon
 60 a$=$def+fn
 500 r=1
@@ -26,6 +27,7 @@
 1010 data "20 layer:scroll:tile:vcls:plot:line:box:sprite"
 1020 data "30 sproff:sprgroup:vpoke:xpoke:blit:bfill:vsync:vload"
 1030 data "40 a=vpeek(0)+xpeek(0)+vx(0)+hit(0)+vbusy(0)"
+1035 data "45 vtext 80"
 1040 data "50 print"
 1050 data "vxon"
 1060 data ":rem vxon","60 a$=$def+fn",""

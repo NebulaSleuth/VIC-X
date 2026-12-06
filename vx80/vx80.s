@@ -129,6 +129,7 @@ nov2:   .byte "VX80 1.0: NEEDS VIC-X V2", 13, 0
         jmp on80                ; 36864
         jmp off40               ; 36867
         jmp install             ; 36870
+        .byte $56, $58, $38, $30        ; "VX80": VIC-X BASIC's VTEXT looks for it
 
 ; --- install: the hooks, and BASIC's top of memory down to $9000 --------
 install:
