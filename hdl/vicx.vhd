@@ -2330,11 +2330,12 @@ begin
                                         when 16#84# => rd_pal <= x"10";
                                         when 16#87# => rd_pal <= x"8A";     -- CAP_LO
                                         when 16#88# => rd_pal <= x"00";
-                                        when 16#90# => rd_pal <= x"56";     -- "VICX"
-                                        when 16#91# => rd_pal <= x"49";
-                                        when 16#92# => rd_pal <= x"43";
-                                        when 16#93# => rd_pal <= x"58";
-                                        when 16#94# to 16#9F# => rd_pal <= x"00";
+                                        when 16#90# => rd_pal <= x"56";     -- "VICX2": five letters,
+                                        when 16#91# => rd_pal <= x"49";     -- so Kawari's tools see
+                                        when 16#92# => rd_pal <= x"43";     -- an unknown board (four
+                                        when 16#93# => rd_pal <= x"58";     -- would be rev 3T)
+                                        when 16#94# => rd_pal <= x"32";
+                                        when 16#95# to 16#9F# => rd_pal <= x"00";
                                         when others =>
                                             rd_region <= REG_OVL;
                                             ov_ra     <= kla;

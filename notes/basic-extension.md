@@ -827,8 +827,10 @@ Section 12 (Kawari compatibility):
 12. ~~Order: phase 3 first?~~ Settled by v2-plan.md section 2: X1-X3
     came before the blitter and the Kawari front-end.
 13. ~~Keep X8?~~ Kept: built in v2 step 10 (CTRL bit 5, CAP_FEAT2 bit 7).
-14. Ask the Kawari author first (variant name, the flashing utilities, the
-    licence questions in kawari.md)?
+14. ~~Ask the Kawari author first?~~ Decided 2026-12-05: no. The front-end
+    was written from Kawari's documentation and register behaviour, with
+    none of its HDL, so it needs no permission. The flashing utilities are
+    kept away by VIC-X itself (v2-plan.md section 8.2).
 
 Section 13 (80-column editor):
 

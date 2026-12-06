@@ -537,7 +537,7 @@ DMA engine with the pixel blitter.
 | `0x83/0x84` | VERSION 1.16: the oldest with overlay DMA and the DMA IRQ, which the tests and krps check for |
 | `0x85/0x86` | Cursor: the VMEM address of the matrix cell (Novaterm), low byte first |
 | `0x87/0x88` | CAP_LO `$8A` (DVI, configurable RGB palette, hires modes), CAP_HI 0 |
-| `0x90-0x9F` | Variant name "VICX", NUL-terminated, so `config` and `flash` see an unknown board |
+| `0x90-0x9F` | Variant name "VICX2", NUL-terminated, so `config` and `flash` see an unknown board ("Unrecognized board"). Kawari's `ascii_variant_to_board_int` (`disks/util/common/util.c`) takes any four-letter name as rev 3T, so it was "VICX" until 2026-12-05. `$D034` also keeps them out: writes do nothing, it reads flash locked, and no flash chip answers, so `flash` stops at "UNKNOWN FLASH" |
 | the rest | Stored and read back (display flags, composite, timing), no effect |
 
 ### 8.4 Display

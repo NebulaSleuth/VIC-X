@@ -101,9 +101,12 @@ main:
         lda #KW_OV_VARIANT
         sta KW_A_LO
         EXPECT KW_A_VAL, 'V', 25
-        lda #KW_OV_VARIANT+4
+        lda #KW_OV_VARIANT+4            ; "VICX2": five letters, an unknown
+        sta KW_A_LO                     ; board to Kawari's tools
+        EXPECT KW_A_VAL, '2', 26
+        lda #KW_OV_VARIANT+5
         sta KW_A_LO
-        EXPECT KW_A_VAL, 0, 26
+        EXPECT KW_A_VAL, 0, 45
         lda #$1F                        ; chip model: PAL here, 6569R3
         sta KW_A_LO
         EXPECT KW_A_VAL, 1, 27

@@ -701,6 +701,8 @@ begin
             wr(A_LO, 16#93#);
             expect(A_VAL, 16#58#, "k02 variant X");
             wr(A_LO, 16#94#);
+            expect(A_VAL, 16#32#, "k02 variant 2");
+            wr(A_LO, 16#95#);
             expect(A_VAL, 0, "k02 variant NUL");
             wr(A_VAL, 16#41#);
             expect(A_VAL, 0, "k02 variant read-only");
