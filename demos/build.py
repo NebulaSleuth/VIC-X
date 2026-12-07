@@ -241,17 +241,30 @@ def blitter_files():
     return lines
 
 
+RACER_SONGS = ["racer", "racer_sunset", "racer_turbo", "racer_coast", "racer_night",
+               "racer_mirage", "racer_neon", "racer_storm", "racer_victory"]
+
+
 def racer_files():
-    """The racer's soundtrack (music/racer.mus) as SID register frames, 32
-    bytes each, for XRAM."""
+    """The racer's songs (music/racer*.mus, RACER_SONGS) as SID register
+    frames, 32 bytes each, one after another in XRAM (each whole 8 KB
+    pages): where each starts and how many pages, for the menu's SONG."""
     insts = HERE / "music" / "instruments.txt"
-    mus = HERE / "music" / "racer.mus"
-    n, _ = sidplay.tune_frames(mus, insts)
-    assert n % 256 == 0, f"racer.mus: {n} frames, not whole 8 KB pages"
-    (BUILD / "racer_music.bin").write_bytes(
-        b"".join(f + bytes(7) for f in sidplay.render(mus, insts, n)))
+    data = bytearray()
+    pages = []
+    for name in RACER_SONGS:
+        mus = HERE / "music" / f"{name}.mus"
+        n, _ = sidplay.tune_frames(mus, insts)
+        assert n % 256 == 0, f"{name}.mus: {n} frames, not whole 8 KB pages"
+        pages.append((len(data) // 8192, n // 256))
+        data += b"".join(f + bytes(7) for f in sidplay.render(mus, insts, n))
+    (BUILD / "racer_music.bin").write_bytes(bytes(data))
     racer_tables(BUILD / "racer" / "tables.inc")
-    return [f"MUS_PAGES   = {n // 256}"]
+    return [f"NSONGS      = {len(RACER_SONGS)}", ".pushseg", ".rodata",
+            "song_m:     .byte " + ", ".join(f">(MUSIC + {p} * 8192)" for p, _ in pages),
+            "song_h:     .byte " + ", ".join(f"^(MUSIC + {p} * 8192)" for p, _ in pages),
+            "song_n:     .byte " + ", ".join(str(n) for _, n in pages),
+            ".popseg"]
 
 
 PREPACK = {"bigworld": world_files, "blitter": blitter_files, "racer": racer_files}
