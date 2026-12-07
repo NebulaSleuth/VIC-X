@@ -50,7 +50,8 @@ DLLDIR = os.environ.get("VICX_DLLDIR", r"C:\msys64\ucrt64\bin")
 
 REU_SIZE = 2 * 1024 * 1024          # -reusize 2048
 SIG_XRAM = REU_SIZE - 16            # the demo's signature once its data is in XRAM
-BLOCK = 8192                        # data file blocks (unpacked size)
+BLOCK = 8192                        # data file blocks (unpacked size, at most LD_OUT's 8 KB)
+BLOCKS = {"racer": 7168}            # smaller, so the longest packed block fits under its longer program
 C1541 = os.environ.get("VICX_C1541", r"D:\Repos\vice-vicx\vice\build-headless\src\c1541.exe")
 D64_BYTES = 664 * 254               # free space on a 1541 disk
 
@@ -297,8 +298,9 @@ def pack(demo, assets):
     out = bytearray(b"VX")
     blocks = 0
     packmax = 0                                 # the longest packed block
-    for a in range(0, end, BLOCK):
-        raw = bytes(image[a:min(a + BLOCK, end)])
+    block = BLOCKS.get(demo, BLOCK)
+    for a in range(0, end, block):
+        raw = bytes(image[a:min(a + block, end)])
         packed = lzpack.pack(raw)
         packmax = max(packmax, len(packed))
         out += len(packed).to_bytes(2, "little") + a.to_bytes(3, "little")
@@ -539,11 +541,6 @@ def racer_tables(path):
     # the far stripes held still: one entry light (4: the dark copy), one
     # dark, by entry (page aligned, after zl)
     ram.append(("stpar", [4 * (x & 1) for x in range(256)]))
-    # where the stripes stop moving: a band (64 units of z) is r^2 / 1024
-    # rows, so RACER_SBAND entries of k rows (8.8, k = 8 i + 4) from depth
-    # row sqrt(1024 * RACER_SBAND * k); above it they would come and go
-    ram.append(("stn", [max(1, min(255, math.ceil(math.sqrt(4 * RACER_SBAND * (8 * i + 4)))))
-                        for i in range(256)] if RACER_SBAND else [1] * 256))
     # depth rows without the maths unit: rn[z / 16] (z < 4096; beyond, rq)
     # (8.8: rn whole rows, rnf the fraction)
     rnv = [min(255 * 256, round(256 * 65536 / max(1, 16 * i + 8))) for i in range(256)]
@@ -635,6 +632,12 @@ def racer_tables(path):
     ram2.append(("snlim", [256 - max(2, r) for r in range(22)]))
     # one-line entries above SCUT: cu(r) - cu(r + 1), the step of A / r a row
     ram2.append(("cud", [cu[r] - cu[r + 1] for r in range(23)]))
+    # where the stripes stop moving: a band (64 units of z) is r^2 / 1024
+    # rows, so RACER_SBAND entries of k rows (8.8, k = 8 i + 4) from depth
+    # row sqrt(1024 * RACER_SBAND * k); above it they would come and go
+    # (here, not below $D000: read once a region at most)
+    ram2.append(("stn", [max(1, min(255, math.ceil(math.sqrt(4 * RACER_SBAND * (8 * i + 4)))))
+                         for i in range(256)] if RACER_SBAND else [1] * 256))
     # the course's segments: the block each starts at, its curve, its
     # roadside objects (kind, gap, sides)
     for i, name in ((0, "seg_blk"), (1, "seg_c"), (3, "seg_kind"), (4, "seg_gap"), (5, "seg_side")):
