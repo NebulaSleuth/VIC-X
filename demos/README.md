@@ -291,7 +291,7 @@ the REU, a demo says what is missing and stops.
   I J K L and return, each with its own score and ships; the enemies aim
   at one ship each. The keys work in the menu too. (The keyboard's rows
   are port 1's lines: the demo reads them once with no column chosen and
-  leaves out of the keys what that joystick holds low.) Three ships each, one more at every
+  leaves out of the keys what that joystick holds low.) Five ships each, one more at every
   10,000 points and for each level cleared; a lost ship takes the enemies and bullets in the window
   with it; when no ship is left, GAME OVER and the menu again. There are
   four levels (islands, ice, desert, lava), each a ground map 4096 pixels

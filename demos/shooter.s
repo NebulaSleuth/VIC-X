@@ -58,7 +58,7 @@
 ; ship's and four of its shots').  One player uses the joystick in port 2
 ; or the keys W A S D or the cursor keys and space (1 and 2 choose in the
 ; menu); with two, both ships fly at once, the second (red wings) on port 1
-; or I J K L and return, each with its own score and ships.  Three ships
+; or I J K L and return, each with its own score and ships.  Five ships
 ; each, one more at every
 ; 10,000 points and for each level cleared; a lost ship takes the enemies and bullets in the window
 ; with it, so the next one starts in the clear; when no ship is left, GAME
@@ -188,6 +188,7 @@ WIDTH    = 384                  ; the widened window
 PSPEED   = 3                    ; the ship, pixels a frame
 PXMAX    = WIDTH - 32
 PYMIN    = 16
+START_SHIPS = 5                 ; ships a player starts with
 EXTRA_AT = $01                  ; an extra ship every 10,000 points (BCD, in ten thousands)
 INV_TIME = 130                  ; frames after a hit: gone, then blinking
 INV_HIDE = 90                   ; gone while the count is this or more
@@ -616,7 +617,7 @@ new_game:
         sta NEXT,x
         dex
         bpl :-
-        lda #3
+        lda #START_SHIPS
         sta LIVES
         ldx nplayers
         dex
@@ -3292,7 +3293,7 @@ key_joy: .byte JOY_UP, JOY_DOWN, JOY_LEFT, JOY_RIGHT, JOY_FIRE   ; W S A D space
 SC_A = HUD_V + 2 * 8                    ; "1:000000"
 SC_B = HUD_V + 512 + 2 * 8              ; "2:000000"
 FPS  = HUD_V + 2 * 512 + 4 * 8          ; "FPS 50"
-SH_A = HUD_V + 3 * 512 + 6 * 8          ; "SHIPS 3"
+SH_A = HUD_V + 3 * 512 + 6 * 8          ; "SHIPS 5"
 SH_B = HUD_V + 4 * 512 + 6 * 8
 LVL  = HUD_V + 6 * 512 + 8              ; "LEVEL" " 1"
 dst_lo: .repeat 6, I
@@ -3315,8 +3316,8 @@ txt_game:                               ; text sprites 0-4 in a game
         .byte "1:000000"
         .byte "2:000000"
         .byte "FPS     "
-        .byte "SHIPS 3 "
-        .byte "SHIPS 3 "
+        .byte "SHIPS 5 "
+        .byte "SHIPS 5 "
 txt_banner:                             ; 16 characters each
         .byte "   LEVEL 1      "
         .byte "   STAGE CLEAR  "
