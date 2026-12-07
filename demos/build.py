@@ -116,7 +116,7 @@ DEMOS = {
         ("PAL", "art/racer_pal.bin"), ("FADE", "art/racer_fade.bin"),
         ("CAR", "art/racer_car.bin"), ("SPIN", "art/racer_spin.bin"), ("PANEL", "art/racer_panel.bin"), ("PANEL2", "art/racer_panel2.bin"), ("INFO", "racer_info.bin"), ("OBJ", "art/racer_obj.bin"),
         ("RAM_TABLES", "racer_ram.bin"), ("CURVES", "racer_curves.bin"),
-        ("MUSIC", "racer_music.bin", 0x2000),       # on an 8 KB page: the window
+        ("MUSIC", "racer_music.bin"),
     ],
 }
 
@@ -246,24 +246,30 @@ RACER_SONGS = ["racer", "racer_sunset", "racer_turbo", "racer_coast", "racer_nig
 
 
 def racer_files():
-    """The racer's songs (music/racer*.mus, RACER_SONGS) as SID register
-    frames, 32 bytes each, one after another in XRAM (each whole 8 KB
-    pages): where each starts and how many pages, for the menu's SONG."""
+    """The racer's songs (music/racer*.mus, RACER_SONGS) as the SID's 25
+    registers for each frame, one after another in XRAM, each song a
+    register at a time (its n frames of register 0, then of 1...: slowly
+    changing runs, which pack to a sixth of frame by frame and so fit the
+    racer on a 1541 disk); the music fetches a frame with a 2D DMA (25 rows
+    of a byte, n apart).  Where each starts and its frames / 256."""
     insts = HERE / "music" / "instruments.txt"
     data = bytearray()
     pages = []
     for name in RACER_SONGS:
         mus = HERE / "music" / f"{name}.mus"
         n, _ = sidplay.tune_frames(mus, insts)
-        assert n % 256 == 0, f"{name}.mus: {n} frames, not whole 8 KB pages"
-        pages.append((len(data) // 8192, n // 256))
-        data += b"".join(f + bytes(7) for f in sidplay.render(mus, insts, n))
+        assert n % 256 == 0, f"{name}.mus: {n} frames, not whole pages of 256"
+        pages.append((len(data), n // 256))
+        frames = sidplay.render(mus, insts, n)
+        for r in range(25):
+            data += bytes(f[r] for f in frames)
     (BUILD / "racer_music.bin").write_bytes(bytes(data))
     racer_tables(BUILD / "racer" / "tables.inc")
     npages, nhints = racer_info()
     return [f"NSONGS      = {len(RACER_SONGS)}", ".pushseg", ".rodata",
-            "song_m:     .byte " + ", ".join(f">(MUSIC + {p} * 8192)" for p, _ in pages),
-            "song_h:     .byte " + ", ".join(f"^(MUSIC + {p} * 8192)" for p, _ in pages),
+            "song_l:     .byte " + ", ".join(f"<(MUSIC + {p})" for p, _ in pages),
+            "song_m:     .byte " + ", ".join(f">(MUSIC + {p})" for p, _ in pages),
+            "song_h:     .byte " + ", ".join(f"^(MUSIC + {p})" for p, _ in pages),
             "song_n:     .byte " + ", ".join(str(n) for _, n in pages),
             ".popseg", f"NPAGES      = {npages}", f"NHINTS      = {nhints}",
             f"INFO_PAGE   = {INFO_PW * INFO_PH}", f"INFO_HINT   = {INFO_HW * INFO_HH}"]
