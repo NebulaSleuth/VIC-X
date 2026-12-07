@@ -51,7 +51,7 @@ DLLDIR = os.environ.get("VICX_DLLDIR", r"C:\msys64\ucrt64\bin")
 REU_SIZE = 2 * 1024 * 1024          # -reusize 2048
 SIG_XRAM = REU_SIZE - 16            # the demo's signature once its data is in XRAM
 BLOCK = 8192                        # data file blocks (unpacked size, at most LD_OUT's 8 KB)
-BLOCKS = {"racer": 5120}            # smaller, so the longest packed block fits under its longer program
+BLOCKS = {"racer": 4096}            # smaller, so the longest packed block fits under its longer program
 C1541 = os.environ.get("VICX_C1541", r"D:\Repos\vice-vicx\vice\build-headless\src\c1541.exe")
 D64_BYTES = 664 * 254               # free space on a 1541 disk
 
@@ -114,7 +114,7 @@ DEMOS = {
         ("ROAD_TILES", "art/racer_road.tiles"), ("ROAD_MAP", "art/racer_road.map"),
         ("SKY_TILES", "art/racer_sky.tiles"), ("SKY_MAP", "art/racer_sky.map"),
         ("PAL", "art/racer_pal.bin"), ("FADE", "art/racer_fade.bin"),
-        ("CAR", "art/racer_car.bin"), ("SPIN", "art/racer_spin.bin"), ("PANEL", "art/racer_panel.bin"), ("OBJ", "art/racer_obj.bin"),
+        ("CAR", "art/racer_car.bin"), ("SPIN", "art/racer_spin.bin"), ("PANEL", "art/racer_panel.bin"), ("PANEL2", "art/racer_panel2.bin"), ("INFO", "racer_info.bin"), ("OBJ", "art/racer_obj.bin"),
         ("RAM_TABLES", "racer_ram.bin"), ("CURVES", "racer_curves.bin"),
         ("MUSIC", "racer_music.bin", 0x2000),       # on an 8 KB page: the window
     ],
@@ -260,11 +260,65 @@ def racer_files():
         data += b"".join(f + bytes(7) for f in sidplay.render(mus, insts, n))
     (BUILD / "racer_music.bin").write_bytes(bytes(data))
     racer_tables(BUILD / "racer" / "tables.inc")
+    npages, nhints = racer_info()
     return [f"NSONGS      = {len(RACER_SONGS)}", ".pushseg", ".rodata",
             "song_m:     .byte " + ", ".join(f">(MUSIC + {p} * 8192)" for p, _ in pages),
             "song_h:     .byte " + ", ".join(f"^(MUSIC + {p} * 8192)" for p, _ in pages),
             "song_n:     .byte " + ", ".join(str(n) for _, n in pages),
-            ".popseg"]
+            ".popseg", f"NPAGES      = {npages}", f"NHINTS      = {nhints}",
+            f"INFO_PAGE   = {INFO_PW * INFO_PH}", f"INFO_HINT   = {INFO_HW * INFO_HH}"]
+
+
+INFO_PW, INFO_PH = 22, 14              # an INFORMATION page: characters, lines
+INFO_HW, INFO_HH = 32, 4               # a hint (the bar under the menu)
+
+
+def screen_codes(s):
+    out = bytearray()
+    for ch in s.upper():
+        if "A" <= ch <= "Z":
+            out.append(ord(ch) - 64)
+        elif " " <= ch <= "?":
+            out.append(ord(ch))
+        else:
+            raise SystemExit(f"racer_info.txt: no screen code for {ch!r}")
+    return bytes(out)
+
+
+def racer_info():
+    """racer_info.txt's pages and hints, wrapped and padded, as screen codes:
+    build/racer_info.bin, the pages then the hints."""
+    import textwrap
+    items, cur = [], None
+    for line in (HERE / "racer_info.txt").read_text().split("\n"):
+        if line.startswith("#"):
+            continue
+        if line.startswith("== "):
+            cur = [line[3:].strip(), []]
+            items.append(cur)
+        elif cur is not None:
+            cur[1].append(line)
+    data = {"page": bytearray(), "hint": bytearray()}
+    count = {"page": 0, "hint": 0}
+    for kind, lines in items:
+        w, h = (INFO_PW, INFO_PH) if kind == "page" else (INFO_HW, INFO_HH)
+        paras = [p for p in "\n".join(lines).strip().split("\n\n") if p.strip()]
+        out = []
+        if kind == "page":                  # the title, a blank line
+            first = paras[0].split("\n")
+            out += [first[0], ""]
+            paras = ["\n".join(first[1:])] + paras[1:]
+        for i, p in enumerate(paras):
+            if i and kind == "page":
+                out.append("")
+            out += textwrap.wrap(" ".join(p.split()), w)
+        if len(out) > h:
+            raise SystemExit(f"racer_info.txt: a {kind} of {len(out)} lines (at most {h}): {out[0]}")
+        out += [""] * (h - len(out))
+        data[kind] += b"".join(screen_codes(l.ljust(w)) for l in out)
+        count[kind] += 1
+    (BUILD / "racer_info.bin").write_bytes(bytes(data["page"] + data["hint"]))
+    return count["page"], count["hint"]
 
 
 PREPACK = {"bigworld": world_files, "blitter": blitter_files, "racer": racer_files}
