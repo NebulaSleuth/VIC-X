@@ -51,7 +51,7 @@ DLLDIR = os.environ.get("VICX_DLLDIR", r"C:\msys64\ucrt64\bin")
 REU_SIZE = 2 * 1024 * 1024          # -reusize 2048
 SIG_XRAM = REU_SIZE - 16            # the demo's signature once its data is in XRAM
 BLOCK = 8192                        # data file blocks (unpacked size, at most LD_OUT's 8 KB)
-BLOCKS = {"racer": 7168}            # smaller, so the longest packed block fits under its longer program
+BLOCKS = {"racer": 6144}            # smaller, so the longest packed block fits under its longer program
 C1541 = os.environ.get("VICX_C1541", r"D:\Repos\vice-vicx\vice\build-headless\src\c1541.exe")
 D64_BYTES = 664 * 254               # free space on a 1541 disk
 
@@ -114,7 +114,7 @@ DEMOS = {
         ("ROAD_TILES", "art/racer_road.tiles"), ("ROAD_MAP", "art/racer_road.map"),
         ("SKY_TILES", "art/racer_sky.tiles"), ("SKY_MAP", "art/racer_sky.map"),
         ("PAL", "art/racer_pal.bin"), ("FADE", "art/racer_fade.bin"),
-        ("CAR", "art/racer_car.bin"), ("OBJ", "art/racer_obj.bin"),
+        ("CAR", "art/racer_car.bin"), ("SPIN", "art/racer_spin.bin"), ("OBJ", "art/racer_obj.bin"),
         ("RAM_TABLES", "racer_ram.bin"), ("CURVES", "racer_curves.bin"),
         ("MUSIC", "racer_music.bin", 0x2000),       # on an 8 KB page: the window
     ],
@@ -669,7 +669,10 @@ def assemble(demo):
     defs = [x for d in os.environ.get("VICX_DEMO_DEFS", "").split() for x in ("-D", d)]
     run([Path(CC65) / "ca65", "-g", *defs, "-I", REPO / "include", "-I", HERE / "lib", "-I", BUILD / demo,
          "-o", obj, HERE / f"{demo}.s"])
-    run([Path(CC65) / "ld65", "-C", HERE / "lib" / "demo.cfg", "-Ln", BUILD / f"{demo}.lbl", "-o", prg, obj])
+    cfg = HERE / "lib" / f"{demo}.cfg"           # a demo can have its own layout
+    if not cfg.exists():
+        cfg = HERE / "lib" / "demo.cfg"
+    run([Path(CC65) / "ld65", "-C", cfg, "-Ln", BUILD / f"{demo}.lbl", "-o", prg, obj])
     return prg
 
 
