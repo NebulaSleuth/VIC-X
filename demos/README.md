@@ -339,7 +339,11 @@ the REU, a demo says what is missing and stops.
   on line 224 of 263 (85%), and six minutes of the menu, the first two
   levels and one-player games on line 202 (the build of 2026-11-30,
   before the menu's panel and the keyboard). Two players and the keyboard
-  have not been tried there. The NTSC window reaches the frame's last line (12
+  have not been tried there. With the full NTSC window
+  (384x224) on the core of 2026-12-03, four minutes of the demo through
+  levels one, two and the start of three lost no frame and ended its
+  busiest frame on line 210 of 263; at 50 Hz on the same core the busiest
+  frame ended on line 308 of 312. The NTSC window reaches the frame's last line (12
   lines below the 200); cores from before 2026-12-03 published no collision
   list for such a window, and on those nothing collides at 60 Hz.
 - Not built: "Nothing breaks" (needs well-known games and demos;
