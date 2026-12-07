@@ -535,7 +535,10 @@ def racer_tables(path):
     # low byte of the distance of depth row r (for the stripes)
     ram.append(("zl", [round(65536 / r) if r else 0 for r in range(256)]))
     # depth rows without the maths unit: rn[z / 16] (z < 4096; beyond, rq)
-    ram.append(("rn", [min(255, round(65536 / max(1, 16 * i + 8))) for i in range(256)]))
+    # (8.8: rn whole rows, rnf the fraction)
+    rnv = [min(255 * 256, round(256 * 65536 / max(1, 16 * i + 8))) for i in range(256)]
+    ram.append(("rn", [v >> 8 for v in rnv]))
+    ram.append(("rnf", [v & 255 for v in rnv]))
     # 1.5 r: half the asphalt's width at depth row r, pixels
     ram.append(("rw", [min(255, round(1.5 * r)) for r in range(256)]))
     # sizes (gen_racer's SIZES: 64 50 40 32 24 18 12 8) by depth row: a car
@@ -557,6 +560,13 @@ def racer_tables(path):
     ram.append(("cu_hi", [v >> 8 for v in cu]))
     ram.append(("cu2_lo", [v & 255 for v in cu2]))
     ram.append(("cu2_hi", [v >> 8 for v in cu2]))
+    # the same in eighths of a row, rows 0-31 (where a curve starts)
+    cuf = [min(32767, round(RACER_Q0 / max(i / 8, 1))) for i in range(256)]
+    cu2f = [min(32767, round(256 * RACER_Q0 / max(i / 8, 4) ** 2)) for i in range(256)]
+    ram.append(("cuf_lo", [v & 255 for v in cuf]))
+    ram.append(("cuf_hi", [v >> 8 for v in cuf]))
+    ram.append(("cu2f_lo", [v & 255 for v in cu2f]))
+    ram.append(("cu2f_hi", [v >> 8 for v in cu2f]))
     data = bytearray()
     lines.append(f"RACER_RAM = ${RACER_RAM:04X}")
     for name, vals in ram:
