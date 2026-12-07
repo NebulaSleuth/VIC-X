@@ -10,7 +10,7 @@ numpy and Pillow.
 | `nanobanana.py` | generates a picture with Google's Nano Banana models (Gemini image API; key from `GEMINI_API_KEY`) |
 | `prep_art.py` | turns the generated pictures into VIC-X-ready PNGs for the demos (needs Pillow) |
 | `gen_art.py`  | draws procedural demo art (the bullets; the other pictures are fallbacks) |
-| `gen_shooter.py` | draws all of the shooter demo's art: the level's ground from 32x32 blocks, clouds, sprites |
+| `gen_shooter.py` | draws the shooter demo's art (all but its four end enemies, which `prep_art.py` prepares): the level's ground from 32x32 blocks, clouds, sprites |
 | `lzpack.py`   | an LZ77 packer for data the demos unpack on the 6502 (LZ4-style tokens, 8 KB blocks) |
 | `pngio.py`    | the PNG reader and writer both use |
 | `gen_video.py` | renders the `video` demo's footage: a numpy raytracer (frames) and SID music on the bounce times (a register stream) (needs numpy and Pillow) |

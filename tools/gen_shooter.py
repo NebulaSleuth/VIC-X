@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Michael Hartman
 
-"""gen_shooter - draw the shooter demo's artwork as PNGs (no outside assets).
+"""gen_shooter - draw the shooter demo's artwork as PNGs (all but the four end
+enemies, which are pictures prepared by prep_art.py).
 
   gen_shooter.py OUTDIR
 
@@ -24,8 +25,6 @@ run writes the same pictures:
   shooter_spr16.png   three 16x16 frames: a small enemy (two frames), the
                       ship's shot
   shooter_spr8.png    four 8x8 frames: enemy bullets, two colours, two sizes
-  shooter_boss.png    64x64: the left half of the end-of-level enemy (the
-                      demo draws it again mirrored for the right half)
   shooter_panel.png   two 64x64 pieces of the menu's 192x128 framed panel:
                       its top left corner and the middle of its top (the
                       demo mirrors them for the other four pieces)
@@ -643,46 +642,6 @@ def explosion(k):
     return rows
 
 
-def boss():
-    """The left half (64x64) of the end-of-level enemy, 128x64 in all: a
-    broad hull with a chin that holds the core, gun mounts, engines on its
-    back (it flies nose down) and running lights."""
-    cv = Canvas(64, 64)
-    hull_a, hull_b = (126, 84, 176), (44, 26, 78)
-
-    def light(x, y):
-        return 1.16 - 0.006 * x - 0.008 * y
-
-    def u(x):
-        return 64 - x                                   # distance from the centre line
-
-    cv.paint(lambda x, y: 20 <= u(x) <= 31 and 1 <= y <= 12,
-             lambda x, y: (150, 236, 255) if y < 3.2 else mix((70, 76, 100), light(x, y)))
-    cv.paint(lambda x, y: (u(x) / 61.0) ** 2 + ((y - 27) / 21.0) ** 2 <= 1 and y >= 7,
-             lambda x, y: mix(lerp(hull_a, hull_b, clamp((y - 6) / 42.0)), light(x, y)))
-    cv.paint(lambda x, y: u(x) <= 24 - max(0, y - 40) * 0.95 and 36 <= y <= 62.5,
-             lambda x, y: mix(lerp((96, 60, 140), (36, 22, 64), clamp((y - 36) / 26.0)), light(x, y)))
-    cv.paint(lambda x, y: (u(x) / 61.0) ** 2 + ((y - 27) / 21.0) ** 2 <= 1 and y >= 7 and
-             (abs(u(x) - 17) < 0.55 or abs(u(x) - 39) < 0.55 or abs(u(x) - 53) < 0.55 or abs(y - 27) < 0.55),
-             lambda x, y: (30, 18, 52))
-    cv.paint(lambda x, y: (u(x) / 61.0) ** 2 + ((y - 27) / 21.0) ** 2 > 0.86 and
-             (u(x) / 61.0) ** 2 + ((y - 27) / 21.0) ** 2 <= 1 and y >= 27,
-             lambda x, y: (190, 150, 230))
-    for (cu, cy, rad) in ((29, 33, 6.2), (47, 26, 4.6)):                # gun mounts
-        cv.paint(lambda x, y, cu=cu, cy=cy, rad=rad: math.hypot(u(x) - cu, y - cy) <= rad,
-                 lambda x, y, cu=cu, cy=cy, rad=rad: mix(
-                     lerp((190, 200, 214), (60, 68, 92), clamp(math.hypot(u(x) - cu, y - cy) / rad)), light(x, y)))
-        cv.paint(lambda x, y, cu=cu, cy=cy, rad=rad: math.hypot(u(x) - cu, y - cy - 1) <= rad * 0.38,
-                 lambda x, y: (255, 214, 90))
-    cv.paint(lambda x, y: math.hypot(u(x), y - 45) <= 11.5, lambda x, y: (26, 16, 44))
-    cv.paint(lambda x, y: math.hypot(u(x), y - 45) <= 9.3,
-             lambda x, y: lerp((255, 250, 220), (236, 48, 40), clamp(math.hypot(u(x), y - 45) / 9.3) ** 0.8))
-    for cu in (8, 22, 34, 45, 55):                                      # running lights
-        cy = 27 + 21.0 * math.sqrt(max(0, 1 - (cu / 61.0) ** 2)) - 3.2
-        cv.paint(lambda x, y, cu=cu, cy=cy: math.hypot(u(x) - cu, y - cy) <= 1.3, lambda x, y: (120, 255, 236))
-    return cv.rows()
-
-
 PANEL_FILL = (10, 14, 44)               # the text sprites' background (HUD_BG in shooter.s)
 
 
@@ -740,7 +699,6 @@ def main():
         ("shooter_spr16", lambda: sheet([gnat(0), gnat(45), shot()])),
         ("shooter_spr8", lambda: sheet([bullet((255, 120, 20), 2.9), bullet((255, 190, 40), 3.6),
                                         bullet((255, 60, 190), 2.9), bullet((255, 130, 230), 3.6)])),
-        ("shooter_boss", boss),
         ("shooter_panel", panel),
     ]
     for name, fn in jobs:

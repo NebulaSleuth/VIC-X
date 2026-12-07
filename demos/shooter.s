@@ -62,7 +62,10 @@
 ; each, one more at every
 ; 20,000 points; a lost ship takes the enemies and bullets in the window
 ; with it, so the next one starts in the clear; when no ship is left, GAME
-; OVER and the menu again.  The artwork is drawn by tools/gen_shooter.py.
+; OVER and the menu again.  The artwork is drawn by tools/gen_shooter.py,
+; but for each level's end enemy: four generated pictures (art/raw/,
+; prepared by tools/prep_art.py), whose pattern and 24 colours come with
+; the level, as do where its core and its guns are.
 ;
 ; Test builds: -D SHOOT_SCRIPT plays a scripted joystick in port 2 (the
 ; hand-played path: the menu, ships lost, GAME OVER; =2 chooses two players,
@@ -105,7 +108,7 @@ WAVES_RAM   = $C400             ; the level's wave script, in C64 RAM (up to 3 K
 .assert CLD_TILES_LEN <= FONT_V - CLD_TILES_V, error, "cloud tiles overrun the font"
 .assert CLD_MAP_LEN = 64 * 64 * 2, error, "the cloud map is not 64 x 64"
 .assert SPR32_LEN <= BOSS_V - SPR32_V, error, "32x32 patterns overrun the boss"
-.assert BOSS_LEN <= SPR16_V - BOSS_V, error, "boss pattern too long"
+.assert BOSS1_LEN <= SPR16_V - BOSS_V, error, "boss pattern too long"
 .assert SPR16_LEN <= SPR8_V - SPR16_V, error, "16x16 patterns too long"
 .assert SPR8_LEN <= HUD_V - SPR8_V, error, "8x8 patterns too long"
 .assert HUD_V + 7 * 512 <= PANEL_V, error, "text patterns overrun the panel"
@@ -664,19 +667,22 @@ start_level:
         inx
         cpx #NSPR
         bne :-
-        lda level                       ; 32 bytes of lv_assets a level: three
-        asl                             ; transfers to VRAM, one to RAM
+        lda level                       ; LV_SIZE (48) bytes of lv_assets a level:
+        asl                             ; five transfers to VRAM, one to RAM
         asl
         asl
         asl
+        sta t0
         asl
+        clc
+        adc t0
         clc
         adc #<lv_assets
         sta pp
         lda #>lv_assets
         adc #0
         sta pp + 1
-        lda #3
+        lda #5
         sta t0
         lda #VICX_DMA_SRC_XRAM | VICX_DMA_DST_VRAM
         jsr load_tab
@@ -693,13 +699,21 @@ start_level:
         sta kf,x
         lda k_hp,x
         sta khp,x
+        lda k_hy,x
+        sta khy,x
         iny
         inx
         cpx #4
         bne :-
-        ldx level
-        lda lv_bosshp,x
+        ldx level                       ; its end enemy: the shots it takes, where
+        lda lv_bosshp,x                 ; its core is and where its guns are
         sta khp + K_BOSS
+        lda lv_bosscy,x
+        sta khy + K_BOSS
+        lda lv_bossgx,x
+        sta bgx
+        lda lv_bossgy,x
+        sta bgy
         sec                             ; the ground starts at the bottom of its map
         lda #<4096
         sbc scr_h
@@ -1034,7 +1048,7 @@ damage:
         sta ex + 1
         clc
         lda YL,x
-        adc k_hy,y
+        adc khy,y
         sta ey
         lda YH,x
         adc #0
@@ -2175,7 +2189,7 @@ enemy_fire:
         dec bx + 1
 :       clc
         lda YL,x
-        adc k_hy,y
+        adc khy,y
         sta by
         lda #0
         sta bcol
@@ -2207,17 +2221,25 @@ enemy_fire:
         dey
         bpl :-
         rts
-@guns:  sec
+@guns:  clc                             ; (its y is in the window: YH is 0)
+        lda YL,x
+        adc bgy
+        sta by
+        lda #0
+        adc #0
+        sta by + 1
+        sec
         lda bx
-        sbc #35
+        sbc bgx
         sta bx
         bcs :+
         dec bx + 1
 :       jsr aim
         jsr spawn_bullet
+        lda bgx
+        asl
         clc
-        lda bx
-        adc #70
+        adc bx
         sta bx
         bcc :+
         inc bx + 1
@@ -3098,17 +3120,17 @@ assets: ASSET CLD_TILES, CLD_TILES_V, CLD_TILES_LEN
         ASSET SPR32, SPR32_V, SPR32_LEN
         ASSET SPR16, SPR16_V, SPR16_LEN
         ASSET SPR8, SPR8_V, SPR8_LEN
-        ASSET BOSS, BOSS_V, BOSS_LEN
         ASSET CLD_PAL, VICX_PALETTE + 129 * 4, CLD_PAL_LEN    ; clouds: bank 8
         ASSET SPR32_PAL, VICX_PALETTE + 144 * 4, SPR32_PAL_LEN
         ASSET SPR16_PAL, VICX_PALETTE + 200 * 4, SPR16_PAL_LEN
         ASSET SPR8_PAL, VICX_PALETTE + 216 * 4, SPR8_PAL_LEN
-        ASSET BOSS_PAL, VICX_PALETTE + 224 * 4, BOSS_PAL_LEN
         ASSET PANEL, PANEL_V, PANEL_LEN
         ASSET PANEL_PAL, VICX_PALETTE + 248 * 4, PANEL_PAL_LEN
 assets_end:
 ; and with each level: its ground's tiles, map and colours (entries 16-127)
-; to VRAM, its wave script to RAM; 32 bytes a level
+; and its end enemy's pattern and colours (224-247) to VRAM, its wave script
+; to RAM; LV_SIZE bytes a level
+LV_SIZE = 48
 lv_assets:
 .repeat NLEVELS, I
         .faraddr .ident(.sprintf("GND%d_TILES", I + 1)), GND_TILES_V
@@ -3117,6 +3139,10 @@ lv_assets:
         .word .ident(.sprintf("GND%d_MAP_LEN", I + 1))
         .faraddr .ident(.sprintf("GND%d_PAL", I + 1)), VICX_PALETTE + 16 * 4
         .word .ident(.sprintf("GND%d_PAL_LEN", I + 1))
+        .faraddr .ident(.sprintf("BOSS%d", I + 1)), BOSS_V
+        .word .ident(.sprintf("BOSS%d_LEN", I + 1))
+        .faraddr .ident(.sprintf("BOSS%d_PAL", I + 1)), VICX_PALETTE + 224 * 4
+        .word .ident(.sprintf("BOSS%d_PAL_LEN", I + 1))
         .faraddr .ident(.sprintf("WAVES%d", I + 1)), WAVES_RAM
         .word .ident(.sprintf("WAVES%d_LEN", I + 1))
 .endrepeat
@@ -3135,7 +3161,7 @@ k_plo:  .byte <(P_GNAT / 32), <(P_WING / 32), <(P_POD / 32), <(BOSS_V / 32)
 k_phi:  .byte >(P_GNAT / 32), >(P_WING / 32), >(P_POD / 32), >(BOSS_V / 32)
 k_h:    .byte 16, 32, 32, 64                    ; height
 k_hx:   .byte 8, 16, 16, 64                     ; centre (the boss: of both halves)
-k_hy:   .byte 8, 16, 16, 40
+k_hy:   .byte 8, 16, 16, 0                      ; (the boss: lv_bosscy)
 k_hp:   .byte 1, 3, 8, 0                        ; shots it takes (the boss: lv_bosshp)
 k_sclo: .byte $10, $30, $80, $00                ; score, BCD: 10, 30, 80, 5000
 k_schi: .byte $00, $00, $00, $50
@@ -3361,6 +3387,9 @@ auto:       .res 1              ; the demo plays itself
 level:      .res 1              ; 0 = the first
 ctrl_on:    .res 1              ; CTRL while the game shows
 kf:         .res 4              ; this level: frames between shots, by kind
+khy:        .res 4              ; the centre's y, by kind
+bgx:        .res 1              ; its end enemy's guns: how far each side of the centre
+bgy:        .res 1              ; and how far down
 khp:        .res 4              ; and hit points
 snd_w3:     .res 1              ; voice 3's waveform
 state:      .res 1

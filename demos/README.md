@@ -41,10 +41,15 @@ To change a picture, replace it in `art/raw/` (or generate a new one with
 by `../tools/gen_art.py`, and the desktop (wallpaper, icons, window
 frames, menus, pointer) by `../tools/gen_desktop.py`; its photo is the
 castle picture again, as `art/desktop_photo.png` (160x100, 160 colours).
-Everything in `shooter` (four levels' ground, the clouds, the ships, the
-enemies, explosions and bullets) is drawn by `../tools/gen_shooter.py` at
-build time, from shapes and noise with fixed seeds; its text is the
-character ROM's.
+Almost everything in `shooter` (four levels' ground, the clouds, the ships,
+the enemies, explosions and bullets) is drawn by `../tools/gen_shooter.py`
+at build time, from shapes and noise with fixed seeds; its text is the
+character ROM's. The exception is each level's end enemy (a hornet, a sea
+creature, a scarab, a horned skull): four Nano Banana pictures
+(`art/raw/shooter_boss1-4.jpg`, generated with `gemini-3.1-flash-image`
+from text prompts asking for an original design on a green background),
+which `prep_art.py` cuts out, shrinks to 128x64, halves (the demo mirrors
+the left half) and reduces to 24 colours as `art/shooter_boss1-4.png`.
 
 Everything goes through `../tools/png2vicx.py`, the same converter you
 would use for your own PNGs.

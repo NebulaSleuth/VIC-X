@@ -12,7 +12,7 @@ Each demo is a PRG plus an REU image that holds its pictures, tiles and
 palettes (XRAM is the REU's memory).  The artwork is art/*.png, made from
 the Nano Banana pictures in art/raw/ by ../tools/prep_art.py (run again with
 --prep after changing them); the bullet sprites come from ../tools/gen_art.py,
-and everything in the shooter from ../tools/gen_shooter.py.  Run one in the GTK fork with:
+and everything in the shooter but its end enemies from ../tools/gen_shooter.py.  Run one in the GTK fork with:
 
   x64sc -vicx -reu -reusize 2048 -reuimage build/<demo>.reu build/<demo>.prg
 
@@ -79,7 +79,8 @@ CONVERSIONS = [
     ("shooter_spr32", GEN, ["--mode", "sprites8", "--sprite", "32x32", "--palbase", "144", "--colours", "56"]),
     ("shooter_spr16", GEN, ["--mode", "sprites8", "--sprite", "16x16", "--palbase", "200", "--colours", "16"]),
     ("shooter_spr8", GEN, ["--mode", "sprites8", "--sprite", "8x8", "--palbase", "216", "--colours", "8"]),
-    ("shooter_boss", GEN, ["--mode", "sprites8", "--sprite", "64x64", "--palbase", "224", "--colours", "24"]),
+] + [(f"shooter_boss{n}", ART, ["--mode", "sprites8", "--sprite", "64x64", "--palbase", "224", "--colours", "24"])
+     for n in range(1, 5)] + [
     ("shooter_panel", GEN, ["--mode", "sprites8", "--sprite", "64x64", "--palbase", "248", "--colours", "6"]),
 ] + [(f"gallery{i}", ART, ["--mode", "bitmap8", "--palbase", "16", "--colours", "240", "--fades", "16"])
      for i in range(4)]
@@ -129,13 +130,13 @@ DEMOS = {
     "video": [("VIDEO", "video.bin")],          # first: the player reads its header at XRAM 0
     "shooter": [x for n in range(1, 5) for x in (
         (f"GND{n}_TILES", f"shooter_ground{n}.tiles"), (f"GND{n}_MAP", f"shooter_ground{n}.map"),
-        (f"GND{n}_PAL", f"shooter_ground{n}.pal"), (f"WAVES{n}", f"shooter_waves{n}.bin"))] + [
+        (f"GND{n}_PAL", f"shooter_ground{n}.pal"), (f"WAVES{n}", f"shooter_waves{n}.bin"),
+        (f"BOSS{n}", f"shooter_boss{n}.spr"), (f"BOSS{n}_PAL", f"shooter_boss{n}.pal"))] + [
         ("CLD_TILES", "shooter_clouds.tiles"), ("CLD_MAP", "shooter_clouds.map"),
         ("CLD_PAL", "shooter_clouds.pal"),
         ("SPR32", "shooter_spr32.spr"), ("SPR32_PAL", "shooter_spr32.pal"),
         ("SPR16", "shooter_spr16.spr"), ("SPR16_PAL", "shooter_spr16.pal"),
         ("SPR8", "shooter_spr8.spr"), ("SPR8_PAL", "shooter_spr8.pal"),
-        ("BOSS", "shooter_boss.spr"), ("BOSS_PAL", "shooter_boss.pal"),
         ("PANEL", "shooter_panel.spr"), ("PANEL_PAL", "shooter_panel.pal"),
     ],
 }
@@ -474,10 +475,10 @@ SHOOTER_EV = {"MIRROR": 0x80, "LOW": 0x40, "NOP": 0x3D, "SCROLL": 0x3E, "END": 0
 # the shots that one takes.  The ground is ../tools/gen_shooter.py's
 # THEMES, in the same order.
 SHOOTER_LEVELS = [
-    dict(density=0.45, flip=False, fire=(150, 96, 64, 34), boss_hp=50),
-    dict(density=0.70, flip=True, fire=(104, 66, 44, 27), boss_hp=80),
-    dict(density=1.00, flip=False, fire=(80, 50, 32, 22), boss_hp=110),
-    dict(density=1.10, flip=True, fire=(70, 44, 28, 19), boss_hp=140),
+    dict(density=0.45, flip=False, fire=(150, 96, 64, 34), boss_hp=50, core=52, guns=(37, 46)),
+    dict(density=0.70, flip=True, fire=(104, 66, 44, 27), boss_hp=80, core=40, guns=(35, 41)),
+    dict(density=1.00, flip=False, fire=(80, 50, 32, 22), boss_hp=110, core=49, guns=(37, 22)),
+    dict(density=1.10, flip=True, fire=(70, 44, 28, 19), boss_hp=140, core=51, guns=(10, 32)),
 ]
 
 
@@ -654,7 +655,13 @@ def shooter_tables(path):
               "lv_fire:                        ; a level's frames between shots, by kind"]
     lines += ["        .byte " + ", ".join(str(v) for v in lv["fire"]) for lv in SHOOTER_LEVELS]
     lines += ["lv_bosshp:                      ; and the shots its last enemy takes",
-              "        .byte " + ", ".join(str(lv["boss_hp"]) for lv in SHOOTER_LEVELS)]
+              "        .byte " + ", ".join(str(lv["boss_hp"]) for lv in SHOOTER_LEVELS),
+              "lv_bosscy:                      ; its core: how far down its 128x64 picture",
+              "        .byte " + ", ".join(str(lv["core"]) for lv in SHOOTER_LEVELS),
+              "lv_bossgx:                      ; its two guns: how far each side of the middle",
+              "        .byte " + ", ".join(str(lv["guns"][0]) for lv in SHOOTER_LEVELS),
+              "lv_bossgy:                      ; and how far down",
+              "        .byte " + ", ".join(str(lv["guns"][1]) for lv in SHOOTER_LEVELS)]
     lines.append("path_lo:  .byte " + ", ".join(f"<path_{n.lower()}" for n in names))
     lines.append("path_hi:  .byte " + ", ".join(f">path_{n.lower()}" for n in names))
     for n in names:
