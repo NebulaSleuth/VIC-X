@@ -535,14 +535,9 @@ def racer_tables(path):
     ram = []
     # low byte of the distance of depth row r (for the stripes)
     ram.append(("zl", [round(65536 / r) if r else 0 for r in range(256)]))
-    # the far stripes held still, from the first still entry s (index x - s;
-    # 4: the dark copy): two bands of two entries next to the moving ones,
-    # then one entry light, one dark by x's parity p.  stm for an even s,
-    # stm + 256 for an odd one
-    for p in (0, 1):
-        c = 4 * p
-        ram.append(("stm" if p == 0 else "stm_1",
-                    [c, c, 4 - c, 4 - c] + [4 * ((p + j) & 1) for j in range(4, 256)]))
+    # the far stripes held still: one entry light (4: the dark copy), one
+    # dark, by entry (page aligned, after zl)
+    ram.append(("stpar", [4 * (x & 1) for x in range(256)]))
     # where the stripes stop moving: a band (64 units of z) is r^2 / 1024
     # rows, so RACER_SBAND entries of k rows (8.8, k = 8 i + 4) from depth
     # row sqrt(1024 * RACER_SBAND * k); above it they would come and go
