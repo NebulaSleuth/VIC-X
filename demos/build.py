@@ -623,6 +623,8 @@ def racer_tables(path):
     lines.append("SLIM_N = 22")
     ram2.append(("slim", [max(2, r) for r in range(22)]))
     ram2.append(("snlim", [256 - max(2, r) for r in range(22)]))
+    # one-line entries above SCUT: cu(r) - cu(r + 1), the step of A / r a row
+    ram2.append(("cud", [cu[r] - cu[r + 1] for r in range(23)]))
     # the course's segments: the block each starts at, its curve, its
     # roadside objects (kind, gap, sides)
     for i, name in ((0, "seg_blk"), (1, "seg_c"), (3, "seg_kind"), (4, "seg_gap"), (5, "seg_side")):
