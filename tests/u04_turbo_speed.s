@@ -20,8 +20,10 @@
 ;  13     a read of I/O 1 ($DE00) is a C64 bus cycle: at 63 cycles per PHI2
 ;         a loop around one makes one turn per PHI2 cycle
 ;  14     CIA registers: one access per PHI2 cycle, the same loop count
-;  15     the SID and the colour RAM cost no bus cycle: a loop with a read
-;         of each runs at the full 63x
+;  15     the SID and the colour RAM cost no bus cycle, but four CPU cycles
+;         an access at this speed instead of one (0.065 PHI2 cycles, as
+;         measured on the board): a loop of 16 cycles with a read of each
+;         takes 22, so it runs at 63 * 16 / 22 = 46x
 ;
 ; Tolerance 3 % (5 % for 13 and 14).
 ;
@@ -147,7 +149,7 @@ main:
         bcc :+
         FAIL 14
 :
-        ; --- 15: SID and colour RAM reads are fast
+        ; --- 15: SID and colour RAM reads: no bus cycle, four CPU cycles
         jsr measure_fast        ; 1 MHz
         lda cnt
         sta ref
@@ -156,7 +158,7 @@ main:
         SPEED $0F
         jsr measure_fast
         SPEED 0
-        lda #63
+        lda #46
         jsr check
         bcc :+
         FAIL 15

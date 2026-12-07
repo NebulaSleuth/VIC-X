@@ -174,6 +174,19 @@ options and environment variables.
 | `t27_windows`      | XRAM windows: CAP_XRAM, paging, REU sharing, priority over ROM, slot rules, code in a window |
 | `t28_dma`          | DMA: fill, copy, masked 2D, chains, busy, IRQ bit, register space, start while busy, length 0 |
 
+The `uNN_*.s` tests are for the fork's model of the C64 Ultimate's turbo and
+REU preload (`vice-vicx/VICX.md`), not for VIC-X:
+
+| Test | What it checks |
+|------|----------------|
+| `u01_turbo_regs` | `$D031`, `$D07A/$D07B` and the mirrors in "U64 Turbo Registers" mode |
+| `u02_turbo_enable_bit` | `$D030`, `$D031` and `$D0BC` in "TurboEnable Bit" mode with SuperCPU detection |
+| `u03_turbo_off` | no turbo registers with Turbo Control off or manual |
+| `u04_turbo_speed` | the hold after a reset, CPU cycles per PHI2 cycle, badline timing, bus cycles and chip register accesses |
+| `u05_turbo_pixels` | colour register writes land on their pixel: four-pixel stripes |
+| `u06_turbo_snapshot` | the turbo state in a snapshot |
+| `u07_reu_preload` | `-reupreload` with `-reupreloadoffset` |
+
 ### On an Ultimate over the network
 
 `tests/hw/` runs programs on a real Ultimate (U64, C64 Ultimate) through

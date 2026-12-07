@@ -18,6 +18,9 @@ Directives in a test's header comments:
                                     x in C64 pixels (doubled when VIC-X is on)
     ; HPIXEL: <x> <y> <RRGGBB>      the same with x in hires pixels (VIC-X on,
                                     two per C64 pixel: X1)
+    ; DIFFER: <x1> <y1> <x2> <y2>   after the preceding RUN, the two screenshot
+    ; SAME: <x1> <y1> <x2> <y2>     pixels (as they are in the file) must differ,
+                                    or be the same
     ; EXIT: cycle-limit             after the preceding RUN: the run is expected
                                     to end at the cycle limit (result on screen)
 
@@ -119,12 +122,16 @@ def png_read(path):
 def parse_test(path):
     runs, mon = [], None
     for line in path.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"\s*;\s*(RUN|MON|H?PIXEL|EXIT):\s*(.*?)\s*$", line)
+        m = re.match(r"\s*;\s*(RUN|MON|H?PIXEL|EXIT|DIFFER|SAME):\s*(.*?)\s*$", line)
         if not m:
             continue
         kind, arg = m.groups()
         if kind == "RUN":
-            runs.append({"args": arg.split(), "pixels": [], "cyclelimit": False})
+            runs.append({"args": arg.split(), "pixels": [], "pairs": [], "cyclelimit": False})
+        elif kind in ("DIFFER", "SAME"):
+            if not runs:
+                raise ValueError(f"{path.name}: {kind} before any RUN")
+            runs[-1]["pairs"].append(tuple(int(v) for v in arg.split()) + (kind == "SAME",))
         elif kind == "EXIT":
             if not runs or arg != "cycle-limit":
                 raise ValueError(f"{path.name}: bad EXIT line")
@@ -140,7 +147,7 @@ def parse_test(path):
             rgb = tuple(int(col[i:i + 2], 16) for i in (0, 2, 4))
             runs[-1]["pixels"].append((int(x), int(y), rgb, neg, kind == "HPIXEL"))
     if not runs:
-        runs.append({"args": ["-vicx"], "pixels": [], "cyclelimit": False})
+        runs.append({"args": ["-vicx"], "pixels": [], "pairs": [], "cyclelimit": False})
     return runs, mon
 
 
@@ -191,7 +198,7 @@ def main():
                 shot.unlink()
             cmd = [str(x64sc)] + BASE_ARGS + ["-limitcycles", opts.cycles,
                                               "-directory", str(data)]
-            if run["pixels"]:
+            if run["pixels"] or run["pairs"]:
                 cmd += ["-exitscreenshot", str(shot)]
             if mon:
                 cmd += ["-moncommands", str(mon)]
@@ -229,6 +236,15 @@ def main():
                 if not ok:
                     want = ("not " if neg else "") + "%02X%02X%02X" % rgb
                     problems.append(f"pixel {x},{y} is %02X%02X%02X, want {want}" % got)
+            for (x1, y1, x2, y2, same) in run["pairs"]:
+                if not shot.exists():
+                    problems.append("no screenshot")
+                    break
+                _, _, pixel = png_read(shot)
+                a, c = pixel(x1, y1), pixel(x2, y2)
+                if (a == c) != same:
+                    problems.append(f"pixels {x1},{y1} and {x2},{y2} are %02X%02X%02X and %02X%02X%02X, want "
+                                    % (a + c) + ("the same" if same else "different"))
             if problems:
                 failed += 1
                 print(f"FAIL  {label}: " + "; ".join(problems))
