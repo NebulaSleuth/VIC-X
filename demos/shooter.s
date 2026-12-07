@@ -60,7 +60,7 @@
 ; menu); with two, both ships fly at once, the second (red wings) on port 1
 ; or I J K L and return, each with its own score and ships.  Three ships
 ; each, one more at every
-; 20,000 points; a lost ship takes the enemies and bullets in the window
+; 10,000 points and for each level cleared; a lost ship takes the enemies and bullets in the window
 ; with it, so the next one starts in the clear; when no ship is left, GAME
 ; OVER and the menu again.  The artwork is drawn by tools/gen_shooter.py,
 ; but for each level's end enemy: four generated pictures (art/raw/,
@@ -188,7 +188,7 @@ WIDTH    = 384                  ; the widened window
 PSPEED   = 3                    ; the ship, pixels a frame
 PXMAX    = WIDTH - 32
 PYMIN    = 16
-EXTRA_AT = $02                  ; an extra ship every 20,000 points (BCD, in ten thousands)
+EXTRA_AT = $01                  ; an extra ship every 10,000 points (BCD, in ten thousands)
 INV_TIME = 130                  ; frames after a hit: gone, then blinking
 INV_HIDE = 90                   ; gone while the count is this or more
 SHOT_GAP = 7                    ; frames between shots
@@ -842,7 +842,7 @@ clear_field:
         bne :-
         rts
 
-; An extra ship for player X each time the score passes another 20,000
+; An extra ship for player X each time the score passes another 10,000
 ; (nine at most; not while the demo plays).  Keeps X and Y.
 extra_ship:
         lda auto
@@ -1193,10 +1193,21 @@ state_run:
         jmp sfx_boom
 @clear: cmp #70
         bne :+
-        lda #2
+        lda auto                        ; a ship for the level, to each player
+        bne @ban                        ; still flying (nine at most)
+        ldx #1
+@bonus: lda LIVES,x
+        beq @nb
+        cmp #9
+        bcs @nb
+        inc LIVES,x
+        jsr sfx_extra
+@nb:    dex
+        bpl @bonus
+@ban:   lda #2
         jmp banner
 :       cmp #255                        ; five seconds, then the next level
-        bne @out                        ; (after the last, the first again)
+        bne @rts                        ; (after the last, the first again)
         inc level
         lda level
         cmp #NLEVELS
@@ -1206,8 +1217,9 @@ state_run:
 :       jmp start_level
 @over:  lda state_t
         cmp #250
-        bne @out
+        bne @rts
         jmp goto_menu                   ; back to the menu and the demo
+@rts:   rts
 
 ; Show banner A (1 the level, 2 stage clear, 3 game over), or none (0): at
 ; the next state_run (the collision list is read through port 0, and the

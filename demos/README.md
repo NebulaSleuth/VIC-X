@@ -292,7 +292,7 @@ the REU, a demo says what is missing and stops.
   at one ship each. The keys work in the menu too. (The keyboard's rows
   are port 1's lines: the demo reads them once with no column chosen and
   leaves out of the keys what that joystick holds low.) Three ships each, one more at every
-  20,000 points; a lost ship takes the enemies and bullets in the window
+  10,000 points and for each level cleared; a lost ship takes the enemies and bullets in the window
   with it; when no ship is left, GAME OVER and the menu again. There are
   four levels (islands, ice, desert, lava), each a ground map 4096 pixels
   long at one pixel a frame (about 80 seconds) ending with a large enemy
