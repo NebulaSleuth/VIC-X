@@ -74,12 +74,13 @@
 ; the game and loses no ship, and the script ends at the start of it); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
 ; the divide in software); -D SHOOT_LOAD ends the run after the level with
 ; the busiest frame's load as VICE's exit code (see load_line);
-; -D SHOOT_LEVEL=n starts at level n.
+; -D SHOOT_LEVEL=n starts at level n; -D SHOOT_BOSS starts every level at
+; its end, with the end enemy seconds away, and no ship is lost.
 
 NEED_XRAM_MB = 2
 NEED_FEAT    = VICX_FEAT_TILES | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER
 CPU_TEXT     = $C200                ; demo.inc's "FPS nn" (shown by a sprite)
-LD_IN        = $3800                ; the loader's buffer, above this program
+LD_IN        = $3C00                ; the loader's buffer, above this program
 .include "demo.inc"
 .include "assets.inc"
 .include "tables.inc"
@@ -721,6 +722,12 @@ start_level:
         lda #>4096
         sbc scr_h + 1
         sta gy + 1
+.ifdef SHOOT_BOSS                       ; (the level's end at once: 160 lines to go)
+        lda #160
+        sta gy
+        lda #0
+        sta gy + 1
+.endif
         lda #<((WIDTH - 32) / 2)        ; one ship in the middle; two side by side
         ldx nplayers
         dex
@@ -741,6 +748,21 @@ start_level:
         sta wv
         lda #>WAVES_RAM
         sta wv + 1
+.ifdef SHOOT_BOSS                       ; (and the script from where it waits for the ground)
+        ldy #1
+@skip:  lda (wv),y
+        and #$3F
+        cmp #EV_SCROLL
+        beq @found
+        clc
+        lda wv
+        adc #4
+        sta wv
+        bcc @skip
+        inc wv + 1
+        bne @skip
+@found:
+.endif
         lda #S_EBUL
         sta ebul_next
         lda #S_EXPL
@@ -1100,7 +1122,7 @@ player_hit:
         jsr sfx_hurt
         lda #INV_TIME
         sta INV,x
-.ifdef SHOOT_VIDEO                      ; (for a video: no ship lost, as in the demo)
+.if .defined(SHOOT_VIDEO) .or .defined(SHOOT_BOSS)      ; (no ship lost, as in the demo)
         jmp @out
 .endif
         lda auto
