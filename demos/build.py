@@ -114,7 +114,7 @@ DEMOS = {
         ("ROAD_TILES", "art/racer_road.tiles"), ("ROAD_MAP", "art/racer_road.map"),
         ("SKY_TILES", "art/racer_sky.tiles"), ("SKY_MAP", "art/racer_sky.map"),
         ("PAL", "art/racer_pal.bin"), ("FADE", "art/racer_fade.bin"),
-        ("CAR", "art/racer_car.bin"), ("SPIN", "art/racer_spin.bin"), ("PANEL", "art/racer_panel.bin"), ("PANEL2", "art/racer_panel2.bin"), ("WX", "art/racer_wx.bin"), ("INFO", "racer_info.bin"), ("OBJ", "art/racer_obj.bin"),
+        ("CAR", "art/racer_car.bin"), ("SPIN", "art/racer_spin.bin"), ("PANEL", "art/racer_panel.bin"), ("PANEL2", "art/racer_panel2.bin"), ("WX", "art/racer_wx.bin"), ("FLASH", "art/racer_flash.bin"), ("INFO", "racer_info.bin"), ("OBJ", "art/racer_obj.bin"),
         ("RAM_TABLES", "racer_ram.bin"), ("CURVES", "racer_curves.bin"),
         ("MUSIC", "racer_music.bin"),
     ],
