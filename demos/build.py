@@ -51,7 +51,7 @@ DLLDIR = os.environ.get("VICX_DLLDIR", r"C:\msys64\ucrt64\bin")
 REU_SIZE = 2 * 1024 * 1024          # -reusize 2048
 SIG_XRAM = REU_SIZE - 16            # the demo's signature once its data is in XRAM
 BLOCK = 8192                        # data file blocks (unpacked size, at most LD_OUT's 8 KB)
-BLOCKS = {"racer": 4096}            # smaller, so the longest packed block fits under its longer program
+BLOCKS = {"racer": 3072}            # smaller, so the longest packed block fits under its longer program
 C1541 = os.environ.get("VICX_C1541", r"D:\Repos\vice-vicx\vice\build-headless\src\c1541.exe")
 D64_BYTES = 664 * 254               # free space on a 1541 disk
 
