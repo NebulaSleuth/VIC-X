@@ -12,9 +12,8 @@
 ; and harder numbers than the one before.  Layer 0 is clouds, 4-bit 8x8 tiles in
 ; one palette bank, two pixels a frame.  Both also slide sideways with the
 ; ship, the clouds further.  Everything that moves is a sprite of the sprite
-; engine, in front of both layers; the VIC-II shows nothing (CTRL bit 5, no
-; badlines, where the build has it; otherwise its empty screen stays behind
-; the ground).
+; engine, in front of both layers; the VIC-II's empty screen stays behind
+; the ground.
 ;
 ; Sprite entries (a lower entry is in front), groups and hit masks:
 ;    0-7    text: 64x8 sprites whose patterns the blitter fills from a font
@@ -41,8 +40,7 @@
 ; copies it to $20400.  All text is 8x8 blits (2D DMA) from a font of 64
 ; glyphs in VRAM, made from the character ROM at the start, into the text
 ; sprites' patterns: a changed score digit is one blit.  Enemy bullets are
-; aimed with a divide: the maths unit's where the build has it, a loop
-; otherwise.
+; aimed with a divide in software.
 ;
 ; Enemies follow paths made of straight pieces (tables.inc, from build.py,
 ; which also makes each level's wave script: what arrives when, where and on
@@ -74,8 +72,8 @@
 ; hand-played path: the menu, ships lost, GAME OVER; =2 chooses two players,
 ; =3 turns the volume down, =4 starts at level 3, =5 looks at every level in
 ; the menu and starts at level 2; with -D SHOOT_VIDEO the demo's pilot flies
-; the game and loses no ship, and the script ends at the start of it); -D SHOOT_V1 ignores CAP_FEAT2 (badlines on,
-; the divide in software); -D SHOOT_LOAD ends the run after the level with
+; the game and loses no ship, and the script ends at the start of it);
+; -D SHOOT_LOAD ends the run after the level with
 ; the busiest frame's load as VICE's exit code (see load_line);
 ; -D SHOOT_LEVEL=n starts at level n; -D SHOOT_BOSS starts every level at
 ; its end, with the end enemy seconds away, and no ship is lost.
@@ -263,24 +261,6 @@ main:
         ldy #>msg_nospr
         jmp demo_fail
 :
-        ; what this build has of v2: no badlines (X8) and the maths unit (X6)
-        lda #0
-        sta has_math
-        sta ctrl_x8
-.ifndef SHOOT_V1
-        lda VICX_CAP_FEAT
-        bpl @v1                         ; bit 7: CAP_FEAT2 is there
-        lda VICX_CAP_FEAT2
-        and #VICX_FEAT2_NOBADL
-        beq :+
-        lda #VICX_CTRL_NOBADL
-        sta ctrl_x8
-:       lda VICX_CAP_FEAT2
-        and #VICX_FEAT2_MATH
-        sta has_math
-@v1:
-.endif
-
         ; the whole visible frame.  PAL: 35 lines above the 200 and 37 below.
         ; NTSC: 12 above and 12 below, where the frame ends (as wide.s
         ; found).  (Cores from before 2026-12-03 published no collision
@@ -467,7 +447,6 @@ font:   jsr render
         dex
         bpl :-
         lda #VICX_CTRL_L0 | VICX_CTRL_L1 | VICX_CTRL_SPR | VICX_CTRL_BGTRANS
-        ora ctrl_x8
         sta ctrl_on
         lda #0
         sta jprev
@@ -2458,25 +2437,10 @@ aim:
         sta bvy + 1
 :       rts
 
-; A = A * 256 / den, for A < den (0-255): the maths unit's unsigned divide
-; (X6) where the build has one, else eight steps of shift and subtract.
-; Keeps X.
+; A = A * 256 / den, for A < den (0-255): eight steps of shift and
+; subtract.  Keeps X.
 ratio:
-        ldy has_math
-        beq @soft
-        ldy #0
-        sty VICX_MATH_AL
-        sta VICX_MATH_AH
-        lda den
-        sta VICX_MATH_BL
-        sty VICX_MATH_BH
-        lda #VICX_MATH_DIVU
-        sta VICX_MATH_OP
-:       lda VICX_MATH_OP
-        bmi :-
-        lda VICX_MATH_QUOT
-        rts
-@soft:  ldy #8
+        ldy #8
 @step:  asl t1
         asl
         bcs :+
@@ -3427,8 +3391,6 @@ BC:     .res NSPR               ; bullets: colour (0 or 4 patterns on)
 scr_h:      .res 2              ; the window's height
 pymax:      .res 1
 ybot:       .res 2              ; the bottom text row
-ctrl_x8:    .res 1              ; CTRL bit 5 if the build has it
-has_math:   .res 1
 nchr:       .res 1
 space:      .res 1
 rbg:        .res 1
