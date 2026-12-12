@@ -174,6 +174,11 @@ needs no install sequencer.
 Two new operation codes, with descriptor bytes +28 to +30 (unused today;
 +24-+27 hold the scaled-copy steps).
 
+The bytes are per operation. Since 2026-12-12 the scaled copy (operation
+6) has its own +28 and +29, the start fractions taken from v1 (CAP_BLIT
+bit 6, `hdl/scaled-start-fraction.md`): +28 the Y fraction and +29 the X
+fraction, in 256ths of a source row and byte, read by operation 6 only.
+
 | Op | Name | Meaning |
 |----|------|---------|
 | 7 | PIXCOPY | 2D copy with x in pixels: source and destination start at a pixel inside their first byte, length is the width in pixels, and each pixel is combined by the raster operation |
@@ -290,6 +295,7 @@ New conformance tests in `tests/`, in the existing style (`; RUN:` and
 | `t42_text` | Text layer: characters, attributes, the second set, cursor, blink timing, stride 80; the 1-bit bitmap mode (extended mode 11) |
 | `t43_pixblit` | PIXCOPY/PIXFILL at every depth and starting pixel, each raster operation, transparency |
 | `t44_nobadlines` | CTRL bit 5: cycle counts on a badline with the VIC-II graphics hidden; no effect while they show |
+| `t45_fraction` | From v1 (`t36_fraction` there): the scaled copy's start fractions, +28 Y and +29 X (CAP_BLIT bit 6); PASS without checks on a build without bit 6 |
 
 The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 
@@ -318,6 +324,7 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 9 X5 | done; t43, t04 and t36 updated (CAP_FEAT2 $7F, CAP_BLIT $3F) | done: the DMA byte loop steps x in pixels for PIXCOPY/PIXFILL, a second 8-byte cache holds the destination block, descriptors and list entries load bytes 0-30 (HAS_PIX); tb_vicx_dma checks every depth and operation, overlap, mirror, backwards, the wrap, lists and a copy with a layer on, with and without X5 | CAP_FEAT2 `$7F`; fits (90% ALMs, 486 RAM blocks), timing met (0.079 ns HDMI, 0.883 ns clk64, 3.032 ns clk_sys); t43 passes on the MiSTer |
 | 10 X8 | done; t44 new, t04 and t36 updated (CAP_FEAT2 $FF) | done: CTRL bit 5 latched per line and out to the VIC-II as `vic_nobadl` (HAS_NOBADL); tb_vicx_v2 checks the readback, the per-line latch, the lock and reset, with and without X8 | CAP_FEAT2 `$FF`; the VIC-II gates its badline and draws its graphics as `$D021` background; fits (90% ALMs, 486 RAM blocks), timing met with seed 1 (0.383 ns HDMI, 0.990 ns clk64, 3.713 ns clk_sys; seeds 7 and 8 miss HDMI in `ascal` by 0.1 ns); t44, t04, t36 pass on the MiSTer |
 | 11 Kawari | done; k01-k07 new, t04 and t36 updated (CAP_FEAT $DF); `tests/run-kawari.py` runs Kawari's regtest, mathtest (2 expected failures from its own 16-bit constants), copyfill and dma, and checks pixels of its 80-column driver and four demos; the text swap bit added to X3 | done: the front-end in `vicx` (HAS_KAWARI, needs X7): decode, 256-byte overlay, one waiting operation, layer 0 set up on hires lines, `vic_hidegfx` split from `vic_nobadl`; tb_vicx_kawari follows k01-k07, the other testbenches run with it built but locked | CAP_FEAT `$5F`; `$D019/$D01A` bit 4 merged in the core, VIC-II `hidegfx` input; fits (92% ALMs, 487 RAM blocks), timing met (0.358 ns HDMI, 0.589 ns clk64, 2.445 ns clk_sys); k01-k07 pass on the MiSTer (k04 by its pixels), and t01, t03-t05, t07, t08, t29, t36-t44 still do |
+| v1 port: scaled-copy start fractions | done in `vicx-v2` (c531e72f6); t45_fraction new (v1's t36_fraction), t04 allows bit 6 (CAP_BLIT $7F); the headless build the tests use predates it and skips t45 | done (73dc5ea): +28/+29 for operation 6 beside the pixel blitter's +28-+30, CAP_BLIT bit 6, descriptors read to +29 or +30; tb_vicx_dma with and without bit 6, with and without X5, and a must-fail run | not yet: `CAP_BLIT => x"5F"` in `fpga64_sid_iec.vhd`, then a build |
 | VX80 | done (software): `vx80/`, b20-b22 in `tests/run-basic.py` (`# PRG: vx80`); VIC-X BASIC's `VTEXT 80`/`VTEXT 40` (token $EA, b23-b24); C= F1 and RUN/STOP-RESTORE entered at KEYLOG and $FE66 (b25); Kawari's 80-column driver showed lost fills on the MiSTer, fixed by holding the CPU and keeping IDX bytes written during an operation (section 8.5), in VICE too (it ends the running operation instead of holding) | the CPU hold (`kw_hold` into `cpu_halt`); tb_vicx_kawari checks three fills back to back; IDX bytes written during an operation kept at its end (`kw_iw`), checked too | CPU hold and IDX rule built with SEED 2 (92% ALMs, 488 RAM blocks; 0.443 ns HDMI, 0.754 ns clk64, 3.457 ns clk_sys); VX80's `tests/hw/vx80_check.s` passes; Kawari's regtest, mathtest, copyfill and dma pass, and its 80-column driver, ball, grogu, horse and split run (`tests/hw/run_kawari_mister.py`) |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
