@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; shooter.s - Shooter: a vertical shooter in four levels on a 1 MHz 6510.
+; shooter.s - Sky Raxor: a vertical shooter in four levels on a 1 MHz 6510.
 ;
 ; The whole visible frame is the playfield (the wide window: 384x272 on PAL,
 ; 384x224 on NTSC).  Layer 1 is the ground, 16x16 tiles in 256 colours, a
@@ -17,17 +17,18 @@
 ; the ground).
 ;
 ; Sprite entries (a lower entry is in front), groups and hit masks:
-;    0-6    text: 64x8 sprites whose patterns the blitter fills from a font
-;           (scores, ships, frame rate and the banner; or the menu, double
-;           width, and its cursor); no group
-;    7-14   explosions; no group
-;   15-42   enemy bullets      group 2, hit group 1
-;   43-44   the two ships      group 1, hit groups 2 and 3
-;   45-56   their shots        group 4, hit group 3 (6 a ship)
-;   57-76   enemies            group 3, hit groups 1 and 4
-;   77-78   the end-of-level enemy: one 64x64 pattern, and again mirrored
-; A build of VIC-X with fewer entries than 79 needs the demo assembled with
-; -D SPR64: 64 entries (5 explosions, 20 bullets, 4 shots a ship).
+;    0-7    text: 64x8 sprites whose patterns the blitter fills from a font
+;           (scores, ships, frame rate and the banner; or the menu: the
+;           title's two halves, its lines, double width, and its cursor);
+;           no group
+;    8-15   explosions; no group
+;   16-43   enemy bullets      group 2, hit group 1
+;   44-45   the two ships      group 1, hit groups 2 and 3
+;   46-57   their shots        group 4, hit group 3 (6 a ship)
+;   58-77   enemies            group 3, hit groups 1 and 4
+;   78-79   the end-of-level enemy: one 64x64 pattern, and again mirrored
+; A build of VIC-X with fewer entries than 80 needs the demo assembled with
+; -D SPR64: 64 entries (5 explosions, 19 bullets, 4 shots a ship).
 ; so the collision list holds only bullet/ship, ship/enemy and shot/enemy
 ; pairs, and the entry numbers say which, and whose.  The list is read at the start of
 ; a frame, for the frame that just ended; that frame showed the table built
@@ -51,7 +52,9 @@
 ; LEVEL, VOLUME (either stick up and down, fire to choose; on LEVEL and
 ; VOLUME left and right set it).  LEVEL is the level a game starts at; the
 ; demo behind the menu shows it when it changes, and otherwise moves on to
-; the next level every half minute; it makes no sound.  The panel is six 64x64 sprites, two
+; the next level every half minute; it makes no sound.  The title, SKY
+; RAXOR, is a picture (tools/gen_logo.py): two 64x64 sprites side by side,
+; 4 bits a pixel in palette bank 7.  The panel is six 64x64 sprites, two
 ; patterns and their mirror images, in the last text entry and the five
 ; after it, in front of every object; the explosions that own those five
 ; move, while the menu shows, to entries the demo does not use (the second
@@ -86,7 +89,8 @@ LD_IN        = $3C00                ; the loader's buffer, above this program
 .include "tables.inc"
 
 ; --- VRAM ---------------------------------------------------------------
-GND_TILES_V = $00000            ; ground tiles, 8-bit 16x16 (up to 64 KB)
+GND_TILES_V = $00000            ; ground tiles, 8-bit 16x16 (up to 60 KB)
+LOGO_V      = $0F000            ; the menu's title: two 64x64 patterns, 4-bit
 GND_MAP_V   = $10000            ; 32 x 256 entries
 CLD_TILES_V = $14000            ; cloud tiles, 4-bit 8x8 (up to 8 KB)
 FONT_V      = $16000            ; 64 glyphs, 8x8 8-bit, for the text blits
@@ -95,12 +99,12 @@ SPR32_V     = $19000            ; eleven 32x32 patterns
 BOSS_V      = $1BC00            ; 64x64
 SPR16_V     = $1CC00            ; three 16x16 patterns
 SPR8_V      = $1CF00            ; four 8x8 patterns
-HUD_V       = $1D000            ; the seven text sprites' patterns, 64x8 (512 bytes) each
+HUD_V       = $1D000            ; seven text patterns, 64x8 (512 bytes) each
 PANEL_V     = $1DE00            ; the menu's panel: two 64x64 patterns, to $1FE00
 LVL_V       = $1FE00            ; the menu's LEVEL line, one more text pattern
 WAVES_RAM   = $C400             ; the level's wave script, in C64 RAM (up to 3 KB)
 .repeat NLEVELS, I
-  .assert .ident(.sprintf("GND%d_TILES_LEN", I + 1)) <= GND_MAP_V - GND_TILES_V, error, "ground tiles overrun the ground map"
+  .assert .ident(.sprintf("GND%d_TILES_LEN", I + 1)) <= LOGO_V - GND_TILES_V, error, "ground tiles overrun the title"
   .assert .ident(.sprintf("GND%d_TILES_LEN", I + 1)) < $10000, error, "ground tiles: more than one transfer"
   .assert .ident(.sprintf("GND%d_MAP_LEN", I + 1)) = 32 * 256 * 2, error, "the ground map is not 32 x 256"
   .assert .ident(.sprintf("WAVES%d_LEN", I + 1)) <= $0C00, error, "the wave script is over 3 KB"
@@ -115,6 +119,8 @@ WAVES_RAM   = $C400             ; the level's wave script, in C64 RAM (up to 3 K
 .assert HUD_V + 7 * 512 <= PANEL_V, error, "text patterns overrun the panel"
 .assert PANEL_V + 2 * 4096 = LVL_V .and LVL_V + 512 = $20000, error, "the level line's pattern"
 .assert PANEL_LEN = 2 * 4096, error, "the panel is not two 64x64 patterns"
+.assert LOGO_LEN = 2 * 2048 .and LOGO_V + LOGO_LEN <= GND_MAP_V, error, "the title is not two 4-bit 64x64 patterns"
+.assert LOGO_PAL_LEN <= 15 * 4, error, "the title has more than a bank's colours"
 
 P_SHIP   = SPR32_V              ; patterns
 P_BANK   = SPR32_V + 1 * 1024
@@ -135,12 +141,14 @@ CHARS   = $C000                 ; screen codes $00-$3F from the character ROM
 ORDER   = (3 << VICX_ORDER_SPR) | (2 << VICX_ORDER_L0) | (1 << VICX_ORDER_L1)
 
 ; --- sprite entries -------------------------------------------------------
-NTEXT    = 7                    ; text entries 0-6
+NTEXT    = 8                    ; text entries 0-7 (a game uses 0-6)
+NTPAT    = 7                    ; and their patterns at HUD_V
 S_BANNER = 5                    ; and 6
-S_CURSOR = 5                    ; in the menu
+S_CURSOR = 6                    ; in the menu
+LOGO_BANK = 7                   ; the title's palette bank: entries 113-127
 .ifdef SPR64                    ; for a build with 64 entries: fewer of each
 NEXPL    = 5
-NEBUL    = 20
+NEBUL    = 19
 NSHOT    = 4                    ; a ship
 .else
 NEXPL    = 8
@@ -155,7 +163,7 @@ S_SHOT   = S_PLAYER + 2         ; the first ship's, then the second's
 S_ENEMY  = S_SHOT + 2 * NSHOT
 S_BOSS_L = S_ENEMY + NENEMY
 S_BOSS_R = S_BOSS_L + 1
-NSPR     = S_BOSS_R + 1         ; 79, or 64
+NSPR     = S_BOSS_R + 1         ; 80, or 64
 
 G_PLAYER = %0001                ; collision groups
 G_EBUL   = %0010
@@ -177,6 +185,7 @@ M_GAME   = 0                    ; what the text sprites show
 M_MENU   = 1
 PANEL_X  = (WIDTH - 192) / 2    ; the menu's panel, 192x128
 PANEL_Y  = 36
+LOGO_Y   = 42                   ; the title's sprites (its picture is lines 5-58 of them)
 FIRE_DX  = 20                   ; the demo fires with its enemy this close to straight ahead
 DEMO_TIME = 6                   ; the demo's next level after this many * 256 frames
 
@@ -1799,18 +1808,14 @@ show_menu:
         sta pp
         lda #>txt_menu
         sta pp + 1
-        jsr print5                      ; the title's sprite (four patterns high) and VOLUME
-        lda #5                          ; the other lines: the banner's patterns
+        lda #4                          ; VOLUME, then the other lines: the
+        jsr print8                      ; banner's patterns
+        lda #5
         jsr print8
         lda #6
         jsr print8
         lda #(LVL_V - HUD_V) / 512      ; and one more
         jsr print8
-        lda #<(HUD_V + 11 * 64)         ; the title's second row, 3 lines below the first
-        sta tdst
-        lda #>(HUD_V + 11 * 64)
-        sta tdst + 1
-        jsr print_t
         jsr lvl_show
         jsr vol_show
         lda #1                          ; the panel takes the explosions' entries
@@ -2707,7 +2712,7 @@ hide:   lda tab_lo,x
 
 ; --- the text sprites -------------------------------------------------------
 
-; The seven text sprites for mode A (M_GAME, M_MENU): where each is, its size,
+; The text sprites for mode A (M_GAME, M_MENU): where each is, its size,
 ; on or off.
 set_layout:
         tax
@@ -2762,18 +2767,18 @@ set_layout:
         sta SPRTAB + S_CURSOR * 8 + VICX_S_PAT
         lda #>(P_GNAT / 32)
         sta SPRTAB + S_CURSOR * 8 + VICX_S_PAT + 1
-        lda tpat_lo + 5                 ; the title is one sprite, the first
-        sta SPRTAB + 1 * 8 + VICX_S_PAT ; four patterns high; the lines' text
-        lda tpat_hi + 5                 ; is in the banner's two, a pattern
-        sta SPRTAB + 1 * 8 + VICX_S_PAT + 1     ; of its own, and the fifth
-        lda tpat_lo + 6
-        sta SPRTAB + 2 * 8 + VICX_S_PAT
-        lda tpat_hi + 6
-        sta SPRTAB + 2 * 8 + VICX_S_PAT + 1
-        lda #<(LVL_V / 32)
-        sta SPRTAB + 3 * 8 + VICX_S_PAT
-        lda #>(LVL_V / 32)
-        sta SPRTAB + 3 * 8 + VICX_S_PAT + 1
+        ldx #5                          ; the title's two halves, then the
+        ldy #5 * 8                      ; lines: their text is in the banner's
+@mp:    lda mpat_lo,x                   ; two patterns, one of its own, and
+        sta SPRTAB + VICX_S_PAT,y       ; the fifth
+        lda mpat_hi,x
+        sta SPRTAB + VICX_S_PAT + 1,y
+        tya
+        sec
+        sbc #8
+        tay
+        dex
+        bpl @mp
         rts
 :       cmp #M_GAME
         bne :+
@@ -2937,7 +2942,6 @@ print8: asl
         sta tdst + 1
         lda #<HUD_V
         sta tdst
-print_t:                                ; (or at tdst)
         lda #0
         sta pi
 :       ldy pi
@@ -3161,6 +3165,8 @@ assets: ASSET CLD_TILES, CLD_TILES_V, CLD_TILES_LEN
         ASSET SPR8_PAL, VICX_PALETTE + 216 * 4, SPR8_PAL_LEN
         ASSET PANEL, PANEL_V, PANEL_LEN
         ASSET PANEL_PAL, VICX_PALETTE + 248 * 4, PANEL_PAL_LEN
+        ASSET LOGO, LOGO_V, LOGO_LEN
+        ASSET LOGO_PAL, VICX_PALETTE + (LOGO_BANK * 16 + 1) * 4, LOGO_PAL_LEN
 assets_end:
 ; and with each level: its ground's tiles, map and colours (entries 16-127)
 ; and its end enemy's pattern and colours (224-247) to VRAM, its wave script
@@ -3219,12 +3225,23 @@ bank_hi: .byte >(P_BANK / 32), >(P_BANK2 / 32)
 shot_base: .byte S_SHOT, S_SHOT + NSHOT
 
 ; the text sprites' patterns
-tpat_lo: .repeat NTEXT, I
+tpat_lo: .repeat NTPAT, I
         .byte <((HUD_V + I * 512) / 32)
         .endrepeat
-tpat_hi: .repeat NTEXT, I
+        .byte <((HUD_V + (NTPAT - 1) * 512) / 32)       ; (the eighth entry: off in a game)
+tpat_hi: .repeat NTPAT, I
         .byte >((HUD_V + I * 512) / 32)
         .endrepeat
+        .byte >((HUD_V + (NTPAT - 1) * 512) / 32)
+; and in the menu, entries 0-5: the title's halves, 1 PLAYER, 2 PLAYER, LEVEL, VOLUME
+MP0 = LOGO_V / 32
+MP1 = (LOGO_V + 2048) / 32
+MP2 = (HUD_V + 5 * 512) / 32
+MP3 = (HUD_V + 6 * 512) / 32
+MP4 = LVL_V / 32
+MP5 = (HUD_V + 4 * 512) / 32
+mpat_lo: .byte <MP0, <MP1, <MP2, <MP3, <MP4, <MP5
+mpat_hi: .byte >MP0, >MP1, >MP2, >MP3, >MP4, >MP5
 quarter: .byte 0, 64, 128, 192
 .assert <HUD_V = 0 .and <FONT_V = 0, error, "HUD_V and FONT_V must start on a page"
 
@@ -3245,14 +3262,16 @@ layout: ROW 8, T64, 4, A8               ; a game: the first player's score
         ROW WIDTH - 72, T64, 0, A8
         ROW 128, T64, 255, A8           ; the banner, when there is one
         ROW 192, T64, 255, A8
-        ROW MENU_X, VICX_SW_64 | VICX_SH_32, 52, AD     ; the menu: the title, two rows, double width
-        ROW MENU_X, T64, 88, AD         ; the four lines
-        ROW MENU_X, T64, 102, AD
-        ROW MENU_X, T64, 116, AD
+        ROW 0, T64, 255, A8             ; (not used in a game)
+        ROW MENU_X, VICX_SW_64 | VICX_SH_64, LOGO_Y, LOGO_BANK  ; the menu: the title's two halves
+        ROW MENU_X + 64, VICX_SW_64 | VICX_SH_64, LOGO_Y, LOGO_BANK
+        ROW MENU_X, T64, 106, AD        ; the four lines, double width
+        ROW MENU_X, T64, 118, AD
         ROW MENU_X, T64, 130, AD
-        ROW MENU_X - 24, VICX_SW_16 | VICX_SH_16, 84, A8     ; the cursor
+        ROW MENU_X, T64, 142, AD
+        ROW MENU_X - 24, VICX_SW_16 | VICX_SH_16, 102, A8    ; the cursor
         ROW 0, T64, 255, A8             ; (a piece of the panel: panel_on)
-menu_y: .byte 88, 102, 116, 130
+menu_y: .byte 106, 118, 130, 142
 vol_tab: .byte 0, 2, 3, 5, 7, 8, 10, 12, 13, 15       ; the SID's volume for 0-9
 
 ; the panel's six pieces (entries NTEXT - 1 and up): where, and which pattern
@@ -3323,23 +3342,18 @@ txt_banner:                             ; 16 characters each
         .byte "   STAGE CLEAR  "
         .byte "    GAME OVER   "
 txt_menu:                               ; the menu's text (show_menu)
-        .byte " VIC-X  "                ; the title's sprite: patterns 0-3
-        .byte "        "
-        .byte "        "
-        .byte "        "
-        .byte "VOLUME 9"
+        .byte "VOLUME 9"                ; pattern 4
         .byte "1 PLAYER"                ; patterns 5 and 6
         .byte "2 PLAYER"
         .byte "LEVEL  1"                ; LVL_V
-        .byte "SHOOTER "                ; the title's second row
 
 msg_nospr:
 .ifdef SPR64
         .byte "THIS BUILD OF VIC-X HAS FEWER THAN 64", 13
-        .byte "SPRITE ENTRIES; THE SHOOTER NEEDS 64.", 0
+        .byte "SPRITE ENTRIES; SKY RAXOR NEEDS 64.", 0
 .else
-        .byte "THIS BUILD OF VIC-X HAS FEWER THAN 79", 13
-        .byte "SPRITE ENTRIES. USE THE SHOOTER BUILT", 13
+        .byte "THIS BUILD OF VIC-X HAS FEWER THAN 80", 13
+        .byte "SPRITE ENTRIES. USE SKY RAXOR BUILT", 13
         .byte "FOR 64: VICX_DEMO_DEFS=SPR64.", 0
 .endif
 

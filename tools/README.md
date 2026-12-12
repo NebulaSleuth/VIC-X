@@ -11,6 +11,7 @@ numpy and Pillow.
 | `prep_art.py` | turns the generated pictures into VIC-X-ready PNGs for the demos (needs Pillow) |
 | `gen_art.py`  | draws procedural demo art (the bullets; the other pictures are fallbacks) |
 | `gen_shooter.py` | draws the shooter demo's art (all but its four end enemies, which `prep_art.py` prepares): the level's ground from 32x32 blocks, clouds, sprites |
+| `gen_logo.py` | draws the shooter demo's title, SKY RAXOR, as `demos/art/shooter_logo.png` (needs Pillow) |
 | `lzpack.py`   | an LZ77 packer for data the demos unpack on the 6502 (LZ4-style tokens, 8 KB blocks) |
 | `pngio.py`    | the PNG reader and writer both use |
 | `gen_video.py` | renders the `video` demo's footage: a numpy raytracer (frames) and SID music on the bounce times (a register stream) (needs numpy and Pillow) |

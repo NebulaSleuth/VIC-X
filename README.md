@@ -109,7 +109,7 @@ Step 6 (first part):
   that shared group bits cannot keep bullets from colliding with each other
 - demo `desktop`: a GEOS-style desktop with windows drawn by the DMA blitter
   from XRAM
-- demo `shooter`: a vertical shooter in four levels for one or two players,
+- demo `shooter`: Sky Raxor, a vertical shooter in four levels for one or two players,
   50 frames a second with up to 79 sprites, collisions from the list alone
 
 Next: "Nothing breaks" (needs well-known games and demos), music for Big

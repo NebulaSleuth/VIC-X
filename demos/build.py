@@ -12,7 +12,8 @@ Each demo is a PRG plus an REU image that holds its pictures, tiles and
 palettes (XRAM is the REU's memory).  The artwork is art/*.png, made from
 the Nano Banana pictures in art/raw/ by ../tools/prep_art.py (run again with
 --prep after changing them); the bullet sprites come from ../tools/gen_art.py,
-and everything in the shooter but its end enemies from ../tools/gen_shooter.py.  Run one in the GTK fork with:
+and everything in the shooter but its end enemies and its title
+(../tools/gen_logo.py) from ../tools/gen_shooter.py.  Run one in the GTK fork with:
 
   x64sc -vicx -reu -reusize 2048 -reuimage build/<demo>.reu build/<demo>.prg
 
@@ -71,9 +72,10 @@ CONVERSIONS = [
     ("parallax_back_wide", ART, ["--mode", "tiles8", "--palbase", "16", "--colours", "96"]),
     ("parallax_front_wide", ART, ["--mode", "tiles8", "--palbase", "112", "--colours", "96"]),
     ("bigworld", ART, ["--mode", "bitmap8", "--palbase", "16", "--colours", "240"]),
-    # the shooter: ground 16-127, clouds in bank 8 (129-143), sprites from 144,
-    # the menu's panel 248-253 (254 and 255 are the text's)
-] + [(f"shooter_ground{n}", GEN, ["--mode", "tiles8", "--tile", "16", "--palbase", "16", "--colours", "112"])
+    # the shooter: ground 16-111, the title in bank 7 (113-127), clouds in bank 8
+    # (129-143), sprites from 144, the menu's panel 248-253 (254 and 255 are
+    # the text's)
+] + [(f"shooter_ground{n}", GEN, ["--mode", "tiles8", "--tile", "16", "--palbase", "16", "--colours", "96"])
      for n in range(1, 5)] + [
     ("shooter_clouds", GEN, ["--mode", "tiles4", "--bank", "8"]),
     ("shooter_spr32", GEN, ["--mode", "sprites8", "--sprite", "32x32", "--palbase", "144", "--colours", "56"]),
@@ -82,6 +84,7 @@ CONVERSIONS = [
 ] + [(f"shooter_boss{n}", ART, ["--mode", "sprites8", "--sprite", "64x64", "--palbase", "224", "--colours", "24"])
      for n in range(1, 5)] + [
     ("shooter_panel", GEN, ["--mode", "sprites8", "--sprite", "64x64", "--palbase", "248", "--colours", "6"]),
+    ("shooter_logo", ART, ["--mode", "sprites4", "--sprite", "64x64", "--bank", "7"]),
 ] + [(f"gallery{i}", ART, ["--mode", "bitmap8", "--palbase", "16", "--colours", "240", "--fades", "16"])
      for i in range(4)]
 
@@ -138,6 +141,7 @@ DEMOS = {
         ("SPR16", "shooter_spr16.spr"), ("SPR16_PAL", "shooter_spr16.pal"),
         ("SPR8", "shooter_spr8.spr"), ("SPR8_PAL", "shooter_spr8.pal"),
         ("PANEL", "shooter_panel.spr"), ("PANEL_PAL", "shooter_panel.pal"),
+        ("LOGO", "shooter_logo.spr"), ("LOGO_PAL", "shooter_logo.pal"),
     ],
 }
 
