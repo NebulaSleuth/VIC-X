@@ -20,8 +20,8 @@
 ;             96 on NTSC, where a frame is shorter): as many as the CPU
 ;             can move in a frame, with everything else going on
 ;   F 120     the chip describes itself, read from its own registers:
-;             VERSION, CAP_VRAM, CAP_XRAM, CAP_SPR, CAP_SPRLINE, CAP_FEAT
-;             and CAP_FEAT2; only what the bits report is listed
+;             VERSION, CAP_VRAM, CAP_XRAM, CAP_SPR, CAP_SPRLINE and
+;             CAP_FEAT; only what the bits report is listed
 ;   F 480     bar 6: the logo appears.  It was in the picture all along,
 ;             drawn in palette entries that matched the sky behind it; the
 ;             palette brings it out, a band at a time, and then a
@@ -1472,15 +1472,9 @@ caps_build:
         jsr tok_put
 :       ; CAP_FEAT bits (sprites done)
         lda VICX_CAP_FEAT
-        and #VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS | VICX_FEAT_KAWARI
+        and #VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS
         ldx #0
-        jsr tok_bits
-        lda VICX_CAP_FEAT               ; CAP_FEAT2, where there is one
-        bpl :+
-        lda VICX_CAP_FEAT2
-        ldx #8
-        jsr tok_bits
-:       rts
+        jmp tok_bits
 
 ; One item per set bit of A, names from cap_names (bit n = entry X + n).
 tok_bits:
@@ -1793,22 +1787,12 @@ s_mbxram:   .byte " MB XRAM", 0
 s_sprites:  .byte " SPRITES, ", 0
 s_aline:    .byte " A LINE", 0
 
-cap_names:                             ; CAP_FEAT bits 0-7, then CAP_FEAT2 bits 0-7
-        .word f_tiles, f_bitmaps, 0, f_blitter, f_windows, 0, f_kawari, 0
-        .word f_hires, f_bitmap2, f_text, f_opaque, f_pixblit, f_math, f_portofs, f_nobadl
+cap_names:                             ; CAP_FEAT bits 0-4 (sprites are listed apart)
+        .word f_tiles, f_bitmaps, 0, f_blitter, f_windows
 f_tiles:    .byte "TILE LAYERS", 0
 f_bitmaps:  .byte "BITMAP LAYERS", 0
 f_blitter:  .byte "DMA BLITTER", 0
 f_windows:  .byte "XRAM WINDOWS", 0
-f_kawari:   .byte "KAWARI MODES", 0
-f_hires:    .byte "HIRES LAYERS", 0
-f_bitmap2:  .byte "2-BIT BITMAPS", 0
-f_text:     .byte "TEXT LAYERS", 0
-f_opaque:   .byte "OPAQUE COLOUR 0", 0
-f_pixblit:  .byte "PIXEL BLITTER", 0
-f_math:     .byte "MATHS UNIT", 0
-f_portofs:  .byte "PORT OFFSETS", 0
-f_nobadl:   .byte "NO BADLINES", 0
 
 ; the title: text, screen column (row 17 = 0-39, row 19 = 80-119), colour
 .define SUB1 "THE C64, UNLOCKED."
