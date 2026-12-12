@@ -215,8 +215,9 @@ screenshot over SSH, and judges the border. Needs SSH key access as root.
 
 The default set is the step 1 tests that need neither VICE's monitor nor
 snapshots: t01, t03, t04, t05, t07, t08, t29. Screenshots land in
-`tests/build/mister/`. t04 fails with code 07 until the FPGA block has
-sprites, since it checks VICE's CAP_SPR.
+`tests/build/mister/`. On hardware t04 takes the build's own sizes (sprite
+counts, VRAM, XRAM) within the spec's ranges; it fails with code 07 on a
+build without sprites, where CAP_SPR reads 0.
 
 `tools/u64screen.py <host> out.png` draws the text screen from memory, with
 no stream; `tools/u64grab.py <host> out.png` grabs one frame from the video
@@ -233,6 +234,20 @@ byte-identical screenshots:
     python stock-compat.py --testprogs <dir> --stock <unmodified headless x64sc.exe>
 
 The list is in `stock-compat.txt`.
+
+## Games for VIC-X
+
+The games live in their own repositories; each carries the few VIC-X
+files it builds with (listed in its `VENDORED.md`):
+
+- [Arena](https://github.com/NebulaSleuth/Arena): a networked arena shooter (VIC-X and stock C64)
+- [X-Racer](https://github.com/NebulaSleuth/X-Racer): a pseudo-3D road racer
+- [Dume](https://github.com/NebulaSleuth/Dume): a first-person engine for Doom-format maps
+- [Micropolis](https://github.com/NebulaSleuth/Micropolis): Micropolis (was `vxcity` here)
+- [VEXAR](https://github.com/NebulaSleuth/VEXAR): a vertical shoot-'em-up
+- [Relay](https://github.com/NebulaSleuth/Relay): the lockstep server the networked games play over
+
+The demos in `demos/` stay here.
 
 ## Licence
 

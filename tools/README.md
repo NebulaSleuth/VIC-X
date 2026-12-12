@@ -1,7 +1,8 @@
 # Tools
 
 Developer tools for VIC-X. Python 3; standard library only, except
-`prep_art.py`, which needs Pillow.
+`prep_art.py`, which needs Pillow, and the two video tools, which need
+numpy and Pillow.
 
 | Tool | What it does |
 |------|--------------|
@@ -11,6 +12,8 @@ Developer tools for VIC-X. Python 3; standard library only, except
 | `gen_art.py`  | draws procedural demo art (the bullets; the other pictures are fallbacks) |
 | `lzpack.py`   | an LZ77 packer for data the demos unpack on the 6502 (LZ4-style tokens, 8 KB blocks) |
 | `pngio.py`    | the PNG reader and writer both use |
+| `gen_video.py` | renders the `video` demo's footage: a numpy raytracer (frames) and SID music on the bounce times (a register stream) (needs numpy and Pillow) |
+| `vid2vicx.py` | a frame sequence and a SID register stream to a VIC-X video image: delta frames as DMA lists (needs numpy and Pillow) |
 
 ## png2vicx
 
@@ -31,3 +34,30 @@ Developer tools for VIC-X. Python 3; standard library only, except
 
 Run `python png2vicx.py --help` for all options. `../demos/build.py` shows
 how the outputs are packed into an REU image and loaded with DMA.
+
+## vid2vicx
+
+    python gen_video.py frames/                       # frames/frame0000.png ..., frames/music.bin
+    python vid2vicx.py frames/ frames/music.bin -o out/video --mode lores8 --disk-budget 790000 --preview out/p.png
+
+- Frames: `frame*.png`, 25 a second, any size. `lores8` scales them to
+  160x100 (shown with double-width pixels and every line twice) with one
+  240-colour palette for the clip (entries 16-255, no dithering, so still
+  parts of the picture stay byte-identical); `bitmap2` makes 320x200 at 2
+  bits a pixel (v2 X2), four shades with a 4x4 ordered dither. The top 8
+  screen lines are kept black for the demo's text row.
+- Each frame becomes a DMA list: 2D copies of the rectangles that changed
+  (bands of 4 or 8 rows, runs merged where a gap costs less than a 32-byte
+  descriptor, equal runs in following bands joined), fills for one-colour
+  rectangles, then the copy from the decode buffer to the hidden display
+  buffer. The converter runs every list in Python and checks that each frame
+  comes out exactly.
+- Music: a SID register stream, the 25 registers (`$D400`-`$D418`) once a
+  PAL frame in 32-byte records, two per video frame (the format
+  `sound/sidplay.py` renders tunes to; `gen_video.py` writes the clip's
+  from the bounce times). The demo writes one record a PAL frame from an
+  NMI; `sound/render_wav.py` plays a stream in VICE and records it.
+- Output: `OUT.bin` (the XRAM image; its layout is in the script's
+  docstring), `OUT.json` (sizes and how long 16 MB lasts), and with
+  `--disk-budget` `OUT_disk.bin`: the most frames that still fit that many
+  bytes once packed for the disk loader.

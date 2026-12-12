@@ -54,8 +54,9 @@ into another C64 core:
   away. A memory adapter that is reset together with the block and drops
   the read leaves the `vx_*` port waiting for ever: every later port read
   gets $FF. The step 1 testbench resets the block at twelve distances
-  from the start of a fetch; with `-gDROP=true` its memory model forgets
-  such a read and the run fails, as it must.
+  from the start of a fetch; with `-gEXT=true -gDROP=true` its memory
+  model forgets such a read and the run fails, as it must (`run_sim.sh`
+  checks that it does).
 - **`win_hit` and `win_addr` follow `bus_addr` with no register.** Use
   them only while `bus_addr` is the address of the access being made. In
   a core whose CPU steps some time after the bus was sampled, the old
@@ -248,6 +249,32 @@ Wide window: done. The block counts pixels from the line's start and
 learns where the 320x200 area begins from the VIC-II, so the edges can move
 out by up to 32 pixels each side, 35 lines up and 37 down (VICE's PAL
 visible frame).
+
+The sprite engine publishes the status byte (`$20841`) and the collision
+list (`$20900`), and pulses the collision IRQ, at the start of the raster
+line after the window's last line, once the last line's pairs are checked.
+The block does not know how long the frame is, and its bottom edge stops at
+37 lines whatever the frame: on an NTSC frame (263 lines) a bottom edge of
+12 puts the window's last line on raster line 262, the frame's last, and
+more than 12 puts it past the end. In both cases the line after never
+comes, and the engine publishes at the start of line 0 of the next frame
+instead (until 2026-11-30 it did not publish at all then, so nothing
+collided). VICE stops the bottom edge at the last raster line and publishes
+at the end of the window's last line, the same moment but for the clocks
+the block takes to write the list. With the edge past the end the engine
+has also prepared a line 263 that never shows; at line 0 it clears that
+line out of its line buffer (384 clocks), or the pixels and collision masks
+would show in the first or second window line of the next frame. `tb_vicx_wide -gLINES=263` checks the list with the window
+ending on the last line and past it.
+
+The engine prepares a line while the one before it shows, and the left and
+right edges are latched per line, so a line's width is not known when it is
+drawn. It is drawn to the widest window (384 pixels) and shown with its own
+line's width; the pixels past that width are cleared as the line starts
+(up to 64 clocks), since the display clears only what it shows. Until
+2026-12-01 a line was drawn with the width of the line before: pulling the
+right edge in left sprite pixels in the buffer that showed when the edge
+went out again, and letting it out showed one line cut at the old width.
 
 On the MiSTer (2026-11-15/16, CAP_FEAT $1F, 83% of the logic, 431 of 553
 block RAMs, timing met): t01-t28 as far as they run on hardware pass (t04

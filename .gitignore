@@ -6,3 +6,4 @@ tests/hw/build/
 hdl/build/
 basic/build/
 vx80/build/
+tools/sound/build/

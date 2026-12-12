@@ -35,8 +35,17 @@ def run(demo, drive, ntsc, cycles, disk=None):
         disk = BUILD / f"{demo}.d64"
         if not disk.exists():
             disk = BUILD / f"{demo}.d81"
+    want = bytearray((BUILD / f"{demo}.reu").read_bytes())
+    cut = BUILD / f"{demo}_disk.bin"
+    if cut.exists():
+        # the disk holds a shorter image than the REU image (build.py's
+        # DAT_SOURCE): that, and the signature
+        data, sig = cut.read_bytes(), want[-16:]
+        want = bytearray(len(want))
+        want[:len(data)] = data
+        want[-16:] = sig
     reu = OUT / f"{tag}.reu"
-    reu.write_bytes(bytes(2 * 1024 * 1024))
+    reu.write_bytes(bytes(len(want)))
     shot = OUT / f"{tag}.png"
     env = dict(os.environ)
     env["PATH"] = DLLDIR + os.pathsep + env.get("PATH", "")
@@ -45,7 +54,7 @@ def run(demo, drive, ntsc, cycles, disk=None):
     if ntsc:
         cmd += ["-ntsc"]
     cmd += ["-warp", "-sounddev", "dummy", "-directory", data, "-vicx",
-            "-reu", "-reusize", "2048", "-reuimage", reu, "-reuimagerw",
+            "-reu", "-reusize", str(len(want) // 1024), "-reuimage", reu, "-reuimagerw",
             "-limitcycles", str(cycles), "-exitscreenshot", shot]
     if drive:
         cmd += ["-drive8type", str(drive)]
@@ -68,7 +77,6 @@ def run(demo, drive, ntsc, cycles, disk=None):
     if len(hits) == 2:
         clk = 1022727 if ntsc else 985248
         print(f"{tag}: load took {(hits['ld_done'] - hits['ld_go']) / clk:.1f} s")
-    want = (BUILD / f"{demo}.reu").read_bytes()
     got = reu.read_bytes()
     bad = [i for i in range(len(want)) if want[i] != got[i]]
     if not bad:

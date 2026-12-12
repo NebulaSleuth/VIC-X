@@ -127,10 +127,17 @@ feat_names:                             ; CAP_FEAT bits 0-4
         .byte "  DMA ENGINE AND BLITTER", 0
         .byte "  XRAM WINDOWS", 0
 msg_noxram:
+.if NEED_XRAM_MB > 2
+        .byte "THIS DEMO NEEDS AN REU OF 16 MB.", 13, 13
+        .byte "X64SC: -REU -REUSIZE 16384", 13
+        .byte "ULTIMATE: RAM EXPANSION UNIT ENABLED,", 13
+        .byte "REU SIZE 16 MB.", 0
+.else
         .byte "THIS DEMO NEEDS AN REU OF 2 MB OR MORE.", 13, 13
         .byte "X64SC: -REU -REUSIZE 2048", 13
         .byte "ULTIMATE: RAM EXPANSION UNIT ENABLED,", 13
         .byte "REU SIZE 2 MB OR MORE.", 0
+.endif
 
 ; --- helpers ------------------------------------------------------------
 
@@ -321,7 +328,9 @@ cpu_frames: .res 1
 .ifndef LD_IN                   ; a demo whose program is longer can move it up
 LD_IN   = $3000                 ; packed block (up to ~8.2 KB)
 .endif
+.ifndef LD_OUT
 LD_OUT  = $6000                 ; unpacked block (8 KB)
+.endif
 .import __MAIN_LAST__           ; the end of the program (demo.cfg)
 .assert __MAIN_LAST__ <= LD_IN, lderror, "the program runs into LD_IN: set LD_IN higher"
 .assert LD_IN + $2100 <= LD_OUT, lderror, "LD_IN is too close to LD_OUT"

@@ -42,6 +42,7 @@ done
 run tb_vicx_dma -gPIX=true
 run tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=16
 run tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=40
+run_fail tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=16 -gDROP=true
 run tb_vicx_step2 -gEXT=true
 run tb_vicx_step2 -gEXT=true -gREU=true
 run tb_vicx_step2 -gEXT=true -gDMA=true -gWX=40
@@ -82,4 +83,7 @@ run tb_vicx_wide -gEXT=true -gKW=true
 run tb_vicx_dma -gFRAC=false -gREF_FRAC=false
 run tb_vicx_dma -gPIX=true -gFRAC=false -gREF_FRAC=false
 run_fail tb_vicx_dma -gFRAC=false
+# the wide window in an NTSC frame (263 lines)
+run tb_vicx_wide -gLINES=263
+run tb_vicx_wide -gEXT=true -gLINES=263
 exit $status
