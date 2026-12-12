@@ -222,6 +222,20 @@ byte-identical screenshots:
 
 The list is in `stock-compat.txt`.
 
+## Games for VIC-X
+
+The games live in their own repositories; each carries the few VIC-X
+files it builds with (listed in its `VENDORED.md`):
+
+- [Arena](https://github.com/NebulaSleuth/Arena): a networked arena shooter (VIC-X and stock C64)
+- [X-Racer](https://github.com/NebulaSleuth/X-Racer): a pseudo-3D road racer
+- [Dume](https://github.com/NebulaSleuth/Dume): a first-person engine for Doom-format maps
+- [Micropolis](https://github.com/NebulaSleuth/Micropolis): Micropolis (was `vxcity` here)
+- [VEXAR](https://github.com/NebulaSleuth/VEXAR): a vertical shoot-'em-up
+- [Relay](https://github.com/NebulaSleuth/Relay): the lockstep server the networked games play over
+
+The demos in `demos/` stay here.
+
 ## Licence
 
 VIC-X is free software, released under the GNU General Public License,
