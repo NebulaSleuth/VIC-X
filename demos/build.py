@@ -116,7 +116,6 @@ DEMOS = {
       + [("NOTES_CLEAN", "desk_win0.img")]
       + [(f"MENU{i}_{k}", f"desk_menu{i}{s}.img") for i in range(3) for k, s in (("IMG", ""), ("INV", "i"))],
     "video": [("VIDEO", "video.bin")],          # first: the player reads its header at XRAM 0
-    "dume": [("DUME_DATA", "dume_xram.bin")],    # first: the converter's addresses start at XRAM 0
 }
 
 # demos whose disk data file holds less than their REU image (the REU
@@ -264,25 +263,7 @@ def video_files():
             f"; the disk holds the first {info['disk_frames']} frames ({info['disk_seconds']} s)"]
 
 
-# Dume plays a map of the free Freedoom game data (BSD-style licence; not in
-# this repository): put freedoom1.wad from https://freedoom.github.io/ in
-# demos/freedoom/ (git-ignored) or point DUME_WAD at it.  DUME_MAP picks the
-# map (E1M1).
-DUME_WAD = Path(os.environ.get("DUME_WAD", HERE / "freedoom" / "freedoom1.wad"))
-DUME_MAP = os.environ.get("DUME_MAP", "E1M1")
-
-
-def dume_files():
-    """build/dume_xram.bin and build/dume/dume_map.inc from the WAD's map
-    (tools/dume_conv.py)."""
-    if not DUME_WAD.exists():
-        raise SystemExit(f"dume: no WAD at {DUME_WAD} (get freedoom1.wad from https://freedoom.github.io/, "
-                         "put it in demos/freedoom/ or set DUME_WAD)")
-    run([sys.executable, TOOLS / "dume_conv.py", DUME_WAD, DUME_MAP, BUILD])
-    return []
-
-
-PREPACK = {"bigworld": world_files, "blitter": blitter_files, "video": video_files, "dume": dume_files}
+PREPACK = {"bigworld": world_files, "blitter": blitter_files, "video": video_files}
 
 
 def run(cmd, **kw):
