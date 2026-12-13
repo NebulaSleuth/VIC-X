@@ -20,6 +20,9 @@ and coloured for the demos to OUTDIR, ready for png2vicx.py:
   bigworld.png        320 wide, the six world*.jpg stacked top to bottom with
                       48-row blends, 240 colours, dithered; bigworld.json
                       gives the row each scene starts at
+  shooter_boss1-4.png 64x64 each: the left half of a level's end enemy in
+                      the shooter (the demo mirrors it for the right half),
+                      24 colours, the green background keyed out
   sixteen_stock.bin   a C64 multicolour bitmap of sixteen.jpg in the stock
   sixteen_custom.bin  palette, and in 16 colours chosen for the picture
                       (+ sixteen_custom.pal, and *_preview.png of both)
@@ -33,7 +36,7 @@ import json
 import os
 import sys
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 
 def load(raw, name):
@@ -236,6 +239,91 @@ def c64_multicolour(img, palette):
     return bytes(bitmap) + bytes(screen) + bytes(colour) + bytes([bg]), preview
 
 
+def key_border(img):
+    """RGB -> (RGB on a dark backing, mask): the green background, as far as
+    it is connected to the picture's edge, is cut away, and a little more
+    with it (the edge pixels blended into the green).  Green inside the
+    drawing stays.  The dark backing shows as an outline once it is shrunk."""
+    w, h = img.size
+    px = img.load()
+
+    def green(x, y):
+        r, g, b = px[x, y]
+        return g > 110 and g > r * 1.25 and g > b * 1.25
+
+    out = bytearray(w * h)                      # 1: background
+    todo = [(x, y) for x in range(w) for y in (0, h - 1)] + [(x, y) for y in range(h) for x in (0, w - 1)]
+    while todo:
+        x, y = todo.pop()
+        if 0 <= x < w and 0 <= y < h and not out[y * w + x] and green(x, y):
+            out[y * w + x] = 1
+            todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+    mask = Image.frombytes("L", (w, h), bytes(0 if v else 255 for v in out)).filter(ImageFilter.MinFilter(5))
+    return Image.composite(img, Image.new("RGB", (w, h), (18, 18, 24)), mask), mask
+
+
+def reduce_apart(pixels, n):
+    """n colours for the pixels: seeds as far apart as possible, so that a
+    small bright detail keeps a colour of its own (a median cut averages it
+    away), then a few rounds of k-means."""
+    count = {}
+    for c in pixels:
+        count[c] = count.get(c, 0) + 1
+    cols = sorted(count)
+    if len(cols) <= n:
+        return cols
+
+    def d2(p, q):
+        return (p[0] - q[0]) ** 2 * 3 + (p[1] - q[1]) ** 2 * 4 + (p[2] - q[2]) ** 2 * 2
+
+    seeds = [max(cols, key=lambda c: count[c])]
+    dist = {c: d2(c, seeds[0]) for c in cols}
+    while len(seeds) < n:
+        s = max(cols, key=lambda c: dist[c] * (1 + count[c]) ** 0.5)
+        seeds.append(s)
+        for c in cols:
+            dist[c] = min(dist[c], d2(c, s))
+    for _ in range(8):
+        acc = [[0, 0, 0, 0] for _ in seeds]
+        for c in cols:
+            a = acc[min(range(n), key=lambda i: d2(c, seeds[i]))]
+            for k in range(3):
+                a[k] += c[k] * count[c]
+            a[3] += count[c]
+        seeds = [(a[0] // a[3], a[1] // a[3], a[2] // a[3]) if a[3] else s for a, s in zip(acc, seeds)]
+    return seeds
+
+
+def shooter_boss(img, colours=24):
+    """A picture of a craft on green, seen from above, as the left half of a
+    128x64 sprite in `colours' colours."""
+    img, mask = key_border(img)
+    box = mask.getbbox()
+    img, mask = img.crop(box), mask.crop(box)
+    k = min(128 / img.width, 64 / img.height)
+    w, h = max(2, round(img.width * k) // 2 * 2), max(1, round(img.height * k))
+    img = img.resize((w, h), Image.BOX)
+    mask = mask.resize((w, h), Image.BOX).point(lambda v: 255 if v >= 110 else 0)
+    whole = Image.new("RGBA", (128, 64), (0, 0, 0, 0))
+    img.putalpha(mask)
+    whole.paste(img, ((128 - w) // 2, (64 - h) // 2))
+    half = whole.crop((0, 0, 64, 64))
+    px = half.load()
+    pal = reduce_apart([px[x, y][:3] for y in range(64) for x in range(64) if px[x, y][3]], colours)
+    near = {}
+    for y in range(64):
+        for x in range(64):
+            c = px[x, y]
+            if c[3]:
+                if c[:3] not in near:
+                    near[c[:3]] = min(pal, key=lambda q: (c[0] - q[0]) ** 2 * 3 + (c[1] - q[1]) ** 2 * 4
+                                      + (c[2] - q[2]) ** 2 * 2)
+                px[x, y] = near[c[:3]] + (255,)
+            else:
+                px[x, y] = (0, 0, 0, 0)
+    return half
+
+
 def main():
     raw, out = sys.argv[1], sys.argv[2]
     os.makedirs(out, exist_ok=True)
@@ -296,6 +384,9 @@ def main():
         save(quantise(fit(load(raw, f"gallery{i}.jpg"), 320, 200), 240, True), f"gallery{i}.png")
     # the desktop demo's photo window
     save(quantise(fit(load(raw, "gallery1.jpg"), 160, 100), 160, True), "desktop_photo.png")
+
+    for n in range(1, 5):
+        save(shooter_boss(load(raw, f"shooter_boss{n}.jpg")), f"shooter_boss{n}.png")
 
 
 if __name__ == "__main__":
