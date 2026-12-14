@@ -63,11 +63,24 @@
 --   The CPU takes port data three clocks after its read, far sooner than
 --   external memory answers, so each port keeps a copy of the 8-byte block
 --   it points at, fetched ahead whenever its address leaves that block.
---   Port writes go into a 16-entry queue and update any copy holding the
---   same byte; a fetch in flight when a write to its block arrives is
+--   Port writes go into a 16-entry queue (the DMA engine's VRAM writes too,
+--   which leave four entries free for the CPU) and update any copy holding
+--   the same byte; a fetch in flight when a write to its block arrives is
 --   discarded and made again.  A read that finds no copy ready gets $FF and
 --   pulses vx_miss: that needs reads closer together than any 6510 code
 --   makes them, or a memory too slow for this block.
+--   port_rdy(p) says a read of port p's data register finds its byte: the
+--   port's address is not in VRAM, or its copy is there (always, without
+--   EXT_VRAM, and while locked: $D04F and $D053 are the VIC-II's then).  It
+--   is right from two clocks after an access that moved the port.  A core
+--   whose CPU reads faster than its memory answers (a turbo CPU: two port
+--   reads a C64 cycle apart) holds a read of $D04F or $D053 that the block
+--   claims while that port's bit is low, as it would for BA, and makes the
+--   read when the bit is high; then that read does not miss.  The wait is
+--   what the queued writes and one fetch take, some hundred clocks at most:
+--   the DMA engine stops adding to the write queue while a port waits for
+--   its block.  A read the core cannot hold (the REU's cycle on a data
+--   port, a byte a C64 cycle) can still miss.
 --
 -- XRAM windows (CAP_FEAT bit 4)
 --   bus_addr is the address of the CPU's access, or the REU's on the C64
@@ -197,6 +210,7 @@ entity vicx is
         vx_rdata     : in  std_logic_vector(63 downto 0) := (others => '0');
         vx_rvalid    : in  std_logic := '0';
         vx_miss      : out std_logic;
+        port_rdy     : out std_logic_vector(1 downto 0);   -- a read of P0_DATA (bit 0) / P1_DATA (bit 1) finds its byte
         cpu_halt     : out std_logic;                      -- DMA touching C64 RAM: hold the CPU
 
         -- XRAM windows: the address of the CPU's (or the REU's) access to
@@ -324,6 +338,11 @@ architecture rtl of vicx is
     signal din_r      : std_logic_vector(15 downto 0) := (others => '0');
     signal be_r       : std_logic_vector(1 downto 0) := "00";
     signal miss_r     : std_logic := '0';
+    signal port_rdy_r : std_logic_vector(1 downto 0) := "11";
+    -- how far the DMA engine fills the 16-entry port write queue.  The four
+    -- entries left are for the CPU's port writes: at most one a C64 cycle,
+    -- and the queue empties faster than that while the engine adds none.
+    constant WQ_DMA   : natural := 12;
     signal rd_ext     : std_logic_vector(7 downto 0) := (others => '0');
     signal rd_ext2    : std_logic_vector(7 downto 0) := (others => '0');
 
@@ -693,6 +712,7 @@ begin
     vx_din   <= din_r;
     vx_be    <= be_r;
     vx_miss  <= miss_r;
+    port_rdy <= port_rdy_r;
     lay_late <= late_r;
     cpu_halt <= dm_c64;
 
@@ -1792,7 +1812,13 @@ begin
                             -- writes go before their reads)
                             -- (and not in a clock the CPU writes: the queue
                             -- takes one entry a clock)
-                            if wqc < 16 and u_busy = "000" and
+                            -- (and only up to WQ_DMA entries: the rest are the
+                            -- CPU's, whose port writes cannot wait and are lost
+                            -- when the queue is full; a fill would keep it so)
+                            -- (and not while a port waits for its block: its
+                            -- fetch goes only with the queue empty, which a
+                            -- fill would never let it be)
+                            if wqc < WQ_DMA and u_busy = "000" and port_rdy_r = "11" and
                                not (vic_cs = '1' and cpu_wr = '1') then
                                 wq_we <= '1';
                                 wq_wa <= wqw;
@@ -2075,8 +2101,12 @@ begin
             -- flight), unless a write or a port fetch is waiting.
             needp := false;
             for q in 0 to 1 loop
+                port_rdy_r(q) <= '1';
                 if region_of(port_addr(q)) = REG_VRAM and not has_blk(bv, ba, q, port_addr(q)) then
                     needp := true;
+                    if EXT_VRAM and unlocked = '1' then
+                        port_rdy_r(q) <= '0';       -- a read now would miss
+                    end if;
                 end if;
             end loop;
             if EXT_VRAM and eng = E_IDLE then

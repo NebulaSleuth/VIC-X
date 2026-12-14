@@ -40,11 +40,23 @@ testbench with external VRAM at C64 speed (an access every 128 clocks,
 read-modify-write cycles 32 apart) against a memory that answers after up
 to 16 and up to 40 clocks. Deliberately breaking the write snoop or the
 stale-fetch discard makes it fail, and so does a memory that takes up to
-200 clocks (reads find no data ready: `vx_miss`).
+200 clocks (reads find no data ready: `vx_miss`). A core whose CPU can read
+a data port again before the memory has answered (a turbo CPU: accesses a
+C64 cycle apart) holds that read while the port's bit of `port_rdy` is
+low; with the testbench's CPU doing so (`-gPWAIT=true`) the slow memory
+and accesses 32 clocks apart pass, and without it they fail (`run_sim.sh`
+checks that they fail on reads that found no data). The DMA engine's VRAM
+writes share the write queue and leave four of its sixteen entries to the
+CPU, whose port writes cannot wait: `tb_vicx_dma` writes through a port
+during a fill of VRAM (before, 95 of 100 such writes were lost). The engine
+also stops adding to the queue while a port waits for its block, whose
+fetch goes only with the queue empty: `tb_vicx_dma` reads through a port
+during a fill, held by `port_rdy` (40 clocks at most; before, until the
+fill was over, 11,964 clocks).
 
 ## Putting the block into a core
 
-Two things that are easy to get wrong, each met while wiring the block
+Three things that are easy to get wrong, each met while wiring the block
 into another C64 core:
 
 - **The memory side must not forget a read at reset.** VIC-X still waits
@@ -55,6 +67,16 @@ into another C64 core:
   from the start of a fetch; with `-gEXT=true -gDROP=true` its memory
   model forgets such a read and the run fails, as it must (`run_sim.sh`
   checks that it does).
+- **A CPU faster than the memory has to wait for a data port.** With
+  external VRAM a port's byte comes from a block fetched ahead, and a read
+  made before the block is there gets $FF. A 6510 at 1 MHz never reads
+  that soon; a turbo CPU does (seen on the C64 Ultimate: about one read in
+  1,500 after a step of 32). The core holds a read of `$D04F` / `$D053`
+  that the block claims (`claim`) while that port's bit of `port_rdy` is
+  low, and strobes it when the bit is high. `port_rdy` is right from two
+  clocks after an access that moved the port, so decide a cycle's read
+  from it no sooner. A read the core cannot hold, such as the REU's cycle
+  on a data port, can still miss.
 - **`win_hit` and `win_addr` follow `bus_addr` with no register.** Use
   them only while `bus_addr` is the address of the access being made. In
   a core whose CPU steps some time after the bus was sampled, the old
