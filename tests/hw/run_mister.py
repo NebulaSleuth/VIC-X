@@ -19,7 +19,7 @@ border pixels and the top text line, where the harness writes its result.
 Needs SSH key access to the MiSTer as root.  Uses Windows' own OpenSSH
 client, which takes the key; Git Bash's ssh is refused by this MiSTer.
 
-Usage:  python run_mister.py [--host 192.168.1.140] [test-name-substring ...]
+Usage:  python run_mister.py [--host 192.168.1.140] [--rbf _Computer/C64X_20261214] [--wait 9] [test-name-substring ...]
 """
 
 import argparse
@@ -135,6 +135,9 @@ def main():
     ap.add_argument("--host", default="192.168.1.140")
     ap.add_argument("--wait", type=float, default=9.0,
                     help="seconds from launch to screenshot")
+    ap.add_argument("--rbf", default="_Computer/C64X",
+                    help="the core's .rbf as an MGL names it, without the extension; "
+                         "a name without the date picks the newest (default %(default)s)")
     ap.add_argument("names", nargs="*")
     args = ap.parse_args()
 
@@ -150,7 +153,7 @@ def main():
     for name in names:
         prg = assemble(name)
         scp(str(prg), f"root@{args.host}:{REMOTE_DIR}/{prg.name}")
-        mgl = ('<mistergamedescription><rbf>_Computer/C64X</rbf>'
+        mgl = (f'<mistergamedescription><rbf>{args.rbf}</rbf>'
                f'<file delay="2" type="f" index="1" path="vicx-tests/{prg.name}"/>'
                '</mistergamedescription>')
         ssh(args.host, f"printf '%s' '{mgl}' > {MGL}; "

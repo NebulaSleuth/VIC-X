@@ -1,12 +1,14 @@
 # Spec change: the DMA fault bit and protected lists
 
-Status (2026-12-14): in this branch (`vicx.vhd`, CAP_BLIT generic bit 7,
+Status (2026-12-14): in `main` (`vicx.vhd`, CAP_BLIT generic bit 7,
 `tb_vicx_dma` and conformance test `t37_dma_fault`); in the VICE fork's
-branch `dma-fault` (all 45 conformance runs pass, t37 included); in the
-cores for the Commodore 64 Ultimate, version 0.1.3 (TRX64-VIC-X, and the
-public package `c64vicx-0.1.3` of the TRX64U-MultiCore fork: t37 passes
-on the board). The spec page on the website has the wording. Not yet in
-the MiSTer core, in `v2` or in the VICE fork's `vicx-v2`. Written after a
+`vicx` (all 45 conformance runs pass, t37 included; the Windows build of
+2026-12-14); in the cores for the Commodore 64 Ultimate, version 0.1.3
+(TRX64-VIC-X, and the public package `c64vicx-0.1.3` of the
+TRX64U-MultiCore fork: t37 passes on the board); in the MiSTer core
+(C64_MiSTer `vicx`, C64X_20261214: t37 passes on the MiSTer). The spec
+page on the website has the wording. Not yet in `v2` or in the VICE
+fork's `vicx-v2`. Written after a
 game on the C64 Ultimate lost days to two failures that show nothing: a
 start that the engine ignored, and a list that ran on past its end.
 
@@ -155,6 +157,5 @@ two placements of one design differ by.
 
 ## Still to do
 
-- The MiSTer core.
 - `v2` and the VICE fork's `vicx-v2` (v2's Kawari front-end has its own
   "dropped while busy" case, which should set the same bit).
