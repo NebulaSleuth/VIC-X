@@ -71,11 +71,16 @@
 --   makes them, or a memory too slow for this block.
 --   port_rdy(p) says a read of port p's data register finds its byte: the
 --   port's address is not in VRAM, or its copy is there (always, without
---   EXT_VRAM).  It is right from two clocks after an access that moved the
---   port.  A core whose CPU reads faster than its memory answers (a turbo
---   CPU: two port reads a C64 cycle apart) holds the CPU's read of $D04F or
---   $D053 while that port's bit is low, as it would for BA, and makes the
---   read when the bit is high; then no read misses.
+--   EXT_VRAM, and while locked: $D04F and $D053 are the VIC-II's then).  It
+--   is right from two clocks after an access that moved the port.  A core
+--   whose CPU reads faster than its memory answers (a turbo CPU: two port
+--   reads a C64 cycle apart) holds a read of $D04F or $D053 that the block
+--   claims while that port's bit is low, as it would for BA, and makes the
+--   read when the bit is high; then that read does not miss.  The wait is
+--   what the queued writes and one fetch take, some hundred clocks at most:
+--   the DMA engine stops adding to the write queue while a port waits for
+--   its block.  A read the core cannot hold (the REU's cycle on a data
+--   port, a byte a C64 cycle) can still miss.
 --
 -- XRAM windows (CAP_FEAT bit 4)
 --   bus_addr is the address of the CPU's access, or the REU's on the C64
@@ -1841,7 +1846,10 @@ begin
                             -- (and only up to WQ_DMA entries: the rest are the
                             -- CPU's, whose port writes cannot wait and are lost
                             -- when the queue is full; a fill would keep it so)
-                            if wqc < WQ_DMA and u_busy = "000" and
+                            -- (and not while a port waits for its block: its
+                            -- fetch goes only with the queue empty, which a
+                            -- fill would never let it be)
+                            if wqc < WQ_DMA and u_busy = "000" and port_rdy_r = "11" and
                                not (vic_cs = '1' and cpu_wr = '1') then
                                 wq_we <= '1';
                                 wq_wa <= wqw;
@@ -2130,7 +2138,7 @@ begin
                 port_rdy_r(q) <= '1';
                 if region_of(port_addr(q)) = REG_VRAM and not has_blk(bv, ba, q, port_addr(q)) then
                     needp := true;
-                    if EXT_VRAM then
+                    if EXT_VRAM and unlocked = '1' then
                         port_rdy_r(q) <= '0';       -- a read now would miss
                     end if;
                 end if;

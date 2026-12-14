@@ -31,6 +31,19 @@ run_fail() {
         status=1
     fi
 }
+# a run that must fail on port reads that found no data ready, and on nothing else
+run_fail_miss() {
+    echo "== (must fail: port reads miss) $*"
+    if out=$($GHDL -r $FLAGS "$@" --assert-level=failure 2>&1); then
+        echo "FAIL: it passed"
+        status=1
+    else
+        case "$out" in
+            *"port reads found no data ready"*) ;;
+            *) echo "FAIL: it failed, but not on port reads that found no data"; status=1 ;;
+        esac
+    fi
+}
 for tb in ../tb/tb_*.vhd; do
     name=$(basename "$tb" .vhd)
     $GHDL -a $FLAGS "$tb"
@@ -41,10 +54,10 @@ run tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=16
 run tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=40
 run_fail tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=16 -gDROP=true
 # a memory slower than the CPU's reads: they miss, unless the CPU is held by port_rdy
-run_fail tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=200
+run_fail_miss tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=200
 run tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=200 -gPWAIT=true
 # a turbo CPU: accesses a C64 cycle apart
-run_fail tb_vicx_step1 -gEXT=true -gGAP=32 -gMAXLAT=40
+run_fail_miss tb_vicx_step1 -gEXT=true -gGAP=32 -gMAXLAT=40
 run tb_vicx_step1 -gEXT=true -gGAP=32 -gMAXLAT=40 -gPWAIT=true
 run tb_vicx_step2 -gEXT=true
 run tb_vicx_step2 -gEXT=true -gREU=true

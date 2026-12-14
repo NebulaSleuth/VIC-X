@@ -60,7 +60,9 @@
 ; (I) and, for the first REU fetch counted in R, which of the 24 bytes was
 ; wrong (G: its number from 1, 9 to 16 being the fetched ones, then the byte).
 ;
-; Writes XRAM (the REU's memory) at $000100 and $010000-$04FFFF.
+; Writes XRAM (the REU's memory) at $000100 and $010000-$04FFFF.  On the
+; C64 Ultimate the eight phases take about 85 seconds (a counter stops at
+; $FFFF).
 ; In VICE (-vicx -reu -reusize 16384) a transfer moves its data at once, so
 ; this only checks the program; the board is what it is for.
 
@@ -589,6 +591,10 @@ bump:   clc
         inc cnt,x
         bne :+
         inc cnt + 1,x
+        bne :+
+        lda #$FF                ; it stays at $FFFF
+        sta cnt,x
+        sta cnt + 1,x
 :       rts
 
 ; port 0 at cell Y's last pixel, and the byte there in A

@@ -13,10 +13,19 @@
 ;     turn's number, and is started
 ;   - at once the CPU writes 256 other bytes to AREA through port 0, as
 ;     fast as it can
+;   - and reads 32 bytes of a second area written at the start, each in
+;     another 8-byte block, so each read needs a block fetched while the
+;     fill runs:
+;       S  a byte read during the fill was wrong.  A port's fetch goes only
+;          with the write queue empty, so the blitter has to stop adding to
+;          it while a port waits; where it does not, the read finds no block
+;          ($FF), at once or after the core has held the CPU as long as it
+;          will
 ;   - DMA_CMD bit 7 is read (the fill should still run), then polled until
 ;     clear, and the 256 bytes are read back, counted:
 ;       L  a byte is not what was written, also when read a second time
-;          with the port's address set again: the write was lost
+;          with the port's address set again and sixteen cycles later: the
+;          write was lost
 ;       E  the fill was over before the writes were: that turn shows nothing
 ;       F  the first read of a byte was wrong and the second right: a port
 ;          read that came before its block (a turbo CPU's, see
@@ -25,11 +34,12 @@
 ; Two phases of TURNS turns: 0 at 1 MHz, 1 with the Ultimate's turbo at
 ; its fastest ($D030 = 1, $D031 = $8F, after five seconds).  A line each,
 ; in hex:
-;   Pn Lllll Eeeee Fffff
-; PASS with every L and F at 0; else FAIL $10 + 8 * phase + (0 L, 1 F) for
-; the first that is not.  2: no DMA engine in this build; 5: the fill was
+;   Pn Lllll Eeeee Fffff Sssss
+; PASS with every L, F and S at 0; else FAIL $10 + 8 * phase + (0 L, 1 F,
+; 2 S) for the first that is not.  2: no DMA engine in this build; 5: the fill was
 ; over early in every turn of a phase, so nothing was tested.
 ;
+; On the C64 Ultimate it takes about 12 seconds.
 ; In VICE (-vicx) a transfer moves its data at once, so this only checks
 ; the program; the board is what it is for.
 
@@ -45,11 +55,12 @@ TURNS = 8
 
 BITMAP  = $00000                ; layer 0: 320 x 200, 8 bits
 AREA    = $1F000                ; the 256 bytes the CPU writes (low byte 0)
+AREAB   = $1F400                ; 256 bytes written at the start, read during the fills
 
 sp      = $FD                   ; 2 bytes: into the screen
 
 .bss
-cnt:    .res 2 * 8              ; a phase: L, E, F (16 bits each), 2 spare
+cnt:    .res 2 * 8              ; a phase: L, E, F, S (16 bits each)
 phase:  .res 1
 cb:     .res 1                  ; the phase's offset into cnt
 seq:    .res 1
@@ -65,7 +76,7 @@ dsc:    .byte VICX_DMA_FILL, VICX_DMA_DST_VRAM
         .res 11
 rowlo:  .byte <($0400 + 80), <($0400 + 120)
 rowhi:  .byte >($0400 + 80), >($0400 + 120)
-labels: .byte 12, 5, 6                  ; L E F
+labels: .byte 12, 5, 6, 19              ; L E F S
 
 .code
 main:
@@ -105,6 +116,16 @@ pal:    txa
         sta VICX_P0_DATA
         inx
         bne pal
+
+        ; the second area: byte i is (i eor $5A) or 1
+        VICX_P0_SET AREAB, VICX_STEP_1
+        ldx #0
+:       txa
+        eor #$5A
+        ora #$01
+        sta VICX_P0_DATA
+        inx
+        bne :-
 
         LAYER_SET VICX_LAYER0, VICX_LMODE_BITMAP8, 0, BITMAP, 0, 0, 0, 320, 0
         lda #VICX_CTRL_L0 | VICX_CTRL_BGTRANS
@@ -162,6 +183,13 @@ verd:   lda cnt + 2,x           ; E = TURNS: nothing tested
         clc
         adc #$11
         bne result
+:       lda cnt + 6,x           ; S
+        ora cnt + 7,x
+        beq :+
+        txa
+        clc
+        adc #$12
+        bne result
 :       txa
         clc
         adc #8
@@ -213,6 +241,26 @@ turn:
         sta VICX_P0_DATA
         inx
         bne :-
+
+        ; 32 bytes of the second area, a step of 8: a block each
+        VICX_P0_SET AREAB, VICX_STEP_8
+        ldy #0
+rdf:    tya
+        asl
+        asl
+        asl
+        eor #$5A
+        ora #$01
+        sta want
+        lda VICX_P0_DATA
+        cmp want
+        beq :+
+        lda #6                  ; S
+        jsr bump
+:       iny
+        cpy #32
+        bne rdf
+
         lda VICX_DMA_CMD
         bmi over
         lda #2                  ; E
@@ -234,6 +282,10 @@ rdb:    tya
         sta VICX_P0_ADDRM
         lda #.bankbyte(AREA)
         sta VICX_P0_ADDRH
+        ldx #16                 ; sixteen bus cycles: the block waits behind
+:       bit VICX_DMA_CMD        ; up to sixteen queued writes
+        dex
+        bne :-
         lda VICX_P0_DATA
         cmp want
         beq first
@@ -254,7 +306,7 @@ rdok:   iny
         bne rdb
         rts
 
-; count: A = the counter's offset in its phase (0, 2, 4).  Uses A, X.
+; count: A = the counter's offset in its phase (0, 2, 4, 6).  Uses A, X.
 bump:   clc
         adc cb
         tax
@@ -294,7 +346,7 @@ rfield: lda labels,x
         lda #$20
         jsr putc
         inx
-        cpx #3
+        cpx #4
         bne rfield
         rts
 
