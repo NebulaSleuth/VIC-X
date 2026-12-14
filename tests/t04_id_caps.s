@@ -83,11 +83,18 @@ main:
         sta VICX_CTRL
         EXPECT VICX_CTRL, $00, 15
 
-        ; IRQ_EN keeps bits 0-2.  IRQ_STAT: writing 1s clears; with nothing
-        ; colliding, bits 0-1 stay 0 (bit 2, start of frame, may set again)
+        ; IRQ_EN keeps bits 0-2, and bit 3 with the DMA fault bit (CAP_BLIT
+        ; bit 7).  IRQ_STAT: writing 1s clears; with nothing colliding, bits
+        ; 0-1 stay 0 (bit 2, start of frame, may set again)
         lda #$FF
         sta VICX_IRQ_EN
-        EXPECT VICX_IRQ_EN, $07, 16
+        lda VICX_CAP_BLIT
+        and #VICX_BLIT_FAULT
+        beq en3no
+        EXPECT VICX_IRQ_EN, $0F, 16
+        jmp en3ok
+en3no:  EXPECT VICX_IRQ_EN, $07, 16
+en3ok:
         lda #$00
         sta VICX_IRQ_EN
         lda #$07
@@ -99,10 +106,10 @@ main:
         ; DMA_CMD: not busy
         EXPECT VICX_DMA_CMD, $00, 18
 
-        ; CAP_BLIT: bits 5 and 7 read 0 (bits 0-4 and 6 say which optional
+        ; CAP_BLIT: bit 5 reads 0 (bits 0-4, 6 and 7 say which optional
         ; blitter operations the build has)
         lda VICX_CAP_BLIT
-        and #$A0
+        and #$20
         EXPECT_A $00, 22
 
         ; reserved $D05C-$D06E read $FF and ignore writes

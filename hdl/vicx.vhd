@@ -108,6 +108,12 @@
 --   tb_vicx_step2 with DMA and WX 40).  While a descriptor that touches C64
 --   RAM runs, cpu_halt is high; the core holds the CPU the way the VIC-II's
 --   BA does.
+--   With CAP_BLIT bit 7, IRQ_STAT and IRQ_EN have bit 3, the DMA fault: set
+--   by a write to DMA_CMD while the engine is busy (ignored, as without the
+--   bit), by a list that ends after 4096 entries, and by a protected list
+--   (DMA_CMD bits 2 and 3) at an entry whose destination space is not 1
+--   (VRAM and registers): the list ends there, that entry is not run.  See
+--   dma-fault-protected-lists.md.
 --   Optional operations (CAP_BLIT generic, read at $D05B): bit 0 expand and
 --   masked expand (operations 3, 4), a source byte per 8 destination
 --   pixels, most significant bit first; bit 1 remap (operation 5): the
@@ -160,8 +166,8 @@ entity vicx is
         CAP_SPR      : natural := 0;
         CAP_SPRLINE  : natural := 0;
         CAP_FEAT     : std_logic_vector(7 downto 0) := x"00";
-        -- optional blitter operations (CAP_BLIT, $D05B): bits 0-4 and 6 (see
-        -- the DMA engine above)
+        -- optional blitter operations (CAP_BLIT, $D05B): bits 0-4, 6 and 7
+        -- (see the DMA engine above)
         CAP_BLIT     : std_logic_vector(7 downto 0) := x"00";
         EXT_VRAM     : boolean := false;        -- VRAM through the vx_* port
         -- where the vx_* port finds each space (SDRAM byte addresses)
@@ -244,8 +250,8 @@ architecture rtl of vicx is
 
     -- direct registers
     signal ctrl       : std_logic_vector(4 downto 0) := (others => '0');
-    signal irq_en     : std_logic_vector(2 downto 0) := (others => '0');
-    signal irq_stat   : std_logic_vector(2 downto 0) := (others => '0');
+    signal irq_en     : std_logic_vector(3 downto 0) := (others => '0');     -- bit 3: with HAS_FAULT
+    signal irq_stat   : std_logic_vector(3 downto 0) := (others => '0');
     signal frame      : unsigned(7 downto 0) := (others => '0');
     signal win        : byte_array(0 to 5) := (others => (others => '0'));
     signal port_addr  : addr_array := (others => (others => '0'));
@@ -361,6 +367,7 @@ architecture rtl of vicx is
     constant HAS_SCALED : boolean := HAS_DMA and CAP_BLIT(2) = '1';
     constant HAS_LIST   : boolean := HAS_DMA and CAP_BLIT(4) = '1';
     constant HAS_FRAC   : boolean := HAS_SCALED and CAP_BLIT(6) = '1';
+    constant HAS_FAULT  : boolean := HAS_DMA and CAP_BLIT(7) = '1';     -- the fault bit, protected lists
     -- descriptor bytes read as each starts: 0-27, or 0-29 with the fractions
     function dsc_bytes return natural is
     begin
@@ -376,6 +383,7 @@ architecture rtl of vicx is
         if HAS_DIR then c(3) := '1'; end if;
         if HAS_LIST then c(4) := '1'; end if;
         if HAS_FRAC then c(6) := '1'; end if;
+        if HAS_FAULT then c(7) := '1'; end if;
         return c;
     end function;
     -- the descriptor about to run (the fields the engine uses): descriptors
@@ -421,6 +429,7 @@ architecture rtl of vicx is
     signal dm_lc      : unsigned(11 downto 0) := (others => '0');
     signal dm_lk      : unsigned(4 downto 0) := (others => '0');
     signal dm_irqp    : std_logic := '0';
+    signal dm_prot    : std_logic := '0';         -- the list is protected (DMA_CMD bit 3)
     signal dm_op      : std_logic_vector(2 downto 0) := "000";
     signal dm_ex      : std_logic := '0';           -- expand or masked expand
     signal dm_ss      : std_logic_vector(1 downto 0) := "00";
@@ -702,7 +711,7 @@ begin
                       and in_regs(to_integer(unsigned(cpu_addr(7 downto 0))))
              else '0';
 
-    irq      <= '1' when (irq_stat and irq_en) /= "000" else '0';
+    irq      <= '1' when (irq_stat and irq_en) /= "0000" else '0';
     cpu_dout <= dout;
     rgb_out  <= rgb_q;
 
@@ -1358,8 +1367,12 @@ begin
                         if unlocked = '1' and in_regs(off) then
                             case off is
                                 when 16#48# => ctrl   <= cpu_din(4 downto 0);
-                                when 16#49# => irq_en <= cpu_din(2 downto 0);
-                                when 16#4A# => irq_stat <= irq_stat and not cpu_din(2 downto 0);
+                                when 16#49# =>
+                                    irq_en(2 downto 0) <= cpu_din(2 downto 0);
+                                    if HAS_FAULT then
+                                        irq_en(3) <= cpu_din(3);
+                                    end if;
+                                when 16#4A# => irq_stat <= irq_stat and not cpu_din(3 downto 0);
                                 when 16#4C# | 16#4D# | 16#4E# | 16#50# | 16#51# | 16#52# =>
                                     if off < 16#50# then p := 0; else p := 1; end if;
                                     case off mod 4 is
@@ -1426,7 +1439,8 @@ begin
                                 when 16#56# | 16#59# => win(off - 16#54#) <= cpu_din(7) & "0000" & cpu_din(2 downto 0);
                                 when 16#5A# =>
                                     -- DMA_CMD: start a chain, or with bit 2 a list
-                                    -- in VRAM (where built); ignored while busy
+                                    -- in VRAM (where built), protected with bit 3;
+                                    -- ignored while busy, which is a fault
                                     if HAS_DMA and dm_busy = '0' and cpu_din(2) = '0' then
                                         dm_busy <= '1';
                                         dm_list <= '0';
@@ -1445,6 +1459,11 @@ begin
                                         dm_irqp <= '0';
                                         dm_cvalid <= '0';
                                         dm_st   <= DM_LFETCH;
+                                        if HAS_FAULT then
+                                            dm_prot <= cpu_din(3);
+                                        end if;
+                                    elsif HAS_FAULT and dm_busy = '1' then
+                                        irq_stat(3) <= '1';
                                     end if;
                                 when others => null;    -- read-only, reserved
                             end case;
@@ -1469,8 +1488,8 @@ begin
                     when 16#46# => v := std_logic_vector(to_unsigned(CAP_SPRLINE, 8));
                     when 16#47# => v := CAP_FEAT;
                     when 16#48# => v := "000" & ctrl;
-                    when 16#49# => v := "00000" & irq_en;
-                    when 16#4A# => v := "00000" & irq_stat;
+                    when 16#49# => v := "0000" & irq_en;
+                    when 16#4A# => v := "0000" & irq_stat;
                     when 16#4B# => v := std_logic_vector(frame);
                     when 16#4C# | 16#4D# | 16#4E# | 16#50# | 16#51# | 16#52# =>
                         if off < 16#50# then p := 0; else p := 1; end if;
@@ -1650,7 +1669,19 @@ begin
                                     dm_st <= DM_IDLE;
                                 else
                                     dsc_put(to_integer(dm_lk), byte_of(dm_cdata, ta(2 downto 0)));
-                                    if dm_lk = DSC_LEN - 1 then
+                                    if dm_lk = DSC_LEN - 1 and HAS_FAULT and dm_prot = '1' and
+                                       dsc_sp(3 downto 2) /= "01" then
+                                        -- a protected list may write space 1 only (the
+                                        -- flags came with byte 1): it ends here, this
+                                        -- entry not run
+                                        dm_busy <= '0';
+                                        dm_list <= '0';
+                                        irq_stat(3) <= '1';
+                                        if dm_irqp = '1' then
+                                            irq_stat(1) <= '1';
+                                        end if;
+                                        dm_st <= DM_IDLE;
+                                    elsif dm_lk = DSC_LEN - 1 then
                                         dm_n   <= 4;
                                         dm_ran <= (others => '0');
                                         dm_st  <= DM_START;
@@ -1867,6 +1898,9 @@ begin
                                 dm_list <= '0';
                                 if dm_irqp = '1' then
                                     irq_stat(1) <= '1';
+                                end if;
+                                if HAS_FAULT then
+                                    irq_stat(3) <= '1';     -- no entry ended the list
                                 end if;
                                 dm_st <= DM_IDLE;
                             else
@@ -2246,6 +2280,7 @@ begin
                 f_bot     <= (others => '0');
                 line_pos  <= order_pos(x"00");
                 dm_st     <= DM_IDLE;
+                dm_prot   <= '0';
                 dm_busy   <= '0';
                 dm_c64    <= '0';
                 dm_wbe    <= "00";

@@ -69,6 +69,8 @@ run tb_vicx_step4 -gEXT=true -gNENT=64 -gNLINE=16
 run tb_vicx_wide -gEXT=true
 run tb_vicx_dma -gFRAC=false -gREF_FRAC=false
 run_fail tb_vicx_dma -gFRAC=false
+# a build without the fault bit and protected lists (CAP_BLIT bit 7)
+run tb_vicx_dma -gFAULT=false
 run tb_vicx_wide -gLINES=263
 run tb_vicx_wide -gEXT=true -gLINES=263
 exit $status

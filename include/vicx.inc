@@ -70,6 +70,7 @@ VICX_FEAT_WINDOWS = $10
 VICX_IRQ_SPRCOL = $01
 VICX_IRQ_DMA    = $02
 VICX_IRQ_FRAME  = $04
+VICX_IRQ_FAULT  = $08           ; DMA fault (CAP_BLIT bit 7): a start ignored, a list that ran off its end
 
 ; --- Port step codes (value for bits 3-7 of Px_ADDRH) -------------------
 ; Step index n (0-15) goes in bits 3-6; bit 7 steps backwards.
@@ -207,12 +208,14 @@ VICX_DMA_BACKWARD = $80
 VICX_DMA_NONE     = $FF
 VICX_DMA_BUSY     = $80         ; DMA_CMD read
 VICX_DMA_LIST     = $04         ; DMA_CMD write: run a list in VRAM (optional)
+VICX_DMA_PROTECT  = $08         ; DMA_CMD write, with VICX_DMA_LIST: the list writes VRAM and registers only (CAP_BLIT bit 7)
 VICX_BLIT_EXPAND  = $01         ; CAP_BLIT bits
 VICX_BLIT_REMAP   = $02
 VICX_BLIT_SCALED  = $04
 VICX_BLIT_DIRECTION = $08
 VICX_BLIT_LIST    = $10
 VICX_BLIT_FRACTION = $40        ; scaled copy start fractions (+28, +29)
+VICX_BLIT_FAULT   = $80         ; the fault bit (IRQ_STAT bit 3) and protected lists
 
 ; --- Sprite table entry (8 bytes at VICX_SPRITES + n * 8) ---------------
 VICX_S_XL       = 0             ; X bits 0-7 (display-window pixels)
