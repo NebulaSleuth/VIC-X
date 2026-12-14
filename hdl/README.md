@@ -40,7 +40,15 @@ testbench with external VRAM at C64 speed (an access every 128 clocks,
 read-modify-write cycles 32 apart) against a memory that answers after up
 to 16 and up to 40 clocks. Deliberately breaking the write snoop or the
 stale-fetch discard makes it fail, and so does a memory that takes up to
-200 clocks (reads find no data ready: `vx_miss`).
+200 clocks (reads find no data ready: `vx_miss`). A core whose CPU can read
+a data port again before the memory has answered (a turbo CPU: accesses a
+C64 cycle apart) holds that read while the port's bit of `port_rdy` is
+low; with the testbench's CPU doing so (`-gPWAIT=true`) the slow memory
+and accesses 32 clocks apart pass, and without it they fail. The DMA
+engine's VRAM writes share the write queue and leave four of its sixteen
+entries to the CPU, whose port writes cannot wait: `tb_vicx_dma` writes
+through a port during a fill of VRAM (before, 95 of 100 such writes were
+lost).
 
 ## Putting the block into a core
 

@@ -19,7 +19,8 @@ entity tb_vicx_step1 is
         GAP    : natural := 8;      -- clocks per CPU access (128 = four C64 cycles)
         MAXLAT : natural := 16;     -- the model's longest wait for a slot, in clocks
         SEED   : positive := 1;
-        DROP   : boolean := false   -- the model forgets a read that a reset finds in flight (must FAIL)
+        DROP   : boolean := false;  -- the model forgets a read that a reset finds in flight (must FAIL)
+        PWAIT  : boolean := false   -- the CPU holds a read of a data port while port_rdy is low (a turbo CPU's core)
     );
 end entity;
 
@@ -47,6 +48,7 @@ architecture sim of tb_vicx_step1 is
 
     -- external VRAM port and its model
     signal vx_req, vx_we, vx_ack, vx_rvalid, vx_miss : std_logic := '0';
+    signal port_rdy  : std_logic_vector(1 downto 0);
     signal vx_addr   : std_logic_vector(24 downto 0);
     signal vx_din    : std_logic_vector(15 downto 0);
     signal vx_be     : std_logic_vector(1 downto 0);
@@ -89,7 +91,7 @@ begin
             vic_idx => vic_idx, vic_rgb => vic_rgb, rgb_out => rgb_out,
             vx_req => vx_req, vx_we => vx_we, vx_addr => vx_addr, vx_din => vx_din,
             vx_be => vx_be, vx_ack => vx_ack, vx_rdata => vx_rdata,
-            vx_rvalid => vx_rvalid, vx_miss => vx_miss);
+            vx_rvalid => vx_rvalid, vx_miss => vx_miss, port_rdy => port_rdy);
 
     -- external memory: answers like the SDRAM controller's VIC-X port, after
     -- a random wait for a free slot; a read's data come 4 clocks after ack
@@ -171,7 +173,19 @@ begin
 
         procedure rd(addr : natural; val : out std_logic_vector(7 downto 0);
                      owned : out std_logic; g : natural := 0) is
+            variable p, held : natural := 0;
         begin
+            -- a data port's read is held, a clock at a time, until its byte
+            -- is there; the address stands meanwhile, as on a held CPU's bus
+            if PWAIT and (addr = 16#D04F# or addr = 16#D053#) then
+                if addr = 16#D053# then p := 1; end if;
+                cpu_addr <= std_logic_vector(to_unsigned(addr mod 1024, 10));
+                while port_rdy(p) = '0' loop
+                    wait until rising_edge(clk);
+                    held := held + 1;
+                    assert held < 5000 report "port_rdy stays low" severity failure;
+                end loop;
+            end if;
             cpu_addr <= std_logic_vector(to_unsigned(addr mod 1024, 10));
             vic_cs   <= '1';
             cpu_rd   <= '1';

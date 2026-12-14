@@ -262,6 +262,7 @@ begin
         variable errors : natural := 0;
         variable v      : std_logic_vector(7 downto 0);
         variable halted : boolean;
+        variable lost   : natural;
         type desc_t is array (0 to 31) of natural;
         variable d      : desc_t;
 
@@ -869,6 +870,44 @@ begin
                      " at $" & hex(win_addr(23 downto 0)));
             end if;
         end loop;
+
+        -- the CPU writes VRAM through a port while a fill of VRAM runs: the
+        -- fill keeps the write queue as full as it is allowed to, and each of
+        -- the CPU's writes, a C64 cycle (32 clocks) apart as a turbo CPU's
+        -- are, must still find room in it
+        desc(0, 1, 1 * 4, 0, 16#0A000#, 3000, fill => 16#5A#);
+        port_set(1, 16#0C000#);
+        wr(16#D05A#, 0);
+        for k in 0 to 99 loop
+            wr(16#D053#, 16#80# + k mod 64, g => 32);
+        end loop;
+        rd(16#D05A#, v);
+        if v(7) = '0' then
+            fail("port writes during a fill: the fill was over before the writes");
+        end if;
+        loop
+            rd(16#D05A#, v, g => 64);
+            exit when v(7) = '0';
+        end loop;
+        idle(400);
+        lost := 0;
+        for k in 0 to 99 loop
+            if model.get(1, 16#0C000# + k) /= 16#80# + k mod 64 then
+                lost := lost + 1;
+            end if;
+        end loop;
+        if lost /= 0 then
+            fail(integer'image(lost) & " of 100 port writes lost during a fill of VRAM");
+        end if;
+        lost := 0;
+        for k in 0 to 2999 loop
+            if model.get(1, 16#0A000# + k) /= 16#5A# then
+                lost := lost + 1;
+            end if;
+        end loop;
+        if lost /= 0 then
+            fail(integer'image(lost) & " bytes of a fill wrong after port writes during it");
+        end if;
 
         if bad_addr > 0 then
             fail(integer'image(bad_addr) & " accesses outside the three spaces");
