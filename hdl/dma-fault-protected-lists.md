@@ -1,13 +1,14 @@
 # Spec change: the DMA fault bit and protected lists
 
-Status (2026-12-13): in this branch (`vicx.vhd`, CAP_BLIT generic bit 7,
+Status (2026-12-14): in this branch (`vicx.vhd`, CAP_BLIT generic bit 7,
 `tb_vicx_dma` and conformance test `t37_dma_fault`); in the VICE fork's
-branch `dma-fault` (all 45 conformance runs pass, t37 included); built
-into a test core for the C64 Ultimate (fits, timing met, t37 passes on
-the board). Not yet in the MiSTer core, in `v2` or the VICE fork's
-`vicx-v2`, or on the website's spec page. Written after a game on the C64
-Ultimate lost days to two failures that show nothing: a start that the
-engine ignored, and a list that ran on past its end.
+branch `dma-fault` (all 45 conformance runs pass, t37 included); in the
+cores for the Commodore 64 Ultimate, version 0.1.3 (TRX64-VIC-X, and the
+public package `c64vicx-0.1.3` of the TRX64U-MultiCore fork: t37 passes
+on the board). The spec page on the website has the wording. Not yet in
+the MiSTer core, in `v2` or in the VICE fork's `vicx-v2`. Written after a
+game on the C64 Ultimate lost days to two failures that show nothing: a
+start that the engine ignored, and a list that ran on past its end.
 
 ## Why
 
@@ -146,15 +147,14 @@ never counts a fault.
 
 ## Cost
 
-On the C64 Ultimate (XC7A50T, the whole core): 29,627 LUTs with CAP_BLIT
-`$DF`, the port-read wait and the REU guard, against 29,696 for the build
-with the port-read wait alone; the difference is inside what two
-placements of the same design differ by. Timing met (+0.010 ns worst
-slack).
+On the C64 Ultimate (XC7A50T, the whole core, version 0.1.3 with CAP_BLIT
+`$DF`): 29,672 LUTs and +0.111 ns worst setup slack (TRX64-VIC-X,
+Ethernet), 29,409 LUTs and +0.112 ns (the public package, Ethernet). The
+0.1.2 builds had 29,725 and 29,331 LUTs: the difference is inside what
+two placements of one design differ by.
 
 ## Still to do
 
 - The MiSTer core.
 - `v2` and the VICE fork's `vicx-v2` (v2's Kawari front-end has its own
   "dropped while busy" case, which should set the same bit).
-- The spec page on the website.
