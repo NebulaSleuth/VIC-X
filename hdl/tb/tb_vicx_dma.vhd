@@ -115,6 +115,7 @@ architecture sim of tb_vicx_dma is
     signal win_addr  : std_logic_vector(24 downto 0);
 
     signal vx_req, vx_we, vx_ack, vx_rvalid, vx_miss : std_logic := '0';
+    signal port_rdy  : std_logic_vector(1 downto 0);
     signal vx_addr   : std_logic_vector(24 downto 0);
     signal vx_din    : std_logic_vector(15 downto 0);
     signal vx_be     : std_logic_vector(1 downto 0);
@@ -164,7 +165,7 @@ begin
             vic_idx => x"0", vic_rgb => x"000000", rgb_out => rgb_out,
             vx_req => vx_req, vx_we => vx_we, vx_addr => vx_addr, vx_din => vx_din,
             vx_be => vx_be, vx_ack => vx_ack, vx_rdata => vx_rdata,
-            vx_rvalid => vx_rvalid, vx_miss => vx_miss, cpu_halt => cpu_halt,
+            vx_rvalid => vx_rvalid, vx_miss => vx_miss, port_rdy => port_rdy, cpu_halt => cpu_halt,
             bus_addr => bus_addr, win_hit => win_hit, win_addr => win_addr);
 
     -- the SDRAM controller's VIC-X port (see tb_vicx_step2), over the three
@@ -263,6 +264,7 @@ begin
         variable v      : std_logic_vector(7 downto 0);
         variable halted : boolean;
         variable lost   : natural;
+        variable held, longest : natural;
         type desc_t is array (0 to 31) of natural;
         variable d      : desc_t;
 
@@ -907,6 +909,53 @@ begin
         end loop;
         if lost /= 0 then
             fail(integer'image(lost) & " bytes of a fill wrong after port writes during it");
+        end if;
+
+        -- the CPU reads VRAM through a port while a fill of VRAM runs, each
+        -- read held by port_rdy as the core of a turbo CPU holds it.  A port's
+        -- fetch goes only with the write queue empty, so the fill has to stop
+        -- adding to the queue while a port waits for its block: the hold is
+        -- then some hundred clocks, not the rest of the fill.  (The bytes read
+        -- are the ones the case above wrote.)
+        desc(0, 1, 1 * 4, 0, 16#0A000#, 3000, fill => 16#A5#);
+        wr(16#D05A#, 0);
+        longest := 0;
+        for k in 0 to 11 loop
+            port_set(0, 16#0C000# + 8 * k);         -- another block each time
+            held := 0;
+            while port_rdy(0) = '0' and held < 20000 loop
+                wait until rising_edge(clk);
+                held := held + 1;
+            end loop;
+            if held > longest then
+                longest := held;
+            end if;
+            rd(16#D04F#, v, g => 32);
+            if to_integer(unsigned(v)) /= 16#80# + (8 * k) mod 64 then
+                fail("a port read during a fill: $" & hex(v) & " at byte " & integer'image(8 * k));
+            end if;
+        end loop;
+        rd(16#D05A#, v);
+        if v(7) = '0' then
+            fail("port reads during a fill: the fill was over before the reads");
+        end if;
+        report "port reads during a fill: held " & integer'image(longest) & " clocks at most";
+        if longest > 400 then
+            fail("a port read during a fill was held " & integer'image(longest) & " clocks");
+        end if;
+        loop
+            rd(16#D05A#, v, g => 64);
+            exit when v(7) = '0';
+        end loop;
+        idle(400);
+        lost := 0;
+        for k in 0 to 2999 loop
+            if model.get(1, 16#0A000# + k) /= 16#A5# then
+                lost := lost + 1;
+            end if;
+        end loop;
+        if lost /= 0 then
+            fail(integer'image(lost) & " bytes of a fill wrong after port reads during it");
         end if;
 
         if bad_addr > 0 then

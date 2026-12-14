@@ -29,7 +29,8 @@
 ; PASS with all at 0; else FAIL $10 + 2 * case + (0 X, 1 O) for the first
 ; that is not.  4: the REU does not give back what was stashed.
 ;
-; Writes the REU's memory at $000100-$000108.
+; Writes the REU's memory at $000100-$000108.  On the C64 Ultimate it takes
+; about 25 seconds.
 ; RUN: -reu -reusize 16384
 
 .include "harness.inc"
@@ -54,7 +55,6 @@ cb:     .res 1                  ; the case's offset into cnt
 cmdv:   .res 1                  ; the command: $91, or $B1 with autoload
 passes: .res 1
 left:   .res 2
-savx:   .res 1
 
 .rodata
 rexp:   .res 8, $EE             ; rarea as it has to be after a fetch
