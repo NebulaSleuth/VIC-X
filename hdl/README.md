@@ -198,7 +198,9 @@ remap (bit 1: the table is loaded into a 256-byte block RAM as the
 descriptor starts), scaled copy (bit 2), mirror and backwards (bit 3);
 strides are signed; lists in VRAM (bit 4: each entry fetched through the
 read cache into a fifth descriptor slot); start fractions for the scaled
-copy (bit 6, descriptor +28 and +29, see `scaled-start-fraction.md`).
+copy (bit 6, descriptor +28 and +29, see `scaled-start-fraction.md`);
+the DMA fault bit (IRQ_STAT and IRQ_EN bit 3) and protected lists (DMA_CMD
+bit 3), together bit 7, see `dma-fault-protected-lists.md`.
 `tb_vicx_dma` checks them all against VICE's `dma_run` (the fractions
 against its reference extended the same way; `run_sim.sh` also runs it
 built without bit 6, and with a reference that expects fractions from a
