@@ -275,23 +275,30 @@ def blitter_files():
 
 
 def video_files():
-    """build/video.bin (the clip for XRAM) and video_disk.bin (the part of
-    it that fits the D81), from the frames and sound that
-    ../tools/gen_video.py renders into build/video_frames/."""
+    """build/video.bin (the clip for XRAM: the 25 fps cut, then the 30 fps
+    cut for NTSC machines) and video_disk.bin (the part of the first that
+    fits the D81), from the frames and sound that ../tools/gen_video.py
+    renders into build/video_frames/ and build/video_frames_ntsc/."""
     frames = BUILD / "video_frames"
+    ntsc = BUILD / "video_frames_ntsc"
     run([sys.executable, TOOLS / "gen_video.py", frames], stdout=subprocess.DEVNULL)
+    run([sys.executable, TOOLS / "gen_video.py", ntsc, "--fps", 30], stdout=subprocess.DEVNULL)
     info_path = BUILD / "video.json"
-    inputs = [frames / "music.bin", TOOLS / "vid2vicx.py", TOOLS / "gen_video.py"] + sorted(frames.glob("frame*.png"))
+    inputs = ([frames / "music.bin", ntsc / "music.bin", TOOLS / "vid2vicx.py", TOOLS / "gen_video.py"]
+              + sorted(frames.glob("frame*.png")) + sorted(ntsc.glob("frame*.png")))
     fresh = (info_path.exists() and (BUILD / "video_disk.bin").exists()
              and json.loads(info_path.read_text()).get("mode") == VIDEO_MODE
+             and "ntsc" in json.loads(info_path.read_text())
              and info_path.stat().st_mtime >= max(p.stat().st_mtime for p in inputs))
     if not fresh:
         run([sys.executable, TOOLS / "vid2vicx.py", frames, frames / "music.bin", "-o", BUILD / "video",
-             "--mode", VIDEO_MODE, "--disk-budget", VIDEO_DISK_BUDGET,
+             "--mode", VIDEO_MODE, "--ntsc", ntsc, ntsc / "music.bin", "--disk-budget", VIDEO_DISK_BUDGET,
              "--preview", BUILD / "video-preview.png"], stdout=subprocess.DEVNULL)
     info = json.loads(info_path.read_text())
-    return [f"; {VIDEO_MODE}: {info['frames']} frames ({info['seconds']} s), {info['bytes']} bytes in XRAM;",
-            f"; the disk holds the first {info['disk_frames']} frames ({info['disk_seconds']} s)"]
+    n = info["ntsc"]
+    return [f"; {VIDEO_MODE}: {info['frames']} frames ({info['seconds']} s) at {info['fps']} a second, {info['bytes']} bytes in XRAM;",
+            f"; for NTSC {n['frames']} frames at {n['fps']} a second, {n['bytes']} bytes;",
+            f"; the disk holds the first {info['disk_frames']} frames ({info['disk_seconds']} s) of the first cut"]
 
 
 UNLOCK_FRAMES = 768                 # the sting and its tails: 8 bars of 96 frames
