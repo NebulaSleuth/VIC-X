@@ -11,7 +11,7 @@
 ; off, screen on:
 ;   line 3  $D031 = $00  1 MHz                      (about $00050400 + stalls)
 ;   line 4  $D031 = $0F  the top speed, badline stalls
-;   line 5  $D031 = $8F  the top speed, no stalls   (16x: about $00005040)
+;   line 5  $D031 = $8F  the top speed, no stalls   (32x: about $00002820)
 ;   line 6  $D031 = $05  8 MHz, badline stalls
 ; Each line: the $D031 value, then the PHI2 cycles the loop took, in hex.
 ; Line 8: what $D031 and $D030 read before this program wrote them.
