@@ -93,7 +93,8 @@ Built in Vivado 2026.2 (`sh hdl/vivado_xc7.sh`, which runs
 Its ports are taken to come from and go to registers in the core around
 it, with 2 ns of each clock for the wire. The XC7A50T in the Commodore 64
 Ultimate has 32,600 LUTs, 65,200 flip-flops, 75 block RAM tiles and 120
-DSP48; the XC7A100T in the Commodore 77 has 63,400, 126,800, 135 and 240.
+DSP48; the XC7A100T that some Commodore 64s are built with has 63,400,
+126,800, 135 and 240.
 
 Measured 2026-12-19, with the start fractions, the DMA fault bit and
 protected lists in the full builds (CAP_BLIT `$DF`; LUTs count LUT RAM
