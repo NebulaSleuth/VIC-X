@@ -218,6 +218,7 @@ entity vicx is
         vx_miss      : out std_logic;
         port_rdy     : out std_logic_vector(1 downto 0);   -- a read of P0_DATA (bit 0) / P1_DATA (bit 1) finds its byte
         cpu_halt     : out std_logic;                      -- DMA touching C64 RAM: hold the CPU
+        dma_pend     : out std_logic;                      -- DMA busy, its descriptor not yet decoded
 
         -- XRAM windows: the address of the CPU's (or the REU's) access to
         -- C64 memory, and whether a window takes it, with its SDRAM address
@@ -724,6 +725,14 @@ begin
     port_rdy <= port_rdy_r;
     lay_late <= late_r;
     cpu_halt <= dm_c64;
+    -- From DMA_CMD's write (and between descriptors) until DM_START has
+    -- decided whether the descriptor touches C64 RAM (dm_c64), the DMA may
+    -- be about to: a core whose CPU runs faster than the halt is sampled can
+    -- hold its reads from C64 memory on this as well.
+    dma_pend <= '1' when dm_busy = '1' and
+                         (dm_st = DM_DLOAD or dm_st = DM_LFETCH or dm_st = DM_LWAIT or
+                          dm_st = DM_NEXT or dm_st = DM_NRD or dm_st = DM_NR1 or
+                          dm_st = DM_NR2 or dm_st = DM_START) else '0';
 
     -- XRAM windows: W0 and W1, each in one of the slots $2000, $4000,
     -- $6000, $8000, $A000 or $E000 (codes 0-5) when bit 7 of its slot
