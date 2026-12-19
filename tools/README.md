@@ -43,6 +43,13 @@ how the outputs are packed into an REU image and loaded with DMA.
     python gen_video.py frames/                       # frames/frame0000.png ..., frames/music.bin
     python vid2vicx.py frames/ frames/music.bin -o out/video --mode lores8 --disk-budget 790000 --preview out/p.png
 
+With a second cut for NTSC machines (30 pictures a second, a stream of 60;
+the player takes it on an NTSC machine, so pictures change every second
+frame there too):
+
+    python gen_video.py frames30/ --fps 30
+    python vid2vicx.py frames/ frames/music.bin -o out/video --ntsc frames30/ frames30/music.bin
+
 - Frames: `frame*.png`, 25 a second, any size. `lores8` scales them to
   160x100 (shown with double-width pixels and every line twice) with one
   240-colour palette for the clip (entries 16-255, no dithering, so still
