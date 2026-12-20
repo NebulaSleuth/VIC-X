@@ -211,7 +211,7 @@ a green border and PASS, or a red border and FAIL with the code in hex
 The script loads the core fresh with the PRG through a launch file, takes a
 screenshot over SSH, and judges the border. Needs SSH key access as root.
 
-    python tests/hw/run_mister.py [--host 192.168.1.140] [test ...]
+    python tests/hw/run_mister.py [--host 192.168.1.73] [test ...]
 
 The default set is the step 1 tests that need neither VICE's monitor nor
 snapshots: t01, t03, t04, t05, t07, t08, t29. Screenshots land in
