@@ -17,7 +17,7 @@ counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 | `shooter` | Sky Raxor, a vertical shooter in four levels that fills the whole visible frame, for one player or two at once (joysticks in ports 2 and 1): waves of enemies on scripted paths that aim their bullets at the ships, explosions, scores, extra ships and an end-of-level enemy, over ground that scrolls to a metal deck under clouds that move faster; a menu on a framed panel over a demo that plays itself; joysticks or the keyboard; up to 79 sprites at 50 frames a second on the 1 MHz CPU | two scrolling tile layers (8-bit 16x16 tiles; 4-bit 8x8 tiles in a palette bank), wide window, sprite engine (8 to 64 pixels, flips, double width), the collision list with groups and hit masks, DMA table updates, all text as 2D DMA blits from a font in VRAM, a level's ground and script from XRAM by DMA |
 | `unlock` | The opener: a stock C64's READY screen, where a short BASIC program types itself in (three POKEs to `$D06F`) and RUNs; then the blue fades to black through the palette, a 256-colour synthwave picture fades in behind the listing and breaks out of the border into the whole frame, 112 sparks burst out of the sun, the chip lists what its capability registers report, and the VIC-X logo, hidden in the picture all along, appears through the palette; about 25 seconds with music, SPACE plays it again. Without VIC-X (or an REU) RUN ends in a BASIC-style error | VIC-II colour remap, palette fades and cycling (the grid moves by palette alone), wide window growing frame by frame, 8-bit bitmap, sprite engine with 2D DMA table updates, VRAM-to-VRAM DMA (spark sizes), ID/VERSION/CAP registers, XRAM music stream |
 | `desktop` | A GEOS-style desktop: icons, menus, overlapping windows (notes that type themselves, a photo, the palette, an About box) dragged with a mouse or joystick | a double-buffered 8-bit bitmap redrawn by 2D DMA copies and fills from XRAM (only what changed), VIC-II text in front, sprite pointer, XRAM window (the CPU writes text into the pictures), palette rotation |
-| `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; SID music as a register stream, written from an NMI), X8 no badlines where the build has it, a 16 MB REU |
+| `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second on PAL and 30 on NTSC, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; SID music as a register stream, written from an NMI), X8 no badlines where the build has it, a 16 MB REU |
 
 ## Artwork
 
@@ -257,11 +257,20 @@ the REU, a demo says what is missing and stops.
   music players use: without it the SID can hold an attack back by up to
   33 ms), and so are all three before the loop point, or the notes there
   would not start again. It is a register stream: the
-  25 SID registers once a PAL frame, written by a CIA 2 NMI every 19656
-  cycles from XRAM window 0, two stream frames per video frame. The
-  pictures are timed by the music, so they cannot drift apart; on NTSC
-  (20436 cycles a tick, the same rate) the clip runs at the same speed and
-  frames last two or three NTSC frames (the readout shows 24). Plain voices
+  25 SID registers once a frame, written by a CIA 2 NMI from XRAM window
+  0, two stream frames per video frame. The pictures are timed by the
+  music, so they cannot drift apart. The image holds two cuts of the
+  clip, each rendered for its own rate: for PAL 25 pictures a second and a
+  stream of 50 (the timer at 19656 cycles, one PAL frame), and after it
+  for NTSC 30 pictures a second and a stream of 60 (17095 cycles, one NTSC
+  frame; its SID frequencies are worked out for the NTSC clock). The first
+  header names the page of the second, and the player takes that one on an
+  NTSC machine, so a picture lasts two frames on both and the readout
+  shows 25 or 30. The timer starts on raster line 100, away from line
+  251 where the player asks how far the music is. With the first cut
+  alone (the disk's, or an older image) an NTSC machine plays it at 25 a
+  second with the timer at 20436 cycles, and pictures last two or three
+  frames (the readout shows 24 or 25). Plain voices
   sound the same on a 6581, an 8580, VICE and the C64U's emulated SID.
   (An earlier version played the soundtrack as 8-bit samples through
   `$D418`; the levels that trick depends on differ between SIDs, and on the
@@ -272,7 +281,8 @@ the REU, a demo says what is missing and stops.
   Bandwidth (lores8, the 48-second clip): 4691 bytes a frame on average in
   XRAM (3549 bytes of pixels and 36 descriptors of 32 bytes; a whole frame
   is 16000), 117 KB a second of pictures and 1.6 KB of music, 5.5 MB in
-  all, so 16 MB holds about 140 seconds. The DMA moves about 38 KB a frame
+  all, so 16 MB holds about 140 seconds. The NTSC cut is 1440 frames of
+  4619 bytes on average, 6.5 MB; the two together fill 11.9 MB of the 16. The DMA moves about 38 KB a frame
   (the list twice, the changed pixels, and 32000 bytes doubling the
   picture): 4700 cycles at VICE's 8 bytes a cycle, 12% of a video frame
   (24% of a PAL frame). CPU: the NMI about 390 cycles a PAL frame (2%);
@@ -283,7 +293,8 @@ the REU, a demo says what is missing and stops.
 
   The disk: 5.5 MB of data does not fit a floppy. The D81 holds the first
   280 frames (11.2 s, 1.3 MB unpacked, 767 KB packed: the disk is full),
-  which loop with their own music; the fast loader takes about 5 minutes
+  of the first cut, which loop with their own music (an NTSC machine
+  plays them at 25 a second); the fast loader takes about 5 minutes
   for them in VICE. On an Ultimate the demo loads the whole `video.reu`
   (16 MB) from USB instead, and the MiSTer launcher (`video.mgl`) preloads
   it. A disk load writes the same signature as the whole image, so XRAM
