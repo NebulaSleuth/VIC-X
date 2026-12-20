@@ -24,6 +24,12 @@
 ;         an access at this speed instead of one (0.065 PHI2 cycles, as
 ;         measured on the board): a loop of 16 cycles with a read of each
 ;         takes 22, so it runs at 63 * 16 / 22 = 46x
+;  16-17  a write to the RAM at $8000-$9FFF and at $A000-$BFFF (under the
+;         BASIC ROM) is a fast cycle, as anywhere in RAM: a loop around one
+;         runs at 63x
+;  18     a bus cycle's write waits for BA as its read does: with the
+;         screen on and no badline stalls ($8F), a loop around a write to
+;         I/O 1 loses the badlines' cycles
 ;
 ; Tolerance 3 % (5 % for 13 and 14).
 ;
@@ -163,7 +169,50 @@ main:
         bcc :+
         FAIL 15
 :
+        ; --- 16-17: writes to the RAM at $8000-$BFFF are fast cycles
+        lda #$90
+        jsr ratio_wr
+        bcc :+
+        FAIL 16
+:       lda #$B0
+        jsr ratio_wr
+        bcc :+
+        FAIL 17
+:
+        ; --- 18: a bus write waits for BA
+        lda #$DE
+        sta wrloop+2
+        SPEED $8F
+        jsr measure_wr          ; screen off: one turn per PHI2 cycle
+        SPEED 0
+        jsr save
+        lda #$1B
+        sta $D011
+        jsr waitframe
+        jsr waitframe
+        SPEED $8F
+        jsr measure_wr
+        SPEED 0
+        jsr less
+        bcc :+
+        FAIL 18
+:
         PASS
+
+; a loop around a write to page A: C clear if it runs 63 times as fast at
+; $D031 = $0F as at 1 MHz
+ratio_wr:
+        sta wrloop+2
+        jsr measure_wr
+        lda cnt
+        sta ref
+        lda cnt+1
+        sta ref+1
+        SPEED $0F
+        jsr measure_wr
+        SPEED 0
+        lda #63
+        jmp check
 
 ; --- count until the timer's NMI -------------------------------------------
 
@@ -228,6 +277,18 @@ measure_fast:
         bne @loop
         inc cnt+2
         jmp @loop
+
+measure_wr:
+        tsx
+        stx savesp
+        jsr arm
+wrloop: sta $9000               ; the page is set by the caller
+        inc cnt
+        bne wrloop
+        inc cnt+1
+        bne wrloop
+        inc cnt+2
+        jmp wrloop
 
 ; the NMI ends the count: back to the caller of measure
 nmi:    lda #$7F
