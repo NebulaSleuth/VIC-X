@@ -8,11 +8,13 @@ checked in GHDL against the same behaviour as the VICE fork.
 |------|------|
 | `vicx.vhd` | the block; its header describes the bus, video, memory and reset interface |
 | `vicx_layer.vhd` | one tile or bitmap layer for one line at a time (two in the block) |
+| `vicx_layers.vhd` | both layers from one fetch and decode engine, in place of the two `vicx_layer` when the block's `LAYER_SHARED` generic is set (see "The shared layer engine" below) |
 | `vicx_sprites.vhd` | the sprite engine: selection, row fetch, line buffers, collisions |
 | `tb/tb_vicx_step1.vhd` | step 1 testbench (follows conformance tests t01-t08, then a random stress of both ports) |
 | `tb/tb_vicx_step2.vhd` | step 2 testbench: PAL lines of video, every pixel of each frame compared with the spec (t10-t14 cases, raster splits, port traffic) |
 | `tb/tb_vicx_step3.vhd` | step 3: both layers in every mode, the order register, border pixels, splits |
 | `tb/tb_vicx_step4.vhd` | step 4: sprites over two layers, the order with behind sprites, limits, collision list and IRQ after each frame |
+| `tb/tb_vicx_layers.vhd` | the shared layer engine beside two `vicx_layer` on random lines, every displayed pixel compared |
 | `tb/tb_vicx_wide.vhd` | the wide window: edges per line and per frame, border pixels as background, sprites and layers from the widened corner |
 | `tb/tb_vicx_dma.vhd` | DMA engine testbench: each transfer also run on a reference that follows VICE's `dma_run`, memories compared; also the XRAM window decode |
 | `tb/tb_vicx_v2.vhd` | v2: capabilities, port offsets (X7), the maths unit (X6), CTRL bit 5 and `vic_nobadl` (X8) |
@@ -159,6 +161,34 @@ flip-flops): one CTRL bit, inside Yosys's noise. The rest of X8 is in the
 host's VIC-II (a gate on its badline condition and on its graphics
 pixels, `video_vicII_656x.vhd` in the MiSTer core), outside these counts. A layer in an extended mode (mode bits 5-6) that the build does not
 have draws nothing.
+
+### The shared layer engine
+
+With `LAYER_SHARED` the block's two layers come from `vicx_layers.vhd`: one
+copy of the fetch and decode logic, which works for one layer in a clock,
+and for each layer its line's setup, its progress, its block caches, its
+line buffer, font cache and display. The pixels are the same
+(`tb/tb_vicx_layers.vhd`); a layer's line starts a clock or two later and
+it waits out the other layer's step when both want the engine. Measured
+in Vivado 2026.2 on the XC7A50T (2026-12-21), all six layer options on:
+
+| Build | LUTs (of which RAM) | Flip-flops | Block RAM | DSP |
+|-------|---------------------|------------|-----------|-----|
+| one `vicx_layer` alone, after optimisation | 2,846 (0) | 901 | 2 RAMB36 | 4 |
+| `vicx_layers` alone (both layers), after optimisation | 3,659 (308) | 1,192 | 4 RAMB36 | 3 |
+| the block, sprites 64/16, CAP_FEAT `$1F`, CAP_FEAT2 `$FF`, routed | 12,195 (274) | 5,880 | 7 RAMB36, 8 RAMB18 | 13 |
+| the same with `LAYER_SHARED`, routed | 10,346 (582) | 5,261 | 7 RAMB36, 8 RAMB18 | 8 |
+
+Slack at 77 MHz out of context: -1.975 ns without (the DMA engine's
+store), -1.275 ns with, where the worst path is now the engine's own: whose
+turn it is, then the decode into a line-buffer word (0.18 ns to spare in
+`vicx_layer`). For 77 MHz the turn would have to be worked out a clock
+ahead; at the C64 Ultimate's 31.5 MHz it has some 10 ns. In the comparison
+testbench with the MiSTer's memory slots the layers' fetch takes about 2 %
+more clocks (the DMA engine waits for it), and no pixel is late on either
+side; with the REU holding its slot and both layers in heavy modes both
+sides have late pixels, the shared engine about a fifth more. GHDL's
+synthesis takes the file. The MiSTer build has not been run with it.
 
 The Kawari front-end (CAP_FEAT bit 6, v2 step 10; needs X7) measured the
 same way, as the full build with CAP_FEAT `$5F` less `$1F` (Yosys,
