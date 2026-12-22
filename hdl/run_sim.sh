@@ -118,14 +118,14 @@ run tb_vicx_wide -gEXT=true -gLINES=263
 # that lie across blocks, where both sides have late pixels, and then the
 # block's testbenches with it
 run tb_vicx_layers -gODD=true -gMAXLATE=1000000 -gSEED=4
-run tb_vicx_step2 -gSHARED=true
-run tb_vicx_step2 -gEXT=true -gSHARED=true
-run tb_vicx_step2 -gEXT=true -gREU=true -gSHARED=true
-run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true -gTEXT=true -gSHARED=true
-run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true -gTEXT=true -gKW=true -gSHARED=true
-run tb_vicx_step3 -gSHARED=true
-run tb_vicx_step3 -gEXT=true -gHIRES=true -gSHARED=true
-run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=40 -gSHARED=true
-run tb_vicx_wide -gEXT=true -gSHARED=true
-run tb_vicx_kawari -gGAP=128 -gSHARED=true
+run tb_vicx_step2 -gLSHARED=true
+run tb_vicx_step2 -gEXT=true -gLSHARED=true
+run tb_vicx_step2 -gEXT=true -gREU=true -gLSHARED=true
+run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true -gTEXT=true -gLSHARED=true
+run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true -gTEXT=true -gKW=true -gLSHARED=true
+run tb_vicx_step3 -gLSHARED=true
+run tb_vicx_step3 -gEXT=true -gHIRES=true -gLSHARED=true
+run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=40 -gLSHARED=true
+run tb_vicx_wide -gEXT=true -gLSHARED=true
+run tb_vicx_kawari -gGAP=128 -gLSHARED=true
 exit $status

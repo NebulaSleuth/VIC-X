@@ -19,7 +19,7 @@ use work.vicx_pkg.all;
 entity tb_vicx_v2 is
     generic (
         EXT    : boolean := false;  -- VRAM through the vx_* port, with a memory model
-        SHARED : boolean := false;  -- both layers from the shared engine (vicx_layers)
+        LSHARED : boolean := false; -- both layers from the shared engine (vicx_layers)
         GAP    : natural := 8;      -- clocks per CPU access (128 = four C64 cycles)
         MAXLAT : natural := 16;     -- the model's longest wait for a slot, in clocks
         SEED   : positive := 1;
@@ -98,7 +98,7 @@ begin
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0,
                      CAP_FEAT => std_logic_vector(to_unsigned(FEAT_KW, 8)),
                      CAP_FEAT2 => feat2_of(NOBADL), EXT_VRAM => EXT,
-                     LAYER_SHARED => SHARED)
+                     LAYER_SHARED => LSHARED)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,

@@ -35,7 +35,7 @@ use work.vicx_pkg.all;
 entity tb_vicx_kawari is
     generic (
         KW  : boolean := true;      -- build the Kawari front-end (CAP_FEAT bit 6)
-        SHARED : boolean := false;  -- both layers from the shared engine (vicx_layers)
+        LSHARED : boolean := false; -- both layers from the shared engine (vicx_layers)
         GAP : natural := 64         -- clocks per CPU access (two C64 cycles)
     );
 end entity;
@@ -183,7 +183,7 @@ begin
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => FEAT,
                      CAP_BLIT => x"3F", CAP_FEAT2 => x"FF", EXT_VRAM => true,
-                     LAYER_SHARED => SHARED)
+                     LAYER_SHARED => LSHARED)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,

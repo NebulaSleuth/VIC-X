@@ -26,7 +26,7 @@ use work.vicx_pkg.all;
 entity tb_vicx_step3 is
     generic (
         EXT  : boolean := false;    -- VRAM through the vx_* port
-        SHARED : boolean := false;  -- both layers from the shared engine (vicx_layers)
+        LSHARED : boolean := false; -- both layers from the shared engine (vicx_layers)
         REU  : boolean := false;    -- REU DMA holds the DMA0 slot (EXT only)
         WX   : natural := 120;      -- first window pixel in the line
         OPQ  : boolean := false;    -- v2 opaque colour 0 (X4, CAP_FEAT2 bit 3)
@@ -169,7 +169,7 @@ begin
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"03",
                      CAP_FEAT2 => feat2_of(OPQ, HIRES), EXT_VRAM => EXT,
-                     LAYER_SHARED => SHARED)
+                     LAYER_SHARED => LSHARED)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,

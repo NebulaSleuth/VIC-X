@@ -28,7 +28,7 @@ use work.vicx_pkg.all;
 entity tb_vicx_wide is
     generic (
         EXT  : boolean := false;    -- VRAM through the vx_* port
-        SHARED : boolean := false;  -- both layers from the shared engine (vicx_layers)
+        LSHARED : boolean := false; -- both layers from the shared engine (vicx_layers)
         REU  : boolean := false;    -- REU DMA holds the DMA0 slot (EXT only)
         WX   : natural := 120;      -- first window pixel in the line
         KW   : boolean := false;    -- the Kawari front-end too (CAP_FEAT bit 6, with X7), locked
@@ -179,7 +179,7 @@ begin
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 128, CAP_SPRLINE => 32, CAP_FEAT => kw_of(KW, x"07"),
                      CAP_FEAT2 => kw_of(KW, x"00"), EXT_VRAM => EXT,
-                     LAYER_SHARED => SHARED)
+                     LAYER_SHARED => LSHARED)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
