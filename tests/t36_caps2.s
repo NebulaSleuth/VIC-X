@@ -10,6 +10,10 @@
 ; no badlines), CAP_FEAT bit 5 clear (reserved) and bit 6 set (the Kawari
 ; front-end, k01), STATUS2 $00.
 ;
+; On hardware (HW_RESULT) CAP_FEAT2 is the build's own: any value passes, as
+; long as it is read-only.  A build without port offsets or the maths unit
+; reads $FF at that feature's registers, and that is what is checked there.
+;
 ; RUN: -vicx
 
 .include "harness.inc"
@@ -26,11 +30,15 @@ main:
         and #$20
         EXPECT_A $00, 3
 
-        ; CAP_FEAT2, read-only
-        EXPECT VICX_CAP_FEAT2, VICX_FEAT2_HIRES | VICX_FEAT2_BITMAP2 | VICX_FEAT2_TEXT | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_PIXBLIT | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS | VICX_FEAT2_NOBADL, 4
-        lda #$00
+        ; CAP_FEAT2, read-only (every bit written the other way)
+        lda VICX_CAP_FEAT2
+        sta feat2
+  .ifndef HW_RESULT
+        EXPECT_A VICX_FEAT2_HIRES | VICX_FEAT2_BITMAP2 | VICX_FEAT2_TEXT | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_PIXBLIT | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS | VICX_FEAT2_NOBADL, 4
+  .endif
+        eor #$FF
         sta VICX_CAP_FEAT2
-        EXPECT VICX_CAP_FEAT2, VICX_FEAT2_HIRES | VICX_FEAT2_BITMAP2 | VICX_FEAT2_TEXT | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_PIXBLIT | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS | VICX_FEAT2_NOBADL, 5
+        EXPECT_SAME VICX_CAP_FEAT2, feat2, 5
 
         ; STATUS2: 0, read-only
         EXPECT VICX_STATUS2, $00, 6
@@ -38,25 +46,30 @@ main:
         sta VICX_STATUS2
         EXPECT VICX_STATUS2, $00, 7
 
-        ; reset values: offsets, operands, flags and result all 0
-        EXPECT VICX_P0_OFS,  $00, 8
-        EXPECT VICX_P1_OFS,  $00, 9
-        EXPECT VICX_MATH_AL, $00, 10
-        EXPECT VICX_MATH_AH, $00, 11
-        EXPECT VICX_MATH_BL, $00, 12
-        EXPECT VICX_MATH_BH, $00, 13
-        EXPECT VICX_MATH_OP, $00, 14
-        EXPECT VICX_MATH_R0, $00, 15
-        EXPECT VICX_MATH_R1, $00, 16
-        EXPECT VICX_MATH_R2, $00, 17
-        EXPECT VICX_MATH_R3, $00, 18
+        ; reset values: offsets, operands, flags and result all 0 ($FF in
+        ; a build without the feature)
+        lda #VICX_FEAT2_PORTOFS
+        jsr reset_value
+        EXPECT_SAME VICX_P0_OFS,  want, 8
+        EXPECT_SAME VICX_P1_OFS,  want, 9
+        lda #VICX_FEAT2_MATH
+        jsr reset_value
+        EXPECT_SAME VICX_MATH_AL, want, 10
+        EXPECT_SAME VICX_MATH_AH, want, 11
+        EXPECT_SAME VICX_MATH_BL, want, 12
+        EXPECT_SAME VICX_MATH_BH, want, 13
+        EXPECT_SAME VICX_MATH_OP, want, 14
+        EXPECT_SAME VICX_MATH_R0, want, 15
+        EXPECT_SAME VICX_MATH_R1, want, 16
+        EXPECT_SAME VICX_MATH_R2, want, 17
+        EXPECT_SAME VICX_MATH_R3, want, 18
 
         ; MATH_R is read-only
         lda #$55
         sta VICX_MATH_R0
         sta VICX_MATH_R3
-        EXPECT VICX_MATH_R0, $00, 19
-        EXPECT VICX_MATH_R3, $00, 20
+        EXPECT_SAME VICX_MATH_R0, want, 19
+        EXPECT_SAME VICX_MATH_R3, want, 20
 
         ; still reserved: $D06B-$D06E read $FF and ignore writes
         ldx #$6B
@@ -76,9 +89,22 @@ main:
         VICX_LOCK_SEQ
         EXPECT $D05C, $A5, 22
         VICX_UNLOCK_SEQ
-        EXPECT VICX_CAP_FEAT2, VICX_FEAT2_HIRES | VICX_FEAT2_BITMAP2 | VICX_FEAT2_TEXT | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_PIXBLIT | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS | VICX_FEAT2_NOBADL, 23
+        EXPECT_SAME VICX_CAP_FEAT2, feat2, 23
         lda #$00
         sta $D01C
 
         VICX_LOCK_SEQ
         PASS
+
+; want = $00 if the build has the CAP_FEAT2 bit in A, else $FF
+reset_value:
+        ldx #$00
+        and feat2
+        bne :+
+        dex
+:       stx want
+        rts
+
+.bss
+feat2:  .res 1
+want:   .res 1

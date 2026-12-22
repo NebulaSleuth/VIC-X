@@ -55,12 +55,10 @@ LIST = $06400
 .code
 main:
         VICX_UNLOCK_SEQ
-        lda VICX_CAP_BLIT                ; 1
+        NEED_FEAT2 VICX_FEAT2_PIXBLIT, 3 ; 1
+        lda VICX_CAP_BLIT
         and #VICX_BLIT_PIXEL
         EXPECT_A VICX_BLIT_PIXEL, 2
-        lda VICX_CAP_FEAT2
-        and #VICX_FEAT2_PIXBLIT
-        EXPECT_A VICX_FEAT2_PIXBLIT, 3
 
         VICX_P0_SET $06000, VICX_STEP_1
         lda #0

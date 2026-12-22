@@ -221,6 +221,12 @@ snapshots: t01, t03, t04, t05, t07, t08, t29. Screenshots land in
 counts, VRAM, XRAM) within the spec's ranges; it fails with code 07 on a
 build without sprites, where CAP_SPR reads 0.
 
+A hardware build may leave v2 features out. Each v2 feature test (t37 to
+t44) then ends at once with a green border and SKIP on the top line, nothing
+checked, when the build's CAP_FEAT2 lacks its feature, and t36 takes the
+build's own CAP_FEAT2. In VICE, whose model has every feature, a missing one
+is still a failure.
+
 `tools/u64screen.py <host> out.png` draws the text screen from memory, with
 no stream; `tools/u64grab.py <host> out.png` grabs one frame from the video
 stream (inbound UDP port 11000 must be open in the firewall).

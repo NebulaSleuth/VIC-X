@@ -21,9 +21,7 @@ ptr     = $FB                   ; 2 bytes of zero page, free while BASIC is idle
 .code
 main:
         VICX_UNLOCK_SEQ
-        lda VICX_CAP_FEAT2
-        and #VICX_FEAT2_MATH
-        EXPECT_A VICX_FEAT2_MATH, 2
+        NEED_FEAT2 VICX_FEAT2_MATH, 2
 
         lda #<table
         sta ptr

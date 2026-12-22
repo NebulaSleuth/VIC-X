@@ -148,6 +148,55 @@ ok:
 ok:
 .endmacro
 
+; End the test with nothing checked: the result is a pass (0).  On hardware
+; (HW_RESULT) the top line says "SKIP" in place of "PASS", so a screenshot
+; tells the two apart; the border is green either way.  Locks VIC-X first.
+.macro SKIP
+        VICX_LOCK_SEQ
+        lda #0
+  .ifdef RESULT_HOOK
+        jsr RESULT_HOOK
+  .endif
+  .ifdef HW_RESULT
+        lda #19                 ; S (screen codes)
+        sta $0400
+        lda #11                 ; K
+        sta $0401
+        lda #9                  ; I
+        sta $0402
+        lda #16                 ; P
+        sta $0403
+        lda #1
+        sta $D800
+        sta $D801
+        sta $D802
+        sta $D803
+        lda #0
+  .endif
+        sta DBGCART
+        jmp *
+.endmacro
+
+; A test of an optional v2 feature starts with this, unlocked: mask is the
+; feature's CAP_FEAT2 bit.  VICE's model has every feature, so there a clear
+; bit fails with code.  A hardware build (HW_RESULT) may leave features
+; out: the test then ends with SKIP.
+.macro NEED_FEAT2 mask, code
+  .ifdef HW_RESULT
+        .local have
+        lda VICX_CAP_FEAT2
+        and #mask
+        cmp #mask
+        beq have
+        SKIP
+have:
+  .else
+        lda VICX_CAP_FEAT2
+        and #mask
+        EXPECT_A mask, code
+  .endif
+.endmacro
+
 ; Clear the text screen at $0400 to spaces.  Uses A and X.
 .macro CLEAR_SCREEN
         .local loop

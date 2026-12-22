@@ -66,9 +66,7 @@ main:
         sta $D021
 
         VICX_UNLOCK_SEQ
-        lda VICX_CAP_FEAT2
-        and #VICX_FEAT2_TEXT
-        EXPECT_A VICX_FEAT2_TEXT, 2
+        NEED_FEAT2 VICX_FEAT2_TEXT, 2
 
         SET_PAL 6,   $80, $80, $80
         SET_PAL $21, $FF, $00, $00

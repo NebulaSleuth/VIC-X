@@ -13,9 +13,7 @@
 .code
 main:
         VICX_UNLOCK_SEQ
-        lda VICX_CAP_FEAT2
-        and #VICX_FEAT2_PORTOFS
-        EXPECT_A VICX_FEAT2_PORTOFS, 2
+        NEED_FEAT2 VICX_FEAT2_PORTOFS, 2
 
         ; VRAM $01000-$010FF = n XOR $5A, through port 0 stepping by 1
         jsr p0_1000

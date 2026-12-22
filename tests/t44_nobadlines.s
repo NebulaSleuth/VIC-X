@@ -61,9 +61,7 @@ main:
         sta $D011
 
         VICX_UNLOCK_SEQ
-        lda VICX_CAP_FEAT2
-        and #VICX_FEAT2_NOBADL
-        EXPECT_A VICX_FEAT2_NOBADL, 2
+        NEED_FEAT2 VICX_FEAT2_NOBADL, 2
         lda #VICX_CTRL_NOBADL
         sta VICX_CTRL
         EXPECT VICX_CTRL, VICX_CTRL_NOBADL, 3

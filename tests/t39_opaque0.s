@@ -42,9 +42,7 @@ main:
         sta $D021
 
         VICX_UNLOCK_SEQ
-        lda VICX_CAP_FEAT2
-        and #VICX_FEAT2_OPAQUE0
-        EXPECT_A VICX_FEAT2_OPAQUE0, 2
+        NEED_FEAT2 VICX_FEAT2_OPAQUE0, 2
 
         SET_PAL 0,  $20, $40, $C0
         SET_PAL 48, $C0, $80, $20
