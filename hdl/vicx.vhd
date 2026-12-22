@@ -270,6 +270,9 @@ entity vicx is
         -- (X8, which needs a VIC-II that takes vic_nobadl)
         CAP_FEAT2    : std_logic_vector(7 downto 0) := x"00";
         EXT_VRAM     : boolean := false;        -- VRAM through the vx_* port
+        -- both layers from one fetch and decode engine (vicx_layers) in
+        -- place of two vicx_layer: the same pixels from fewer LUTs
+        LAYER_SHARED : boolean := false;
         -- where the vx_* port finds each space (SDRAM byte addresses)
         VRAM_BASE    : natural := 16#0100000#;
         XRAM_BASE    : natural := 16#1000000#;
@@ -1158,16 +1161,36 @@ begin
     lay_x <= vx_x & half when HAS_HIRES else vx_x & '0';
 
     gen_layers : for n in 0 to 1 generate
-        lay : entity work.vicx_layer
+        gen_own : if not LAYER_SHARED generate
+            lay : entity work.vicx_layer
+                generic map (HAS_TILES => HAS_TILES, HAS_BMP => HAS_BMP, HAS_OPQ => HAS_OPQ,
+                             HAS_HIRES => HAS_HIRES, HAS_BMP2 => HAS_BMP2, HAS_TEXT => HAS_TEXT)
+                port map (
+                    clk => clk, reset => reset,
+                    frame_start => frame_start, line_start => line_start, enable => ctrl_eff(n),
+                    win_y => win_y, in_win => in_win, width => win_w, setup => lay_set(n),
+                    f_req => u_req(n), f_addr => u_addr(n), f_gnt => u_gnt(n),
+                    f_valid => u_valid(n), f_data => u_data, f_busy => u_busy(n),
+                    x => lay_x, q_idx => q_idx(n), q_ok => q_ok(n), q_late => q_late(n));
+        end generate;
+    end generate;
+
+    -- or both from one engine
+    gen_shared : if LAYER_SHARED generate
+        lays : entity work.vicx_layers
             generic map (HAS_TILES => HAS_TILES, HAS_BMP => HAS_BMP, HAS_OPQ => HAS_OPQ,
                          HAS_HIRES => HAS_HIRES, HAS_BMP2 => HAS_BMP2, HAS_TEXT => HAS_TEXT)
             port map (
                 clk => clk, reset => reset,
-                frame_start => frame_start, line_start => line_start, enable => ctrl_eff(n),
-                win_y => win_y, in_win => in_win, width => win_w, setup => lay_set(n),
-                f_req => u_req(n), f_addr => u_addr(n), f_gnt => u_gnt(n),
-                f_valid => u_valid(n), f_data => u_data, f_busy => u_busy(n),
-                x => lay_x, q_idx => q_idx(n), q_ok => q_ok(n), q_late => q_late(n));
+                frame_start => frame_start, line_start => line_start,
+                enable => ctrl_eff(1 downto 0),
+                win_y => win_y, in_win => in_win, width => win_w,
+                setup0 => lay_set(0), setup1 => lay_set(1),
+                f_req => u_req(1 downto 0), f_addr0 => u_addr(0), f_addr1 => u_addr(1),
+                f_gnt => u_gnt(1 downto 0), f_valid => u_valid(1 downto 0), f_data => u_data,
+                f_busy => u_busy(1 downto 0),
+                x => lay_x, q_idx0 => q_idx(0), q_idx1 => q_idx(1),
+                q_ok => q_ok, q_late => q_late);
     end generate;
 
     ---------------------------------------------------------------------------
