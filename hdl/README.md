@@ -266,6 +266,20 @@ mostly block RAM. With 64 entries the table's higher entries are ignored
 (they are still stored in the register space). `run_sim.sh` runs the
 sprite testbench at 64/16 too.
 
+The table's live copy is eight memories of one byte per entry. They are
+kept in LUT RAM (a `ram_style` attribute, which Vivado reads): past 64
+entries Vivado gave each of them half a block RAM tile, eight half tiles
+for a kilobit each. The sprite engine alone on the XC7A50T (Vivado 2026.2,
+after optimisation, 2026-12-21):
+
+| Entries / a line | LUTs (of which RAM) | Block RAM tiles | Tiles before |
+|------------------|---------------------|-----------------|--------------|
+| 64 / 16 | 1,539 (168) | 4 | 4 |
+| 128 / 16 | 2,136 (254) | 5 | 9 |
+| 128 / 32 | 2,812 (254) | 6 | 10 |
+
+(Before, 128/16 was 1,845 LUTs and 128/32 2,609.)
+
 The register space, the palette (`pal_r/g/b`) and each layer's line
 buffer (`pbuf`) are written in the template GHDL's synthesis needs to infer
 RAM (one write enable, an unconditional read). Written otherwise (writes
