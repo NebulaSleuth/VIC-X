@@ -7,7 +7,7 @@
 ; Values in the VICE model: VERSION $02 (spec 0.2 draft, v2), CAP_VRAM $10
 ; (128 KB), CAP_SPR $80 and CAP_SPRLINE $20 (the target limits), CAP_FEAT $DF
 ; (the v1 features, bit 6 the Kawari front-end, see k01, and bit 7:
-; CAP_FEAT2 is valid, see t36), CAP_BLIT $7F (all the optional blitter operations, bit 5 the v2 pixel blitter, see t43, bit 6 the scaled copy's start fractions, see t45).  CAP_XRAM is the REU size in MB: 0 here,
+; CAP_FEAT2 is valid, see t36), CAP_BLIT $7F (all the optional blitter operations, bit 5 the v2 pixel blitter, see t43, bit 6 the scaled copy's start fractions, see t45; bit 7, the DMA fault bit and protected lists, see t46, is not in the v2 model yet).  CAP_XRAM is the REU size in MB: 0 here,
 ; since this run has no REU (t27 checks it with one).  On hardware
 ; (HW_RESULT) the REU is whatever the core's menu says, so any valid size
 ; passes: 0 (none, or 512 KB), 2 or 16.  The other capability values are
@@ -96,11 +96,18 @@ main:
         sta VICX_CTRL
         EXPECT VICX_CTRL, $00, 15
 
-        ; IRQ_EN keeps bits 0-2.  IRQ_STAT: writing 1s clears; with nothing
-        ; colliding, bits 0-1 stay 0 (bit 2, start of frame, may set again)
+        ; IRQ_EN keeps bits 0-2, and bit 3 with the DMA fault bit (CAP_BLIT
+        ; bit 7).  IRQ_STAT: writing 1s clears; with nothing colliding, bits
+        ; 0-1 stay 0 (bit 2, start of frame, may set again)
         lda #$FF
         sta VICX_IRQ_EN
-        EXPECT VICX_IRQ_EN, $07, 16
+        lda VICX_CAP_BLIT
+        and #VICX_BLIT_FAULT
+        beq en3no
+        EXPECT VICX_IRQ_EN, $0F, 16
+        jmp en3ok
+en3no:  EXPECT VICX_IRQ_EN, $07, 16
+en3ok:
         lda #$00
         sta VICX_IRQ_EN
         lda #$07
@@ -112,10 +119,14 @@ main:
         ; DMA_CMD: not busy
         EXPECT VICX_DMA_CMD, $00, 18
 
-        ; CAP_BLIT: bit 7 reads 0 (bits 0-6 say which optional blitter
-        ; operations the build has; bit 5 the v2 pixel blitter)
-        lda VICX_CAP_BLIT
-        and #$80
+        ; CAP_BLIT: no bit is reserved any more (bits 0-4, 6 and 7 say which
+        ; optional blitter operations the build has); bit 5, the v2 pixel
+        ; blitter, reads as CAP_FEAT2 bit 4 does
+        lda VICX_CAP_FEAT2
+        and #VICX_FEAT2_PIXBLIT
+        asl
+        eor VICX_CAP_BLIT
+        and #VICX_BLIT_PIXEL
         EXPECT_A $00, 22
 
         ; reserved $D06B-$D06E read $FF and ignore writes ($D05C-$D06A are

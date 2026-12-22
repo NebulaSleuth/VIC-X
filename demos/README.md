@@ -1,6 +1,6 @@
 # VIC-X demos
 
-Seven of the eight demos in the spec's demo plan, and one for the wide window. Each (but sixteen, which has no text, and desktop, which shows its redraw rate) shows its frame rate as
+Seven of the eight demos in the spec's demo plan, one for the wide window, a game, and an opener for a show reel (`unlock`). Each (but sixteen, which has no text, desktop, which shows its redraw rate, and unlock) shows its frame rate as
 "FPS nn": how many times a second the demo draws (over its last 16 frames,
 counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 25 when a frame's work takes longer than a frame.
@@ -14,8 +14,10 @@ counted with VIC-X's frame counter): 50 on PAL when every frame is drawn,
 | `wide` | The parallax world switching every 5 seconds between the 320x200 window and the whole visible frame; in full-frame mode the text bar moves to the top of the frame | wide window, edges latched per line and per frame, scroll offsets that keep the scene still, a sprite-engine text bar, layer order |
 | `sixteen` | A plain C64 multicolour bitmap, alternating between the stock palette and 16 colours picked for the picture | VIC-II colour remap (CTRL bit 3) |
 | `blitter` | One scene per optional blitter operation, read from CAP_BLIT: so far expand (a sine scroller of 16x16 letters stamped over a picture with masked expand, and a scrolling text panel, a colour per line, with expand) remap (the picture dimmed to greys through a 256-byte table, with a spotlight in full colour moving over it) scaled copy (one 32x32 ship drawn at any size: a big one zooming and turning like a card, six small ones in orbit sized by depth) and direction (a box panning over the picture that scrolls over itself with the backwards bit, its mirror image, and a rippling reflection drawn upside down through a negative stride), and lists in VRAM (four snakes of 48 balls: one fill and 192 masked copies a frame from one list, started by one DMA_CMD write; the lists sit below a 184-row playfield, hidden by a raster-IRQ split); scenes the build lacks say NOT IN THIS BUILD; a one-minute soundtrack streamed from XRAM plays throughout | blitter expand, masked expand, remap, scaled copy, mirror and backwards, lists in VRAM, signed strides, CAP_BLIT, double-buffered 8-bit bitmap, fonts built from the character ROM at one bit per pixel in XRAM, XRAM windows (96 KB of SID music) |
+| `shooter` | Sky Raxor, a vertical shooter in four levels that fills the whole visible frame, for one player or two at once (joysticks in ports 2 and 1): waves of enemies on scripted paths that aim their bullets at the ships, explosions, scores, extra ships and an end-of-level enemy, over ground that scrolls to a metal deck under clouds that move faster; a menu on a framed panel over a demo that plays itself; joysticks or the keyboard; up to 79 sprites at 50 frames a second on the 1 MHz CPU | two scrolling tile layers (8-bit 16x16 tiles; 4-bit 8x8 tiles in a palette bank), wide window, sprite engine (8 to 64 pixels, flips, double width), the collision list with groups and hit masks, DMA table updates, all text as 2D DMA blits from a font in VRAM, a level's ground and script from XRAM by DMA |
+| `unlock` | The opener: a stock C64's READY screen, where a short BASIC program types itself in (three POKEs to `$D06F`) and RUNs; then the blue fades to black through the palette, a 256-colour synthwave picture fades in behind the listing and breaks out of the border into the whole frame, 112 sparks burst out of the sun, the chip lists what its capability registers report, and the VIC-X logo, hidden in the picture all along, appears through the palette; about 25 seconds with music, SPACE plays it again. Without VIC-X (or an REU) RUN ends in a BASIC-style error | VIC-II colour remap, palette fades and cycling (the grid moves by palette alone), wide window growing frame by frame, 8-bit bitmap, sprite engine with 2D DMA table updates, VRAM-to-VRAM DMA (spark sizes), ID/VERSION/CAP registers, XRAM music stream |
 | `desktop` | A GEOS-style desktop: icons, menus, overlapping windows (notes that type themselves, a photo, the palette, an About box) dragged with a mouse or joystick | a double-buffered 8-bit bitmap redrawn by 2D DMA copies and fills from XRAM (only what changed), VIC-II text in front, sprite pointer, XRAM window (the CPU writes text into the pictures), palette rotation |
-| `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; SID music as a register stream, written from an NMI), X8 no badlines where the build has it, a 16 MB REU |
+| `video` | 48 seconds of full-motion video with sound, looping: nine glossy balls bouncing on a checkerboard at sunset, filmed from six camera angles, each bounce playing a note (ball i bounces 24 + i times a loop, so the row drifts through waves and lands in step at the loop point); 160x100 in 256 colours at 25 frames a second on PAL and 30 on NTSC, with the frame number | 8-bit bitmap with double-width pixels, lines doubled by 2D DMA, double buffering, delta frames as DMA lists in VRAM (one DMA_CMD write a frame), XRAM windows (the frame index; SID music as a register stream, written from an NMI), X8 no badlines where the build has it, a 16 MB REU |
 
 ## Artwork
 
@@ -40,6 +42,22 @@ To change a picture, replace it in `art/raw/` (or generate a new one with
 by `../tools/gen_art.py`, and the desktop (wallpaper, icons, window
 frames, menus, pointer) by `../tools/gen_desktop.py`; its photo is the
 castle picture again, as `art/desktop_photo.png` (160x100, 160 colours).
+Almost everything in `shooter` (four levels' ground, the clouds, the ships,
+the enemies, explosions and bullets) is drawn by `../tools/gen_shooter.py`
+at build time, from shapes and noise with fixed seeds; its text is the
+character ROM's. The exception is each level's end enemy (a hornet, a sea
+creature, a scarab, a horned skull): four Nano Banana pictures
+(`art/raw/shooter_boss1-4.jpg`, generated with `gemini-3.1-flash-image`
+from text prompts asking for an original design on a green background),
+which `prep_art.py` cuts out, shrinks to 128x64, halves (the demo mirrors
+the left half) and reduces to 24 colours as `art/shooter_boss1-4.png`.
+Its title, SKY RAXOR, is `art/shooter_logo.png`, drawn by
+`../tools/gen_logo.py` (needs Pillow; run it again after changing it):
+128x64 in 15 colours, which the menu shows as two 4-bit 64x64 sprites.
+`unlock`'s picture is drawn by `../tools/gen_unlock.py` straight into
+palette indices, laid out so that the palette can animate it (the floor's
+grid lines are palette phases; the logo's entries start as the sky's
+colours); it writes `build/unlock_preview.png` to look at.
 
 Everything goes through `../tools/png2vicx.py`, the same converter you
 would use for your own PNGs.
@@ -82,9 +100,11 @@ standard interleave the fast loader still works, at half the speed.
 |------|------|-------------|--------------------|--------|
 | `sixteen` | D64 | 14 KB | 10 s | about 40 s |
 | `desktop` | D64 | 20 KB | 16 s | about 1 minute |
+| `unlock` | D64 | 24 KB | 19 s | about 1 minute |
 | `parallax` | D64 | 44 KB | 29 s | about 2 minutes |
 | `wide` | D64 | 52 KB | 34 s | about 2.5 minutes |
 | `bullets` | D64 | 59 KB | 37 s | about 2.5 minutes |
+| `shooter` | D64 | 124 KB | not measured | about 5.5 minutes |
 | `gallery` | D81 | 265 KB | 93 s | about 12 minutes |
 | `bigworld` | D81 | 511 KB | about 3.5 minutes | about 23 minutes |
 | `video` | D81 | 767 KB (the first 11.2 s of the clip) | about 5 minutes | about 35 minutes (estimated) |
@@ -237,11 +257,20 @@ the REU, a demo says what is missing and stops.
   music players use: without it the SID can hold an attack back by up to
   33 ms), and so are all three before the loop point, or the notes there
   would not start again. It is a register stream: the
-  25 SID registers once a PAL frame, written by a CIA 2 NMI every 19656
-  cycles from XRAM window 0, two stream frames per video frame. The
-  pictures are timed by the music, so they cannot drift apart; on NTSC
-  (20436 cycles a tick, the same rate) the clip runs at the same speed and
-  frames last two or three NTSC frames (the readout shows 24). Plain voices
+  25 SID registers once a frame, written by a CIA 2 NMI from XRAM window
+  0, two stream frames per video frame. The pictures are timed by the
+  music, so they cannot drift apart. The image holds two cuts of the
+  clip, each rendered for its own rate: for PAL 25 pictures a second and a
+  stream of 50 (the timer at 19656 cycles, one PAL frame), and after it
+  for NTSC 30 pictures a second and a stream of 60 (17095 cycles, one NTSC
+  frame; its SID frequencies are worked out for the NTSC clock). The first
+  header names the page of the second, and the player takes that one on an
+  NTSC machine, so a picture lasts two frames on both and the readout
+  shows 25 or 30. The timer starts on raster line 100, away from line
+  251 where the player asks how far the music is. With the first cut
+  alone (the disk's, or an older image) an NTSC machine plays it at 25 a
+  second with the timer at 20436 cycles, and pictures last two or three
+  frames (the readout shows 24 or 25). Plain voices
   sound the same on a 6581, an 8580, VICE and the C64U's emulated SID.
   (An earlier version played the soundtrack as 8-bit samples through
   `$D418`; the levels that trick depends on differ between SIDs, and on the
@@ -252,7 +281,8 @@ the REU, a demo says what is missing and stops.
   Bandwidth (lores8, the 48-second clip): 4691 bytes a frame on average in
   XRAM (3549 bytes of pixels and 36 descriptors of 32 bytes; a whole frame
   is 16000), 117 KB a second of pictures and 1.6 KB of music, 5.5 MB in
-  all, so 16 MB holds about 140 seconds. The DMA moves about 38 KB a frame
+  all, so 16 MB holds about 140 seconds. The NTSC cut is 1440 frames of
+  4619 bytes on average, 6.5 MB; the two together fill 11.9 MB of the 16. The DMA moves about 38 KB a frame
   (the list twice, the changed pixels, and 32000 bytes doubling the
   picture): 4700 cycles at VICE's 8 bytes a cycle, 12% of a video frame
   (24% of a PAL frame). CPU: the NMI about 390 cycles a PAL frame (2%);
@@ -263,10 +293,99 @@ the REU, a demo says what is missing and stops.
 
   The disk: 5.5 MB of data does not fit a floppy. The D81 holds the first
   280 frames (11.2 s, 1.3 MB unpacked, 767 KB packed: the disk is full),
-  which loop with their own music; the fast loader takes about 5 minutes
+  of the first cut, which loop with their own music (an NTSC machine
+  plays them at 25 a second); the fast loader takes about 5 minutes
   for them in VICE. On an Ultimate the demo loads the whole `video.reu`
   (16 MB) from USB instead, and the MiSTer launcher (`video.mgl`) preloads
   it. A disk load writes the same signature as the whole image, so XRAM
   that holds either is played as it is.
+- `shooter` (Sky Raxor): the demo plays itself behind a menu on a framed
+  panel under the title;
+  either joystick moves the cursor and fire chooses 1 PLAYER or 2 PLAYER;
+  on LEVEL left and right set the level a game starts at, and on VOLUME
+  the SID's volume, 0 to 9. The demo shows the chosen level when it
+  changes, and moves on to the next level every half minute; it is silent.
+  One player uses
+  the joystick in port 2, or the keys W A S D or the cursor keys, and
+  space; in the menu the keys 1 and 2 start a game at once. With two, both
+  ships fly at once, the second (red wings) on the joystick in port 1 or
+  I J K L and return, each with its own score and ships; the enemies aim
+  at one ship each. The keys work in the menu too. (The keyboard's rows
+  are port 1's lines: the demo reads them once with no column chosen and
+  leaves out of the keys what that joystick holds low.) Five ships each, one more at every
+  10,000 points and for each level cleared; a lost ship takes the enemies and bullets in the window
+  with it; when no ship is left, GAME OVER and the menu again. There are
+  four levels (islands, ice, desert, lava), each a ground map 4096 pixels
+  long at one pixel a frame (about 80 seconds) ending with a large enemy
+  on a metal deck; after the fourth the first comes again. They get
+  harder: `SHOOTER_LEVELS` in `build.py` gives each level the share of
+  the full wave script that arrives (45%, 70%, all of it, 110%), the fire
+  rates and the last enemy's hit points; `shooter_paths` holds the paths
+  (each a list of straight pieces) and `shooter_waves` the script (what
+  arrives when, where and on which path). A level's ground (tiles, map,
+  colours) and script are copied from XRAM when it starts. The frame is
+  384x272 on PAL and 384x224 on NTSC. Sprite entries are fixed by kind
+  (text 0-6, explosions, 28 enemy bullets, the two ships, 6 shots each,
+  20 enemies, the large enemy as one 64x64 pattern and its mirror image),
+  so an entry number in the collision list says what was hit and whose
+  shot it was; nothing is compared in software. All text is blitted from
+  a font of 64 glyphs made from the character ROM at the start: a score
+  digit that changes is one 8x8 blit, the menu's lines are the same
+  sprites at double width. The menu's panel (192x128) is six 64x64
+  sprites, two patterns and their mirror images, in the last text entry
+  and the five after it, so it is in front of every object; the five
+  explosions those entries belong to are drawn, while the menu shows, in
+  entries the demo does not use (the second ship's and four of its
+  shots').
+  CPU time, from a test build that ends the run with the highest raster
+  line a frame's work ended on (`VICX_DEMO_DEFS=SHOOT_LOAD`, x64sc
+  `-debugcart`; `SHOOT_LOAD=3` for a demo that never fires,
+  `SHOOT_LEVEL=n` to start at level n): with the demo playing all four
+  levels the busiest frame ends on line 300 of 312 on PAL (96% of a
+  frame) with no frame lost, and on line 256 of 263 on NTSC (97%), where
+  9 frames are lost over the four levels (the four or so frames a level
+  takes to load are not counted). The time goes to the
+  objects, about 300 cycles for each one that moves (two 24-bit
+  additions, the window test, the bytes into the sprite table; 250 for a
+  bullet), and to the table's DMA transfer, which halts the CPU for a
+  cycle a byte (632). A second player adds a ship and its shots; that is
+  not measured. `SHOOT_SCRIPT` plays a scripted joystick in port 2
+  (`=2` chooses two players, `=3` turns the volume down), for checking the menu and
+  the hand-played path in headless VICE.
+  A build of VIC-X with fewer than 80 sprite entries gets a message from
+  the normal demo; `VICX_DEMO_DEFS=SPR64` assembles it for 64 entries (5
+  explosions, 19 enemy bullets, 4 shots a ship). In VICE as an NTSC
+  machine, that build's busiest frame ends on line 238 of 263, and one
+  frame is lost over the four levels. In the `SHOOT_LOAD` build `load_ovf` counts
+  the frames in which a line dropped sprites, to read from RAM on a
+  board. On a C64 Ultimate (TRX64 core with VIC-X v1: 64 entries, 16
+  sprites a line, 60 Hz) the SPR64 build lost no frame and overflowed no
+  line: the demo through levels three and four ended its busiest frame
+  on line 224 of 263 (85%), and six minutes of the menu, the first two
+  levels and one-player games on line 202 (the build of 2026-11-30,
+  before the menu's panel and the keyboard). Two players and the keyboard
+  have not been tried there. With the full NTSC window
+  (384x224) on the core of 2026-12-03, four minutes of the demo through
+  levels one, two and the start of three lost no frame and ended its
+  busiest frame on line 210 of 263; at 50 Hz on the same core the busiest
+  frame ended on line 308 of 312. The NTSC window reaches the frame's last line (12
+  lines below the 200); cores from before 2026-12-03 published no collision
+  list for such a window, and on those nothing collides at 60 Hz.
+- `unlock` has its own start-up (`DEMO_OWN_START` in `lib/demo.inc`): it
+  checks for VIC-X itself (clearing `$D000/$D001` first, which a locked
+  chip mirrors at `$D040/$D041`), loads its data only where there is
+  VIC-X, and relocks the chip, so the stock screen is a stock screen; the
+  program's RUN unlocks it again. Its music (`music/unlock.mus`, 8 bars in
+  E minor at 125 BPM, played once) keeps time with the picture: bar 2, at
+  frame 96, is the sparks; bar 6 the logo. The window grows over 48 frames:
+  top and bottom are latched a frame after left and right, so each frame's
+  bitmap base uses the top written the frame before. As many sparks as the
+  CPU can move in a frame with everything else (112 on PAL, 96 on NTSC);
+  their sizes change and they thin out by DMA into 8 shared pattern slots,
+  not by touching each spark. Test builds: `VICX_DEMO_DEFS=UNLOCK_TIMING`
+  shows, at the bottom right, how many frames' work ran into the next frame
+  (none, in VICE, PAL or NTSC) and the latest line any frame's work ended
+  on, with the first eight late frames' numbers on the left;
+  `UNLOCK_REPLAY` plays it again without waiting for SPACE.
 - Not built: "Nothing breaks" (needs well-known games and demos;
   `tests/stock-compat.py` covers VICE's own VIC-II test programs meanwhile).

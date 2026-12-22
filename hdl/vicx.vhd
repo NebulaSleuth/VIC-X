@@ -63,11 +63,29 @@
 --   The CPU takes port data three clocks after its read, far sooner than
 --   external memory answers, so each port keeps a copy of the 8-byte block
 --   it points at, fetched ahead whenever its address leaves that block.
---   Port writes go into a 16-entry queue and update any copy holding the
---   same byte; a fetch in flight when a write to its block arrives is
+--   Port writes go into a 16-entry queue (the DMA engine's VRAM writes too,
+--   which leave four entries free for the CPU) and update any copy holding
+--   the same byte; a fetch in flight when a write to its block arrives is
 --   discarded and made again.  A read that finds no copy ready gets $FF and
 --   pulses vx_miss: that needs reads closer together than any 6510 code
 --   makes them, or a memory too slow for this block.
+--   port_rdy(p) says a read of port p's data register finds its byte: the
+--   port's address is not in VRAM, or its copy is there (always, without
+--   EXT_VRAM, and while locked: $D04F and $D053 are the VIC-II's then).  It
+--   is right from two clocks after an access that moved the port.  A core
+--   whose CPU reads faster than its memory answers (a turbo CPU: two port
+--   reads a C64 cycle apart) holds a read of $D04F or $D053 that the block
+--   claims while that port's bit is low, as it would for BA, and makes the
+--   read when the bit is high; then that read does not miss.  The wait is
+--   what the queued writes and one fetch take, some hundred clocks at most:
+--   the DMA engine stops adding to the write queue while a port waits for
+--   its block.  A read the core cannot hold (the REU's cycle on a data
+--   port, a byte a C64 cycle) can still miss.
+--   With port offsets (v2) a port's bit covers both its copies, the one at
+--   its address and the one at address + offset: the core holds a read of
+--   $D05E (bit 0) or $D060 (bit 1) the same way, and with the Kawari
+--   front-end unlocked a read of its VRAM data registers, which go
+--   through the offset copies.
 --
 -- XRAM windows (CAP_FEAT bit 4)
 --   bus_addr is the address of the CPU's access, or the REU's on the C64
@@ -95,6 +113,12 @@
 --   tb_vicx_step2 with DMA and WX 40).  While a descriptor that touches C64
 --   RAM runs, cpu_halt is high; the core holds the CPU the way the VIC-II's
 --   BA does.
+--   With CAP_BLIT bit 7, IRQ_STAT and IRQ_EN have bit 3, the DMA fault: set
+--   by a write to DMA_CMD while the engine is busy (ignored, as without the
+--   bit), by a list that ends after 4096 entries, and by a protected list
+--   (DMA_CMD bits 2 and 3) at an entry whose destination space is not 1
+--   (VRAM and registers): the list ends there, that entry is not run.  See
+--   dma-fault-protected-lists.md.
 --   Optional operations (CAP_BLIT generic, read at $D05B): bit 0 expand and
 --   masked expand (operations 3, 4), a source byte per 8 destination
 --   pixels, most significant bit first; bit 1 remap (operation 5): the
@@ -236,8 +260,8 @@ entity vicx is
         CAP_SPR      : natural := 0;
         CAP_SPRLINE  : natural := 0;
         CAP_FEAT     : std_logic_vector(7 downto 0) := x"00";
-        -- optional blitter operations (CAP_BLIT, $D05B): bits 0-4 and 6 (see
-        -- the DMA engine above); bit 5 follows CAP_FEAT2 bit 4
+        -- optional blitter operations (CAP_BLIT, $D05B): bits 0-4, 6 and 7
+        -- (see the DMA engine above); bit 5 follows CAP_FEAT2 bit 4
         CAP_BLIT     : std_logic_vector(7 downto 0) := x"00";
         -- v2 features (CAP_FEAT2, $D05C); so far bit 0 hires layers (X1),
         -- bit 1 2-bit bitmaps (X2), bit 2 text layers and 1-bit bitmaps
@@ -304,7 +328,9 @@ entity vicx is
         vx_rdata     : in  std_logic_vector(63 downto 0) := (others => '0');
         vx_rvalid    : in  std_logic := '0';
         vx_miss      : out std_logic;
+        port_rdy     : out std_logic_vector(1 downto 0);   -- a read of P0_DATA or P0_ODATA (bit 0) / P1_DATA or P1_ODATA (bit 1) finds its byte
         cpu_halt     : out std_logic;                      -- DMA touching C64 RAM: hold the CPU
+        dma_pend     : out std_logic;                      -- DMA busy, its descriptor not yet decoded
 
         -- XRAM windows: the address of the CPU's (or the REU's) access to
         -- C64 memory, and whether a window takes it, with its SDRAM address
@@ -337,8 +363,8 @@ architecture rtl of vicx is
 
     -- direct registers
     signal ctrl       : std_logic_vector(5 downto 0) := (others => '0');   -- bit 5 only with X8
-    signal irq_en     : std_logic_vector(2 downto 0) := (others => '0');
-    signal irq_stat   : std_logic_vector(2 downto 0) := (others => '0');
+    signal irq_en     : std_logic_vector(3 downto 0) := (others => '0');     -- bit 3: with HAS_FAULT
+    signal irq_stat   : std_logic_vector(3 downto 0) := (others => '0');
     signal frame      : unsigned(7 downto 0) := (others => '0');
     signal win        : byte_array(0 to 5) := (others => (others => '0'));
     signal port_addr  : addr_array := (others => (others => '0'));
@@ -509,6 +535,11 @@ architecture rtl of vicx is
     signal din_r      : std_logic_vector(15 downto 0) := (others => '0');
     signal be_r       : std_logic_vector(1 downto 0) := "00";
     signal miss_r     : std_logic := '0';
+    signal port_rdy_r : std_logic_vector(1 downto 0) := "11";
+    -- how far the DMA engine fills the 16-entry port write queue.  The four
+    -- entries left are for the CPU's port writes: at most one a C64 cycle,
+    -- and the queue empties faster than that while the engine adds none.
+    constant WQ_DMA   : natural := 12;
     signal rd_ext     : std_logic_vector(7 downto 0) := (others => '0');
     signal rd_ext2    : std_logic_vector(7 downto 0) := (others => '0');
 
@@ -568,6 +599,7 @@ architecture rtl of vicx is
     constant HAS_SCALED : boolean := HAS_DMA and CAP_BLIT(2) = '1';
     constant HAS_LIST   : boolean := HAS_DMA and CAP_BLIT(4) = '1';
     constant HAS_FRAC   : boolean := HAS_SCALED and CAP_BLIT(6) = '1';
+    constant HAS_FAULT  : boolean := HAS_DMA and CAP_BLIT(7) = '1';     -- the fault bit, protected lists
     -- the last descriptor byte the engine reads as each starts: +27, +29
     -- with the fractions, +30 with the pixel blitter (the bytes from +28 are
     -- per operation: the scaled copy's fractions, the pixel blitter's fields)
@@ -586,6 +618,7 @@ architecture rtl of vicx is
         if HAS_LIST then c(4) := '1'; end if;
         if HAS_PIX then c(5) := '1'; end if;
         if HAS_FRAC then c(6) := '1'; end if;
+        if HAS_FAULT then c(7) := '1'; end if;
         return c;
     end function;
     -- the descriptor about to run (the fields the engine uses): descriptors
@@ -632,6 +665,7 @@ architecture rtl of vicx is
     signal dm_lc      : unsigned(11 downto 0) := (others => '0');
     signal dm_lk      : unsigned(4 downto 0) := (others => '0');
     signal dm_irqp    : std_logic := '0';
+    signal dm_prot    : std_logic := '0';         -- the list is protected (DMA_CMD bit 3)
     signal dm_op      : std_logic_vector(2 downto 0) := "000";
     signal dm_ex      : std_logic := '0';           -- expand or masked expand
     signal dm_ss      : std_logic_vector(1 downto 0) := "00";
@@ -1012,7 +1046,7 @@ begin
                else '0';
     claim <= claim_i;
 
-    irq      <= '1' when (irq_stat and irq_en) /= "000" or (kw_irqf = '1' and kw_irqe = '1') else '0';
+    irq      <= '1' when (irq_stat and irq_en) /= "0000" or (kw_irqf = '1' and kw_irqe = '1') else '0';
     kw_unlocked <= kw_unl;
     kw_irq_flag <= kw_irqf;
     kw_irq_en   <= kw_irqe;
@@ -1026,9 +1060,18 @@ begin
     vx_din   <= din_r;
     vx_be    <= be_r;
     vx_miss  <= miss_r;
+    port_rdy <= port_rdy_r;
     lay_late <= late_r;
     vic_nobadl <= line_ctrl(5);
     cpu_halt <= dm_c64 or kw_hold;
+    -- From DMA_CMD's write (and between descriptors) until DM_START has
+    -- decided whether the descriptor touches C64 RAM (dm_c64), the DMA may
+    -- be about to: a core whose CPU runs faster than the halt is sampled can
+    -- hold its reads from C64 memory on this as well.
+    dma_pend <= '1' when dm_busy = '1' and
+                         (dm_st = DM_DLOAD or dm_st = DM_LFETCH or dm_st = DM_LWAIT or
+                          dm_st = DM_NEXT or dm_st = DM_NRD or dm_st = DM_NR1 or
+                          dm_st = DM_NR2 or dm_st = DM_START) else '0';
 
     -- XRAM windows: W0 and W1, each in one of the slots $2000, $4000,
     -- $6000, $8000, $A000 or $E000 (codes 0-5) when bit 7 of its slot
@@ -2182,8 +2225,12 @@ begin
                                     if HAS_NOBADL then
                                         ctrl(5) <= cpu_din(5);
                                     end if;
-                                when 16#49# => irq_en <= cpu_din(2 downto 0);
-                                when 16#4A# => irq_stat <= irq_stat and not cpu_din(2 downto 0);
+                                when 16#49# =>
+                                    irq_en(2 downto 0) <= cpu_din(2 downto 0);
+                                    if HAS_FAULT then
+                                        irq_en(3) <= cpu_din(3);
+                                    end if;
+                                when 16#4A# => irq_stat <= irq_stat and not cpu_din(3 downto 0);
                                 when 16#4C# | 16#4D# | 16#4E# | 16#50# | 16#51# | 16#52# =>
                                     if off < 16#50# then p := 0; else p := 1; end if;
                                     case off mod 4 is
@@ -2276,7 +2323,8 @@ begin
                                 when 16#56# | 16#59# => win(off - 16#54#) <= cpu_din(7) & "0000" & cpu_din(2 downto 0);
                                 when 16#5A# =>
                                     -- DMA_CMD: start a chain, or with bit 2 a list
-                                    -- in VRAM (where built); ignored while busy
+                                    -- in VRAM (where built), protected with bit 3;
+                                    -- ignored while busy, which is a fault
                                     if HAS_DMA and dm_busy = '0' and cpu_din(2) = '0' then
                                         dm_busy <= '1';
                                         dm_list <= '0';
@@ -2295,6 +2343,11 @@ begin
                                         dm_irqp <= '0';
                                         dm_cvalid <= '0';
                                         dm_st   <= DM_LFETCH;
+                                        if HAS_FAULT then
+                                            dm_prot <= cpu_din(3);
+                                        end if;
+                                    elsif HAS_FAULT and dm_busy = '1' then
+                                        irq_stat(3) <= '1';
                                     end if;
                                 when others => null;    -- read-only, reserved
                             end case;
@@ -2383,8 +2436,8 @@ begin
                     when 16#46# => v := std_logic_vector(to_unsigned(CAP_SPRLINE, 8));
                     when 16#47# => v := '1' & CAP_FEAT(6 downto 0);   -- bit 7: CAP_FEAT2 valid
                     when 16#48# => v := "00" & ctrl;
-                    when 16#49# => v := "00000" & irq_en;
-                    when 16#4A# => v := "00000" & irq_stat;
+                    when 16#49# => v := "0000" & irq_en;
+                    when 16#4A# => v := "0000" & irq_stat;
                     when 16#4B# => v := std_logic_vector(frame);
                     when 16#4C# | 16#4D# | 16#4E# | 16#50# | 16#51# | 16#52# =>
                         if off < 16#50# then p := 0; else p := 1; end if;
@@ -2712,7 +2765,19 @@ begin
                                     dm_st <= DM_IDLE;
                                 else
                                     dsc_put(to_integer(dm_lk), byte_of(dm_cdata, ta(2 downto 0)));
-                                    if dm_lk = DSC_LAST then
+                                    if dm_lk = DSC_LAST and HAS_FAULT and dm_prot = '1' and
+                                       dsc_sp(3 downto 2) /= "01" then
+                                        -- a protected list may write space 1 only (the
+                                        -- flags came with byte 1): it ends here, this
+                                        -- entry not run
+                                        dm_busy <= '0';
+                                        dm_list <= '0';
+                                        irq_stat(3) <= '1';
+                                        if dm_irqp = '1' then
+                                            irq_stat(1) <= '1';
+                                        end if;
+                                        dm_st <= DM_IDLE;
+                                    elsif dm_lk = DSC_LAST then
                                         dm_n   <= 4;
                                         dm_ran <= (others => '0');
                                         dm_st  <= DM_START;
@@ -2933,7 +2998,13 @@ begin
                             -- writes go before their reads)
                             -- (and not in a clock the CPU writes: the queue
                             -- takes one entry a clock)
-                            if wqc < 16 and u_busy = "000" and
+                            -- (and only up to WQ_DMA entries: the rest are the
+                            -- CPU's, whose port writes cannot wait and are lost
+                            -- when the queue is full; a fill would keep it so)
+                            -- (and not while a port waits for its block: its
+                            -- fetch goes only with the queue empty, which a
+                            -- fill would never let it be)
+                            if wqc < WQ_DMA and u_busy = "000" and port_rdy_r = "11" and
                                not (vic_cs = '1' and cpu_wr = '1') then
                                 wq_we <= '1';
                                 wq_wa <= wqw;
@@ -3005,6 +3076,9 @@ begin
                                 dm_list <= '0';
                                 if dm_irqp = '1' then
                                     irq_stat(1) <= '1';
+                                end if;
+                                if HAS_FAULT then
+                                    irq_stat(3) <= '1';     -- no entry ended the list
                                 end if;
                                 dm_st <= DM_IDLE;
                             else
@@ -3255,10 +3329,16 @@ begin
             -- flight; layer and sprite reads may follow one another (two in
             -- flight), unless a write or a port fetch is waiting.
             needp := false;
+            -- (a port's bit covers both its copies: the one at its address
+            -- and, with offsets, the one at address + offset)
+            port_rdy_r <= "11";
             for q in 0 to NVIEW - 1 loop
                 if region_of(view_addr(port_addr, port_ofs, kw_unl, q)) = REG_VRAM and
                    not has_blk(bv, ba, q, view_addr(port_addr, port_ofs, kw_unl, q)) then
                     needp := true;
+                    if EXT_VRAM and (unlocked = '1' or (HAS_KAWARI and kw_unl = '1')) then
+                        port_rdy_r(q mod 2) <= '0'; -- a read now would miss
+                    end if;
                 end if;
             end loop;
             if EXT_VRAM and eng = E_IDLE then
@@ -3428,6 +3508,7 @@ begin
                 f_bot     <= (others => '0');
                 line_pos  <= order_pos(x"00");
                 dm_st     <= DM_IDLE;
+                dm_prot   <= '0';
                 dm_busy   <= '0';
                 dm_c64    <= '0';
                 dm_wbe    <= "00";

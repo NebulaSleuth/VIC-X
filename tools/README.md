@@ -10,6 +10,9 @@ numpy and Pillow.
 | `nanobanana.py` | generates a picture with Google's Nano Banana models (Gemini image API; key from `GEMINI_API_KEY`) |
 | `prep_art.py` | turns the generated pictures into VIC-X-ready PNGs for the demos (needs Pillow) |
 | `gen_art.py`  | draws procedural demo art (the bullets; the other pictures are fallbacks) |
+| `gen_shooter.py` | draws the shooter demo's art (all but its four end enemies, which `prep_art.py` prepares): the level's ground from 32x32 blocks, clouds, sprites |
+| `gen_logo.py` | draws the shooter demo's title, SKY RAXOR, as `demos/art/shooter_logo.png` (needs Pillow) |
+| `gen_unlock.py` | draws the unlock demo's picture in palette indices, with its palette fades, logo reveal, sparks and tables |
 | `lzpack.py`   | an LZ77 packer for data the demos unpack on the 6502 (LZ4-style tokens, 8 KB blocks) |
 | `pngio.py`    | the PNG reader and writer both use |
 | `gen_video.py` | renders the `video` demo's footage: a numpy raytracer (frames) and SID music on the bounce times (a register stream) (needs numpy and Pillow) |
@@ -39,6 +42,13 @@ how the outputs are packed into an REU image and loaded with DMA.
 
     python gen_video.py frames/                       # frames/frame0000.png ..., frames/music.bin
     python vid2vicx.py frames/ frames/music.bin -o out/video --mode lores8 --disk-budget 790000 --preview out/p.png
+
+With a second cut for NTSC machines (30 pictures a second, a stream of 60;
+the player takes it on an NTSC machine, so pictures change every second
+frame there too):
+
+    python gen_video.py frames30/ --fps 30
+    python vid2vicx.py frames/ frames/music.bin -o out/video --ntsc frames30/ frames30/music.bin
 
 - Frames: `frame*.png`, 25 a second, any size. `lores8` scales them to
   160x100 (shown with double-width pixels and every line twice) with one

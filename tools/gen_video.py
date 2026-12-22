@@ -14,12 +14,15 @@ C, G; --bass picks its style):
 the music is made from the same bounce times as the pictures, so any drift
 between picture and sound would show.
 
-  python gen_video.py OUTDIR [--seconds 48] [--jobs N] [--bass STYLE]
+  python gen_video.py OUTDIR [--seconds 48] [--fps 25|30] [--jobs N] [--bass STYLE]
 
 writes OUTDIR/frame0000.png ... (320x200, 25 per second) and
 OUTDIR/music.bin, the SID's 25 registers once a PAL frame (32 bytes each,
-two per video frame).  Everything is computed here: the
-footage is original and free to ship.  Needs numpy and Pillow.
+two per video frame).  With --fps 30 it is the cut for NTSC machines: 30
+pictures a second and the registers 60 times a second (once an NTSC
+frame), with the SID's frequencies worked out for the NTSC clock.
+Everything is computed here: the footage is original and free to ship.
+Needs numpy and Pillow.
 """
 
 import argparse
@@ -163,8 +166,8 @@ def camera(t):
     return np.broadcast_to(pos, d.shape).copy(), d
 
 
-def render(k):
-    t = k / FPS
+def render(k, fps=FPS):
+    t = k / fps
     centres = [np.array([XS[i], ball_y(i, t), 0.0]) for i in range(NB)]
     o, d = camera(t)
     c = trace(o, d, centres, 2)
@@ -174,21 +177,23 @@ def render(k):
 
 
 def _render_to(args):
-    k, out = args
-    Image.fromarray(render(k)).save(out / f"frame{k:04d}.png")
+    k, out, fps = args
+    Image.fromarray(render(k, fps)).save(out / f"frame{k:04d}.png")
 
 
 # --- sound ------------------------------------------------------------------
 # A SID register stream: the 25 registers ($D400-$D418) once a PAL frame (50
 # a second, two per video frame), 32 bytes a frame, as the Big world demo
 # plays its music.  Voices 1 and 2 play the bounces, voice 3 a bass line.
+# set_rate(30) makes it the NTSC cut's: 60 a second, the NTSC clock.
 
 TICKS = 50                                          # stream frames a second (PAL)
-PAL_CLOCK = 985248
+CLOCK = 985248                                      # the SID's clock (PAL)
+CLOCKS = {25: 985248, 30: 1022727}                  # by pictures a second: PAL, NTSC
 NOTES = [57, 60, 62, 64, 67, 69, 72, 74, 76]        # A minor pentatonic, MIDI, one per ball
 BOUNCE_AD, BOUNCE_SR = 0x08, 0x08                   # attack 0, decay 8 to nothing: a struck note
-HR = 2                                              # frames a voice is off before each note
-MIN_SOUND = 4                                       # frames a note sounds before its voice is taken
+HR = 2                                              # frames a voice is off before each note (40 ms)
+MIN_SOUND = 4                                       # frames a note sounds before its voice is taken (80 ms)
 HOLD = 0.5                                          # seconds the bass holds its note under a chord
 
 
@@ -305,8 +310,20 @@ def bass_regs(regs, style, holds=()):
             r[19], r[20] = (ad, sr) if u < t1 - HR else (0, 0)
 
 
+def set_rate(fps):
+    """The stream for a cut of `fps' pictures a second: two stream frames
+    a picture, the SID clock of the machine that plays it, the hard restart
+    no shorter in time than at 50 a second, and a voice taken again as soon
+    after its note (120 ms from one note's restart to the next)."""
+    global TICKS, CLOCK, HR, MIN_SOUND
+    TICKS = 2 * fps
+    CLOCK = CLOCKS[fps]
+    HR = math.ceil(0.04 * TICKS)
+    MIN_SOUND = round(0.12 * TICKS) - HR
+
+
 def sid_freq(midi):
-    return round(440 * 2 ** ((midi - 69) / 12) * 2 ** 24 / PAL_CLOCK)
+    return round(440 * 2 ** ((midi - 69) / 12) * 2 ** 24 / CLOCK)
 
 
 def bounce_events(seconds):
@@ -394,16 +411,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("outdir", type=Path)
     ap.add_argument("--seconds", type=float, default=LENGTH, help="length (default: the whole loop)")
+    ap.add_argument("--fps", type=int, choices=sorted(CLOCKS), default=FPS,
+                    help="pictures a second: 25 (PAL, the default) or 30 (the NTSC cut)")
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--bass", choices=BASS_STYLES, default=BASS_DEFAULT, help="the bass line's style")
     args = ap.parse_args()
     args.outdir.mkdir(parents=True, exist_ok=True)
-    frames = int(round(args.seconds * FPS))
-    todo = [(k, args.outdir) for k in range(frames) if not (args.outdir / f"frame{k:04d}.png").exists()]
+    frames = int(round(args.seconds * args.fps))
+    todo = [(k, args.outdir, args.fps) for k in range(frames) if not (args.outdir / f"frame{k:04d}.png").exists()]
     if todo:
         with Pool(args.jobs) as pool:
             pool.map(_render_to, todo, chunksize=4)
-    mus, played, dropped = music(frames / FPS, args.bass)
+    set_rate(args.fps)
+    mus, played, dropped = music(frames / args.fps, args.bass)
     (args.outdir / "music.bin").write_bytes(mus)
     print(f"{frames} frames and music.bin in {args.outdir} ({played} bounces played, {dropped} dropped)")
 

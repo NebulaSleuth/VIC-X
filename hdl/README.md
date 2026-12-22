@@ -42,11 +42,23 @@ testbench with external VRAM at C64 speed (an access every 128 clocks,
 read-modify-write cycles 32 apart) against a memory that answers after up
 to 16 and up to 40 clocks. Deliberately breaking the write snoop or the
 stale-fetch discard makes it fail, and so does a memory that takes up to
-200 clocks (reads find no data ready: `vx_miss`).
+200 clocks (reads find no data ready: `vx_miss`). A core whose CPU can read
+a data port again before the memory has answered (a turbo CPU: accesses a
+C64 cycle apart) holds that read while the port's bit of `port_rdy` is
+low; with the testbench's CPU doing so (`-gPWAIT=true`) the slow memory
+and accesses 32 clocks apart pass, and without it they fail (`run_sim.sh`
+checks that they fail on reads that found no data). The DMA engine's VRAM
+writes share the write queue and leave four of its sixteen entries to the
+CPU, whose port writes cannot wait: `tb_vicx_dma` writes through a port
+during a fill of VRAM (before, 95 of 100 such writes were lost). The engine
+also stops adding to the queue while a port waits for its block, whose
+fetch goes only with the queue empty: `tb_vicx_dma` reads through a port
+during a fill, held by `port_rdy` (40 clocks at most; before, until the
+fill was over, 11,964 clocks).
 
 ## Putting the block into a core
 
-Two things that are easy to get wrong, each met while wiring the block
+Three things that are easy to get wrong, each met while wiring the block
 into another C64 core:
 
 - **The memory side must not forget a read at reset.** VIC-X still waits
@@ -57,6 +69,16 @@ into another C64 core:
   from the start of a fetch; with `-gEXT=true -gDROP=true` its memory
   model forgets such a read and the run fails, as it must (`run_sim.sh`
   checks that it does).
+- **A CPU faster than the memory has to wait for a data port.** With
+  external VRAM a port's byte comes from a block fetched ahead, and a read
+  made before the block is there gets $FF. A 6510 at 1 MHz never reads
+  that soon; a turbo CPU does (seen on the C64 Ultimate: about one read in
+  1,500 after a step of 32). The core holds a read of `$D04F` / `$D053`
+  that the block claims (`claim`) while that port's bit of `port_rdy` is
+  low, and strobes it when the bit is high. `port_rdy` is right from two
+  clocks after an access that moved the port, so decide a cycle's read
+  from it no sooner. A read the core cannot hold, such as the REU's cycle
+  on a data port, can still miss.
 - **`win_hit` and `win_addr` follow `bus_addr` with no register.** Use
   them only while `bus_addr` is the address of the access being made. In
   a core whose CPU steps some time after the bus was sampled, the old
@@ -73,26 +95,35 @@ Built in Vivado 2026.2 (`sh hdl/vivado_xc7.sh`, which runs
 Its ports are taken to come from and go to registers in the core around
 it, with 2 ns of each clock for the wire. The XC7A50T in the Commodore 64
 Ultimate has 32,600 LUTs, 65,200 flip-flops, 75 block RAM tiles and 120
-DSP48; the XC7A100T in the Commodore 77 has 63,400, 126,800, 135 and 240.
+DSP48; the XC7A100T that some Commodore 64s are built with has 63,400,
+126,800, 135 and 240.
 
-Measured 2026-11-20 (LUTs count LUT RAM too; block RAM in 36 Kb tiles):
+Measured 2026-12-19, with the start fractions, the DMA fault bit and
+protected lists in the full builds (CAP_BLIT `$DF`; LUTs count LUT RAM
+too; block RAM in 36 Kb tiles):
 
 | Build | LUTs (of which RAM) | Flip-flops | Block RAM | DSP | XC7A50T | XC7A100T | Slack at 77 MHz |
 |-------|---------------------|------------|-----------|-----|---------|----------|-----------------|
-| Everything (the MiSTer build) | 9,550 (188) | 5,872 | 15 | 10 | 29% | 15% | +0.05 ns (50T), +0.19 ns (100T) |
-| Everything, sprites 64/16 | 8,531 (276) | 4,675 | 9 | 10 | 26% | 13% | +0.03 ns |
-| Layers and sprites 64/16, no DMA | 6,801 (250) | 3,798 | 8.5 | 6 | 21% | 11% | +0.52 ns |
-| Layers only | 5,311 (84) | 2,212 | 4.5 | 6 | 16% | 8% | +0.71 ns |
+| Everything (the MiSTer build) | 9,435 (188) | 5,907 | 15 | 10 | 29% | 15% | +0.10 ns (50T), +0.01 ns (100T) |
+| Everything, sprites 64/16 | 8,651 (274) | 4,709 | 9 | 10 | 27% | 14% | +0.17 ns |
+| Layers and sprites 64/16, no DMA | 6,775 (250) | 3,817 | 8.5 | 6 | 21% | 11% | +0.38 ns |
+| Layers only | 5,270 (84) | 2,191 | 4.5 | 6 | 16% | 8% | +0.65 ns |
+
+The XC7A100T build came out of routing 0.006 ns short and met 77 MHz
+after one more pass (`phys_opt_design`, then `route_design`, on its
+`routed.dcp`); its slack above is the one after that pass. The figures of
+2026-11-20, before those blitter additions (CAP_BLIT `$1F`), were 9,550,
+8,531, 6,801 and 5,311 LUTs.
 
 Each part's cost, from the differences between those builds:
 
 | Part | LUTs | Flip-flops | Block RAM | DSP | Build option |
 |------|------|------------|-----------|-----|--------------|
-| Core: unlock, registers, register space, palette, the two CPU ports, VRAM port and write queue, colour remap, compositing | about 1,600 | 1,060 | 2.5 | 0 | always |
-| Layer, each of two (tile and bitmap) | about 1,830 | 574 | 1 | 3 | CAP_FEAT bits 0, 1 |
-| Sprite engine, 64 entries, 16 a line | 1,490 | 1,586 | 4 | 0 | CAP_FEAT bit 2, CAP_SPR, CAP_SPRLINE |
-| Sprite engine, 128 entries, 32 a line: more than 64/16 | 1,019 | 1,197 | 6 | 0 | |
-| DMA engine, XRAM windows and the blitter's operations | 1,730 | 877 | 0.5 | 4 | CAP_FEAT bits 3, 4, CAP_BLIT |
+| Core: unlock, registers, register space, palette, the two CPU ports, VRAM port and write queue, colour remap, compositing | about 1,600 | 1,040 | 2.5 | 0 | always |
+| Layer, each of two (tile and bitmap) | about 1,840 | 574 | 1 | 3 | CAP_FEAT bits 0, 1 |
+| Sprite engine, 64 entries, 16 a line | 1,505 | 1,626 | 4 | 0 | CAP_FEAT bit 2, CAP_SPR, CAP_SPRLINE |
+| Sprite engine, 128 entries, 32 a line: more than 64/16 | 784 | 1,198 | 6 | 0 | |
+| DMA engine, XRAM windows and the blitter's operations | 1,876 | 892 | 0.5 | 4 | CAP_FEAT bits 3, 4, CAP_BLIT |
 
 The v2 features (CAP_FEAT2), each measured by leaving it out of the full
 v2 build (`sh hdl/synth_xc7.sh NAME CAP_FEAT2=..`, Yosys, 2026-11-26; the
@@ -143,7 +174,7 @@ the line latch. The text layers' swapped-sets bit (mode bit 0) is a gate.
 Vivado's own per-block report (`util_hier.txt`) moves logic across block
 edges as it optimises, by several hundred LUTs between builds of the same
 block, so the table takes whole-build differences instead. The full build
-on the 50T meets 77 MHz with little to spare; inside a whole C64 Ultimate
+meets 77 MHz with little to spare; inside a whole C64 Ultimate
 design, placed among the rest, it may need another stage or two (the
 worst paths left are the sprite engine's draw step and the DMA's store,
 `paths_reg.txt` lists them).
@@ -239,7 +270,9 @@ descriptor starts), scaled copy (bit 2), mirror and backwards (bit 3);
 strides are signed; lists in VRAM (bit 4: each entry fetched through the
 read cache into a fifth descriptor slot); start fractions for the scaled
 copy (bit 6, descriptor +28 and +29, see `scaled-start-fraction.md`;
-the bytes are per operation, the pixel blitter's +28-+30 being its own).
+the bytes are per operation, the pixel blitter's +28-+30 being its own);
+the DMA fault bit (IRQ_STAT and IRQ_EN bit 3) and protected lists (DMA_CMD
+bit 3), together bit 7, see `dma-fault-protected-lists.md`.
 `tb_vicx_dma` checks them all against VICE's `dma_run` (the fractions
 against its reference extended the same way; `run_sim.sh` also runs it
 built without bit 6, and with a reference that expects fractions from a

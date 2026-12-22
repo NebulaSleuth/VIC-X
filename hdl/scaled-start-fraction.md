@@ -86,8 +86,7 @@ only the fractions, and +27 with neither.
   the merge and reads CAP_BLIT `$3F`, so on it `t45_fraction` skips as
   PASS; the v1 build from `vicx-scaled-fraction` (098319b17) runs it for
   real and passes.
-- MiSTer core `vicx-v2`: its `fpga64_sid_iec.vhd` still sets `CAP_BLIT =>
-  x"1F"`; with this `vicx.vhd` it needs `x"5F"` (bit 5 still comes from
-  CAP_FEAT2 bit 4), then a build and t04, t34, t35, t43 and t45 on the
-  board.
+- MiSTer core `vicx-v2`: built on 2026-12-12 with `CAP_BLIT => x"5F"`
+  (f13b55d; bit 5 still comes from CAP_FEAT2 bit 4), timing met. Still to
+  run on the board: t04, t34, t35, t43 and t45.
 - Vivado: not run for v2; the cost above is v1's.

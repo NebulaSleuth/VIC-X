@@ -16,14 +16,22 @@
 ; flips to the new buffer.
 ;
 ; The music is a SID register stream (tools/gen_video.py writes it from the
-; same bounce times as the pictures): the 25 registers once a PAL frame, 32
-; bytes each, written by a CIA 2 timer NMI every 19656 cycles (one PAL
-; frame; 20436 on NTSC, the same rate) straight from XRAM through window
-; 0.  Two stream frames make one video frame.  The pictures follow the
-; music: frame k is shown at the first frame boundary after the music has
-; reached it, so picture and sound cannot drift apart, on PAL or NTSC.
-; Plain SID voices sound right on any SID: a real 6581 or 8580, VICE, or
-; the C64U's emulation.
+; same bounce times as the pictures): the 25 registers once a frame, 32
+; bytes each, written by a CIA 2 timer NMI straight from XRAM through
+; window 0.  Two stream frames make one video frame.  The pictures follow
+; the music: frame k is shown at the first frame boundary after the music
+; has reached it, so picture and sound cannot drift apart.  Plain SID
+; voices sound right on any SID: a real 6581 or 8580, VICE, or the C64U's
+; emulation.
+;
+; The image holds two cuts of the clip.  The first is for PAL: 25 pictures
+; a second, a stream of 50 a second, the timer at 19656 cycles (one PAL
+; frame), so a picture lasts two frames.  Its header names the page of the
+; second, for NTSC: 30 pictures a second, a stream of 60, the timer at
+; 17095 cycles (one NTSC frame), so a picture lasts two frames there too.
+; An NTSC machine takes the second cut where the image has one; with the
+; first cut alone (the disk's) it plays that at 25 a second, the timer at
+; 20436 cycles, and pictures last two or three frames.
 ;
 ; Where the build has CTRL bit 5 (X8, no badlines), the VIC-II's badlines
 ; are turned off below the text row each frame, which gives the CPU and
@@ -55,8 +63,12 @@ LISTBUF  = $14000               ; where a frame's list runs from
 AWIN     = $4000                ; window 0: the sound
 HWIN     = $6000                ; window 1: header, then the frame index
 SID      = $D400
-TIMER_PAL  = 156 * 126 - 1      ; CIA timer: an underflow every N+1 cycles,
-TIMER_NTSC = 156 * 131 - 1      ; one PAL frame (19656 cycles), 50 a second
+; CIA timer: an underflow every N+1 cycles
+TIMER_50_PAL  = 312 * 63 - 1    ; 50 a second: one PAL frame (19656 cycles)
+TIMER_50_NTSC = 20436 - 1
+TIMER_60_PAL  = 16421 - 1       ; 60 a second
+TIMER_60_NTSC = 263 * 65 - 1    ; one NTSC frame (17095 cycles)
+START_LINE = 100                ; the raster line the timer starts on
 NUM_TEXT = $0400 + 9            ; "FRAME nnnn/nnnn"
 
 ; header fields (tools/vid2vicx.py)
@@ -70,6 +82,8 @@ H_AUDPAGE = HWIN + 12
 H_SPF     = HWIN + 14           ; stream bytes per video frame
 H_PALFIRST = HWIN + 16
 H_PALCOUNT = HWIN + 17
+H_TICKS   = HWIN + 18           ; stream frames a second (50; 60 in the NTSC cut)
+H_NTSC    = HWIN + 20           ; the page of the NTSC cut's header (0: none)
 
 D_SRC   = $F0                   ; 3 bytes: descriptor 0's source...
 D_DST   = $F3                   ; 3 bytes
@@ -117,6 +131,34 @@ main:
         bne @nodata
         dex
         bpl :-
+        lda #0                          ; the header's page: the first cut's,
+        sta hpage                       ; or on an NTSC machine the NTSC
+        sta hpage + 1                   ; cut's, where the image has one
+        lda $02A6                       ; the KERNAL's PAL flag
+        bne @cut
+        lda H_NTSC
+        ora H_NTSC + 1
+        beq @cut
+        lda H_NTSC
+        sta hpage
+        lda H_NTSC + 1
+        sta hpage + 1
+        sta VICX_W1_PAGEH
+        lda hpage
+        sta VICX_W1_PAGEL
+        ldx #3
+:       lda HWIN,x
+        cmp magic,x
+        bne @first
+        dex
+        bpl :-
+        bmi @cut
+@first: lda #0                          ; no clip there: the first cut
+        sta hpage
+        sta hpage + 1
+        sta VICX_W1_PAGEL
+        sta VICX_W1_PAGEH
+@cut:
         lda H_FEAT2                     ; v2 features the clip's mode needs
         beq @feat_ok
         sta tmp
@@ -147,23 +189,33 @@ main:
         lda #VICX_CTRL_NOBADL
         sta nobadl
 :
-        ; the header, kept
+        ; the header, kept (its pages count from the header's own)
         lda H_FRAMES
         sta nframes
         lda H_FRAMES + 1
         sta nframes + 1
+        clc
         lda H_IDXPAGE
+        adc hpage
         sta idxpage
+        lda #0
+        adc hpage + 1
+        sta idxpage + 1
+        clc
         lda H_AUDPAGE                   ; the music's first page
+        adc hpage
         sta audpage
         lda H_AUDPAGE + 1
+        adc hpage + 1
         sta audpage + 1
+        lda H_TICKS
+        sta ticks
         lda H_SPF
         sta spf
         lda H_SPF + 1
         sta spf + 1
 
-        ; the palette: XRAM $000100 + first * 4 -> $20000 + first * 4
+        ; the palette: the header's page + $000100 + first * 4 -> $20000 + first * 4
         lda H_PALFIRST
         asl
         asl
@@ -179,7 +231,26 @@ main:
         sta D_DST + 1
         ora #>$0100
         sta D_SRC + 1
-        lda #0
+        lda hpage                       ; + page * 8192
+        asl
+        asl
+        asl
+        asl
+        asl
+        ora D_SRC + 1
+        sta D_SRC + 1
+        lda hpage + 1
+        asl
+        asl
+        asl
+        asl
+        asl
+        sta D_SRC + 2
+        lda hpage
+        lsr
+        lsr
+        lsr
+        ora D_SRC + 2
         sta D_SRC + 2
         lda #^VICX_PALETTE
         sta D_DST + 2
@@ -366,7 +437,8 @@ decode:
         clc
         adc idxpage
         sta VICX_W1_PAGEL
-        lda #0
+        lda idxpage + 1
+        adc #0
         sta VICX_W1_PAGEH
         lda dfr                         ; offset: (dfr % 2048) * 4
         asl
@@ -516,7 +588,11 @@ dec4:
         rts
 
 ; The sound: window 0 on its first page, the NMI's read address at the
-; window's start, and the timer running.
+; window's start, and the timer running.  The timer starts on raster line
+; START_LINE.  Where it counts one frame, every stream frame then comes on
+; that line, well away from line 251, where the loop asks how far the
+; music is: a picture is shown two frames after the last, never one or
+; three.
 audio_start:
         lda #$7F                        ; no NMIs while it changes
         sta $DD0D
@@ -540,14 +616,21 @@ audio_start:
         sta due
         sta due + 1
         sta due + 2
-        ldx #<TIMER_PAL
-        ldy #>TIMER_PAL
-        lda $02A6                       ; the KERNAL's PAL flag
+        ldy #0                          ; the timer for the stream's rate
+        lda ticks                       ; on this machine
+        cmp #60
         bne :+
-        ldx #<TIMER_NTSC
-        ldy #>TIMER_NTSC
-:       stx $DD04
-        sty $DD05
+        ldy #4
+:       lda $02A6                       ; the KERNAL's PAL flag
+        bne :+
+        iny
+        iny
+:       lda timers,y
+        sta $DD04
+        lda timers + 1,y
+        sta $DD05
+        ldx #START_LINE
+        jsr wait_line
         lda #$81                        ; timer A underflow -> NMI
         sta $DD0D
         lda #$11                        ; start, continuous, load the latch
@@ -628,6 +711,7 @@ irq_stub:
 
 .rodata
 magic:  .byte "VXVD"
+timers: .word TIMER_50_PAL, TIMER_50_NTSC, TIMER_60_PAL, TIMER_60_NTSC
 pow_lo: .byte <1000, <100, <10, <1
 pow_hi: .byte >1000, >100, >10, >1
 title:  .byte $06, $12, $01, $0D, $05, $20      ; "FRAME "
@@ -648,8 +732,10 @@ msg_nodata:
 tmp:     .res 1
 nobadl:  .res 1
 nframes: .res 2
-idxpage: .res 1
+hpage:   .res 2                         ; the page of the clip's header
+idxpage: .res 2
 audpage: .res 2
+ticks:   .res 1                         ; stream frames a second
 spf:     .res 2
 shown:   .res 2                         ; the frame on screen
 dfr:     .res 2                         ; the frame being decoded

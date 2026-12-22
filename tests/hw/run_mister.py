@@ -22,7 +22,7 @@ one), and the window starts zero to two hires pixels further right.
 Needs SSH key access to the MiSTer as root.  Uses Windows' own OpenSSH
 client, which takes the key; Git Bash's ssh is refused by this MiSTer.
 
-Usage:  python run_mister.py [--host 192.168.1.73] [test-name-substring ...]
+Usage:  python run_mister.py [--host 192.168.1.73] [--rbf _Computer/C64X_20261202] [--wait 9] [test-name-substring ...]
 """
 
 import argparse
@@ -177,7 +177,9 @@ def main():
     ap.add_argument("--wait", type=float, default=9.0,
                     help="seconds from launch to screenshot")
     ap.add_argument("--rbf", default=RBF,
-                    help=f"core to load, from /media/fat (default {RBF})")
+                    help="the core's .rbf as an MGL names it, from /media/fat and without "
+                         "the extension; a name without the date picks the newest "
+                         "(default %(default)s, the v2 core)")
     ap.add_argument("names", nargs="*")
     args = ap.parse_args()
 

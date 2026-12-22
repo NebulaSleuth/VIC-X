@@ -33,6 +33,19 @@ run_fail() {
         status=1
     fi
 }
+# a run that must fail on port reads that found no data ready, and on nothing else
+run_fail_miss() {
+    echo "== (must fail: port reads miss) $*"
+    if out=$($GHDL -r $FLAGS "$@" --assert-level=failure 2>&1); then
+        echo "FAIL: it passed"
+        status=1
+    else
+        case "$out" in
+            *"port reads found no data ready"*) ;;
+            *) echo "FAIL: it failed, but not on port reads that found no data"; status=1 ;;
+        esac
+    fi
+}
 for tb in ../tb/tb_*.vhd; do
     name=$(basename "$tb" .vhd)
     $GHDL -a $FLAGS "$tb"
@@ -43,6 +56,12 @@ run tb_vicx_dma -gPIX=true
 run tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=16
 run tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=40
 run_fail tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=16 -gDROP=true
+# a memory slower than the CPU's reads: they miss, unless the CPU is held by port_rdy
+run_fail_miss tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=200
+run tb_vicx_step1 -gEXT=true -gGAP=128 -gMAXLAT=200 -gPWAIT=true
+# a turbo CPU: accesses a C64 cycle apart
+run_fail_miss tb_vicx_step1 -gEXT=true -gGAP=32 -gMAXLAT=40
+run tb_vicx_step1 -gEXT=true -gGAP=32 -gMAXLAT=40 -gPWAIT=true
 run tb_vicx_step2 -gEXT=true
 run tb_vicx_step2 -gEXT=true -gREU=true
 run tb_vicx_step2 -gEXT=true -gDMA=true -gWX=40
@@ -70,6 +89,9 @@ run tb_vicx_wide -gEXT=true
 run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=16
 run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=40
 run tb_vicx_v2 -gNOBADL=false
+# a turbo CPU reading through the offset copies: port_rdy holds those reads too
+run_fail_miss tb_vicx_v2 -gEXT=true -gGAP=32 -gMAXLAT=40
+run tb_vicx_v2 -gEXT=true -gGAP=32 -gMAXLAT=40 -gPWAIT=true
 # the Kawari front-end: left out, and built but locked under the others
 run tb_vicx_kawari -gKW=false
 run tb_vicx_kawari -gGAP=128
@@ -83,6 +105,9 @@ run tb_vicx_wide -gEXT=true -gKW=true
 run tb_vicx_dma -gFRAC=false -gREF_FRAC=false
 run tb_vicx_dma -gPIX=true -gFRAC=false -gREF_FRAC=false
 run_fail tb_vicx_dma -gFRAC=false
+# a build without the fault bit and protected lists (CAP_BLIT bit 7)
+run tb_vicx_dma -gFAULT=false
+run tb_vicx_dma -gPIX=true -gFAULT=false
 # the wide window in an NTSC frame (263 lines)
 run tb_vicx_wide -gLINES=263
 run tb_vicx_wide -gEXT=true -gLINES=263

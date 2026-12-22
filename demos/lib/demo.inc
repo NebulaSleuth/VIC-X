@@ -10,7 +10,8 @@
 ; file into XRAM, unless XRAM already holds the demo's data.  Start-up
 ; runs with interrupts off, unlocks VIC-X and checks it is there, with enough
 ; XRAM and every feature the demo needs; if not, it prints what is missing
-; and stops.
+; and stops.  A demo that defines `DEMO_OWN_START' (a label) skips all of
+; that and starts there instead, with the helpers and load_data to hand.
 
 .include "vicx.inc"
 .include "vicxlib.inc"
@@ -25,6 +26,9 @@
 @next:  .word 0
 
 .segment "CODE"
+.ifdef DEMO_OWN_START           ; a demo with its own start-up (unlock.s): it
+        jmp DEMO_OWN_START      ; checks for VIC-X and calls load_data itself
+.endif
         sei                     ; $080D
         cld
         ldx #$ff

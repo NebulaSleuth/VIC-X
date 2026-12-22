@@ -32,7 +32,8 @@ entity tb_vicx_dma is
         PIX : boolean := false;     -- v2 pixel blitter (X5, CAP_FEAT2 bit 4)
         KW  : boolean := false;     -- build the Kawari front-end too (CAP_FEAT bit 6), locked
         FRAC     : boolean := true;     -- the block has CAP_BLIT bit 6
-        REF_FRAC : boolean := true      -- the reference uses +28 and +29
+        REF_FRAC : boolean := true;     -- the reference uses +28 and +29
+        FAULT    : boolean := true      -- the block has CAP_BLIT bit 7 (the reference follows it)
     );
 end entity;
 
@@ -50,6 +51,7 @@ architecture sim of tb_vicx_dma is
     begin
         if FRAC then c(6) := '1'; end if;
         if PIX then c(5) := '1'; end if;
+        if FAULT then c(7) := '1'; end if;
         return c;
     end function;
     constant BLIT : std_logic_vector(7 downto 0) := blit_build;
@@ -126,6 +128,7 @@ architecture sim of tb_vicx_dma is
     signal win_addr  : std_logic_vector(24 downto 0);
 
     signal vx_req, vx_we, vx_ack, vx_rvalid, vx_miss : std_logic := '0';
+    signal port_rdy  : std_logic_vector(1 downto 0);
     signal vx_addr   : std_logic_vector(24 downto 0);
     signal vx_din    : std_logic_vector(15 downto 0);
     signal vx_be     : std_logic_vector(1 downto 0);
@@ -188,7 +191,7 @@ begin
             vic_idx => x"0", vic_rgb => x"000000", rgb_out => rgb_out,
             vx_req => vx_req, vx_we => vx_we, vx_addr => vx_addr, vx_din => vx_din,
             vx_be => vx_be, vx_ack => vx_ack, vx_rdata => vx_rdata,
-            vx_rvalid => vx_rvalid, vx_miss => vx_miss, cpu_halt => cpu_halt,
+            vx_rvalid => vx_rvalid, vx_miss => vx_miss, port_rdy => port_rdy, cpu_halt => cpu_halt,
             bus_addr => bus_addr, win_hit => win_hit, win_addr => win_addr);
 
     -- the SDRAM controller's VIC-X port (see tb_vicx_step2), over the three
@@ -286,6 +289,8 @@ begin
         variable errors : natural := 0;
         variable v      : std_logic_vector(7 downto 0);
         variable halted : boolean;
+        variable lost   : natural;
+        variable held, longest : natural;
         type desc_t is array (0 to 31) of natural;
         variable d      : desc_t;
 
@@ -462,7 +467,8 @@ begin
         end procedure;
 
         -- run descriptor n (and its chain) on the reference, as dma_start does
-        procedure ref_run(n0 : natural; irq_want : out boolean; list : boolean := false) is
+        procedure ref_run(n0 : natural; irq_want : out boolean; fault_want : out boolean;
+                          list : boolean := false; prot : boolean := false) is
             variable n, op, ssp, dsp, src, dst, w, hh, sst, dst2, fill, tr, nxt : natural;
             variable ran : std_logic_vector(3 downto 0) := "0000";
             variable twod : boolean;
@@ -487,17 +493,26 @@ begin
             variable pskip : boolean;
         begin
             irq_want := false;
+            fault_want := false;
             n := n0;
             la := ref.get(3, 16#85C#) + 256 * ref.get(3, 16#85D#) + 65536 * ref.get(3, 16#85E#);
             lk := 0;
             loop
                 if list then
                     -- a list in VRAM: each entry read as its turn comes
-                    exit when lk >= 4096;
+                    if lk >= 4096 then
+                        fault_want := FAULT;            -- no entry ended it
+                        exit;
+                    end if;
                     for k in 0 to 31 loop
                         dd(k) := ref.get(1, (la + k) mod VRAM_SZ);
                     end loop;
                     exit when dd(0) = 255;
+                    -- a protected list writes space 1 only: it ends here
+                    if prot and FAULT and (dd(1) / 4) mod 4 /= 1 then
+                        fault_want := true;
+                        exit;
+                    end if;
                 else
                     exit when n >= 4;
                     exit when ran(n) = '1';
@@ -649,16 +664,19 @@ begin
 
         -- start the chain at n, wait for busy to clear, compare everything
         procedure run(n : natural; what : string; c64 : boolean := false;
-                      check_regs : boolean := false; list : boolean := false) is
-            variable irq_want : boolean;
+                      check_regs : boolean := false; list : boolean := false;
+                      prot : boolean := false) is
+            variable irq_want, fault_want : boolean;
             variable cycles   : natural := 0;
             variable bad      : natural := 0;
             variable g, w     : natural;
             variable irq_was  : std_logic_vector(7 downto 0);
         begin
-            wr(16#D04A#, 16#07#);                       -- clear IRQ_STAT
-            ref_run(n, irq_want, list);
-            if list then
+            wr(16#D04A#, 16#0F#);                       -- clear IRQ_STAT
+            ref_run(n, irq_want, fault_want, list, prot);
+            if list and prot then
+                wr(16#D05A#, 12 + n);                   -- bit 3: protected
+            elsif list then
                 wr(16#D05A#, 4 + n);                    -- bits 0-1 ignored
             else
                 wr(16#D05A#, n);
@@ -701,6 +719,11 @@ begin
                 fail(what & ": no DMA IRQ");
             elsif not irq_want and irq_was(1) = '1' then
                 fail(what & ": DMA IRQ not asked for");
+            end if;
+            if fault_want and irq_was(3) = '0' then
+                fail(what & ": no DMA fault");
+            elsif not fault_want and irq_was(3) = '1' then
+                fail(what & ": a DMA fault");
             end if;
             for sp in 0 to 2 loop
                 case sp is
@@ -1024,6 +1047,158 @@ begin
                      " at $" & hex(win_addr(23 downto 0)));
             end if;
         end loop;
+
+        -- protected lists and the fault bit (CAP_BLIT bit 7; a build without
+        -- it runs the lists unprotected and never sets bit 3, and so does the
+        -- reference then).  A fill of VRAM, a fill of C64 RAM, a fill of VRAM:
+        -- protected, the list ends at the second.
+        lst(16#0A000#, 0, 1, 1 * 4, 0, 16#0B000#, 16, fill => 16#21#);
+        lst(16#0A000#, 1, 1, 0 * 4, 0, 16#5000#, 16, fill => 16#22#);
+        lst(16#0A000#, 2, 1, 1 * 4 + 32, 0, 16#0B010#, 16, fill => 16#23#);
+        lst_end(16#0A000#, 3);
+        list_at(16#0A000#);
+        run(0, "protected list: an entry into C64 RAM ends it", list => true, prot => true, c64 => not FAULT);
+        run(0, "the same list unprotected", list => true, c64 => true);
+        -- an entry into XRAM ends it too, and one of 32 zero bytes (C64 RAM,
+        -- length 0): here with no terminator behind it
+        lst(16#0A400#, 0, 1, 1 * 4, 0, 16#0B020#, 16, fill => 16#31#);
+        lst(16#0A400#, 1, 1, 2 * 4, 0, 16#050000#, 16, fill => 16#32#);
+        lst_end(16#0A400#, 2);
+        list_at(16#0A400#);
+        run(0, "protected list: an entry into XRAM ends it", list => true, prot => true);
+        if FAULT then
+            lst(16#0A800#, 0, 1, 1 * 4 + 32, 0, 16#0B030#, 16, fill => 16#41#);
+            lst(16#0A800#, 1, 0, 0, 0, 0, 0);
+            list_at(16#0A800#);
+            run(0, "protected list: an entry of zeros ends it", list => true, prot => true);
+        end if;
+        -- a protected list that writes VRAM and the register space only runs
+        -- to its end, without a fault
+        lst(16#0AC00#, 0, 1, 1 * 4, 0, 16#0B040#, 16, fill => 16#51#);
+        lst(16#0AC00#, 1, 0, 1 + 1 * 4, 16#0B040#, 16#20040#, 16);
+        lst_end(16#0AC00#, 2);
+        list_at(16#0AC00#);
+        run(0, "protected list: VRAM and registers", list => true, prot => true, check_regs => true);
+        -- a start while the engine is busy is ignored, and is a fault
+        desc(0, 1, 1 * 4, 0, 16#0C800#, 3000, fill => 16#61#);
+        desc(1, 1, 1 * 4, 0, 16#0D800#, 16, fill => 16#62#);
+        wr(16#D04A#, 16#0F#);
+        wr(16#D05A#, 0);
+        wr(16#D05A#, 1);
+        rd(16#D04A#, v);
+        if FAULT and v(3) = '0' then
+            fail("a start while busy: no DMA fault");
+        elsif not FAULT and v(3) = '1' then
+            fail("a start while busy: a DMA fault in a build without the bit");
+        end if;
+        loop
+            rd(16#D05A#, v, g => 64);
+            exit when v(7) = '0';
+        end loop;
+        idle(400);
+        if model.get(1, 16#0C800# + 2999) /= 16#61# or model.get(1, 16#0D800#) = 16#62# then
+            fail("a start while busy: the first transfer did not finish alone");
+        end if;
+        -- IRQ_EN bit 3 raises the interrupt; writing 1 clears the status bit
+        if FAULT then
+            wr(16#D049#, 16#08#);
+            idle(4);
+            if irq /= '1' then
+                fail("DMA fault: no interrupt with IRQ_EN bit 3");
+            end if;
+            wr(16#D04A#, 16#08#);
+            idle(4);
+            rd(16#D04A#, v);
+            if irq /= '0' or v(3) = '1' then
+                fail("DMA fault: not cleared by writing 1");
+            end if;
+            wr(16#D049#, 16#00#);
+        end if;
+
+        -- the CPU writes VRAM through a port while a fill of VRAM runs: the
+        -- fill keeps the write queue as full as it is allowed to, and each of
+        -- the CPU's writes, a C64 cycle (32 clocks) apart as a turbo CPU's
+        -- are, must still find room in it
+        desc(0, 1, 1 * 4, 0, 16#0A000#, 3000, fill => 16#5A#);
+        port_set(1, 16#0C000#);
+        wr(16#D05A#, 0);
+        for k in 0 to 99 loop
+            wr(16#D053#, 16#80# + k mod 64, g => 32);
+        end loop;
+        rd(16#D05A#, v);
+        if v(7) = '0' then
+            fail("port writes during a fill: the fill was over before the writes");
+        end if;
+        loop
+            rd(16#D05A#, v, g => 64);
+            exit when v(7) = '0';
+        end loop;
+        idle(400);
+        lost := 0;
+        for k in 0 to 99 loop
+            if model.get(1, 16#0C000# + k) /= 16#80# + k mod 64 then
+                lost := lost + 1;
+            end if;
+        end loop;
+        if lost /= 0 then
+            fail(integer'image(lost) & " of 100 port writes lost during a fill of VRAM");
+        end if;
+        lost := 0;
+        for k in 0 to 2999 loop
+            if model.get(1, 16#0A000# + k) /= 16#5A# then
+                lost := lost + 1;
+            end if;
+        end loop;
+        if lost /= 0 then
+            fail(integer'image(lost) & " bytes of a fill wrong after port writes during it");
+        end if;
+
+        -- the CPU reads VRAM through a port while a fill of VRAM runs, each
+        -- read held by port_rdy as the core of a turbo CPU holds it.  A port's
+        -- fetch goes only with the write queue empty, so the fill has to stop
+        -- adding to the queue while a port waits for its block: the hold is
+        -- then some hundred clocks, not the rest of the fill.  (The bytes read
+        -- are the ones the case above wrote.)
+        desc(0, 1, 1 * 4, 0, 16#0A000#, 3000, fill => 16#A5#);
+        wr(16#D05A#, 0);
+        longest := 0;
+        for k in 0 to 11 loop
+            port_set(0, 16#0C000# + 8 * k);         -- another block each time
+            held := 0;
+            while port_rdy(0) = '0' and held < 20000 loop
+                wait until rising_edge(clk);
+                held := held + 1;
+            end loop;
+            if held > longest then
+                longest := held;
+            end if;
+            rd(16#D04F#, v, g => 32);
+            if to_integer(unsigned(v)) /= 16#80# + (8 * k) mod 64 then
+                fail("a port read during a fill: $" & hex(v) & " at byte " & integer'image(8 * k));
+            end if;
+        end loop;
+        rd(16#D05A#, v);
+        if v(7) = '0' then
+            fail("port reads during a fill: the fill was over before the reads");
+        end if;
+        report "port reads during a fill: held " & integer'image(longest) & " clocks at most";
+        if longest > 400 then
+            fail("a port read during a fill was held " & integer'image(longest) & " clocks");
+        end if;
+        loop
+            rd(16#D05A#, v, g => 64);
+            exit when v(7) = '0';
+        end loop;
+        idle(400);
+        lost := 0;
+        for k in 0 to 2999 loop
+            if model.get(1, 16#0A000# + k) /= 16#A5# then
+                lost := lost + 1;
+            end if;
+        end loop;
+        if lost /= 0 then
+            fail(integer'image(lost) & " bytes of a fill wrong after port reads during it");
+        end if;
 
         if bad_addr > 0 then
             fail(integer'image(bad_addr) & " accesses outside the three spaces");

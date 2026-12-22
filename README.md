@@ -1,7 +1,7 @@
 # VIC-X
 
 VIC-X (working name) is a graphics and memory extension for FPGA C64s
-(Ultimate 64 Elite II, Commodore 64 Ultimate, 64C Ultimate, Commodore 77): a 256-colour
+(Ultimate 64 Elite II, Commodore 64 Ultimate, 64C Ultimate): a 256-colour
 palette, two tile/bitmap layers, a 128-sprite engine, 128 KB of VRAM, 16 MB
 of XRAM shared with the REU, and a DMA/blitter. A stock program sees no
 difference until it unlocks VIC-X.
@@ -109,6 +109,8 @@ Step 6 (first part):
   that shared group bits cannot keep bullets from colliding with each other
 - demo `desktop`: a GEOS-style desktop with windows drawn by the DMA blitter
   from XRAM
+- demo `shooter`: Sky Raxor, a vertical shooter in four levels for one or two players,
+  50 frames a second with up to 79 sprites, collisions from the list alone
 
 Next: "Nothing breaks" (needs well-known games and demos), music for Big
 world, and running the tests on FPGA simulation and hardware.
