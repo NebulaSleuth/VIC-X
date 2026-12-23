@@ -19,7 +19,7 @@
 ;  11  the destination wraps at VRAM's 128 KB
 ;  12  a list entry: bytes 28-30 come with it
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255
 
 .include "harness.inc"
 

@@ -146,7 +146,7 @@ def build_80col_hw(cc65):
 
 
 def run(prg, x64sc, data, env, cycles, keys, shot):
-    cmd = [str(x64sc)] + rt.BASE_ARGS + ["-vicx", "-limitcycles", cycles,
+    cmd = [str(x64sc)] + rt.BASE_ARGS + ["-vicx", "-vicxfeat2", "255", "-vicxkawari", "-limitcycles", cycles,
                                          "-directory", str(data),
                                          "-busdevice8", "-fs8", str(OUT),
                                          "-exitscreenshot", str(shot)]

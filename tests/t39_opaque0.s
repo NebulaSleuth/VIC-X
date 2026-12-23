@@ -18,7 +18,7 @@
 ; The VIC-II background is transparent (CTRL bit 4) and black; palette entry 0
 ; is not black, so it can only come from the layer.
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255
 ; PIXEL: 100 54 2040C0
 ; PIXEL: 100 94 000000
 ; PIXEL: 100 134 C08020

@@ -10,7 +10,7 @@
 ; scaled from 6 bits (read back as 6 bits, and as 8 bits through VIC-X), and
 ; the overlay reached by the low byte whatever the high byte is.
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255 -vicxkawari
 
 .include "harness.inc"
 

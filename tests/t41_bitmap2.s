@@ -20,7 +20,7 @@
 ;   line 210  hires and double width, bank 15 group 3
 ;                                             -> x 100 grey, x 101 entry 253 (both halves)
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255
 ; PIXEL: 132 54 808080
 ; PIXEL: 133 54 00FF00
 ; PIXEL: 134 54 0000FF
@@ -55,7 +55,7 @@ main:
         sta $D021
 
         VICX_UNLOCK_SEQ
-        NEED_FEAT2 VICX_FEAT2_BITMAP2, 2
+        NEED_FEAT2 VICX_FEAT2_BITMAP2 | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_HIRES, 2   ; two of its bands are opaque or hires
 
         SET_PAL 6,   $80, $80, $80
         SET_PAL 56,  $FF, $00, $00      ; bank 3 group 2

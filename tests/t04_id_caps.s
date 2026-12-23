@@ -4,11 +4,16 @@
 ; t04_id_caps - ID, VERSION, capability registers, CTRL, IRQ_EN, reserved
 ; registers and the frame counter.
 ;
-; Values in the VICE model: VERSION $02 (spec 0.2, v2), CAP_VRAM $10
-; (128 KB), CAP_SPR $80 and CAP_SPRLINE $20 (the target limits), CAP_FEAT $DF
-; (the v1 features, bit 6 the Kawari front-end, see k01, and bit 7:
-; CAP_FEAT2 is valid, see t36), CAP_BLIT $7F (all the optional blitter operations, bit 5 the v3 pixel blitter, see t43, bit 6 the scaled copy's start fractions, see t45; bit 7, the DMA fault bit and protected lists, see t46, is not in the v2 model yet).  CAP_XRAM is the REU size in MB: 0 here,
-; since this run has no REU (t27 checks it with one).  On hardware
+; Values in the VICE model with its default feature set, VIC-X v2.0:
+; VERSION $02 (spec 0.2, v2), CAP_VRAM $10 (128 KB), CAP_SPR $80 and
+; CAP_SPRLINE $20 (the target limits), CAP_FEAT $9F (the v1 features and bit
+; 7: CAP_FEAT2 is valid, see t36) and CAP_BLIT $DF (every optional blitter
+; operation of v1: bit 6 the scaled copy's start fractions, see t45, and bit
+; 7 the DMA fault bit and protected lists, see t46).  With every v3 feature
+; switched on (V3_ALL: v04_id_caps.s is this test again, run with
+; -vicxfeat2 255 -vicxkawari) CAP_FEAT is $DF (bit 6 the Kawari front-end,
+; see k01) and CAP_BLIT $FF (bit 5 the v3 pixel blitter, see t43).  CAP_XRAM
+; is $00 since this run has no REU (t27 checks it with one).  On hardware
 ; (HW_RESULT) the REU is whatever the core's menu says, so any valid size
 ; passes: 0 (none, or 512 KB), 2 or 16.  The other capability values are
 ; the build's own there: the test only asks that they are ones a build can
@@ -71,7 +76,13 @@ main:
   .else
         EXPECT VICX_CAP_SPR,     $80, 7
         EXPECT VICX_CAP_SPRLINE, $20, 8
+    .ifdef V3_ALL
         EXPECT VICX_CAP_FEAT,    VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS | VICX_FEAT_KAWARI | VICX_FEAT_FEAT2, 9
+        EXPECT VICX_CAP_BLIT,    $FF, 23
+    .else
+        EXPECT VICX_CAP_FEAT,    VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS | VICX_FEAT_FEAT2, 9
+        EXPECT VICX_CAP_BLIT,    $DF, 23
+    .endif
   .endif
 
         ; ID and capabilities are read-only
@@ -89,6 +100,9 @@ main:
         EXPECT VICX_CTRL, $00, 13
         lda #$FF
         sta VICX_CTRL
+  .ifndef HW_RESULT
+        EXPECT VICX_CTRL, $3F, 24       ; both sets have the no-badlines bit
+  .endif
         lda VICX_CTRL
         and #$DF
         EXPECT_A $1F, 14

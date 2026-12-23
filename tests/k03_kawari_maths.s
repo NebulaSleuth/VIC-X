@@ -9,7 +9,7 @@
 ; nothing.  Results are read straight after the operator, as Kawari's own
 ; mathtest does.
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255 -vicxkawari
 
 .include "harness.inc"
 

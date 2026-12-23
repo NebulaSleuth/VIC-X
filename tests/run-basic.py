@@ -123,6 +123,8 @@ def main():
                    + ["-limitcycles", opts.cycles, "-directory", str(data),
                       "-exitscreenshot", str(shot),
                       "-busdevice8", "-fs8", str(outdir)]
+                   # VIC-X BASIC's presets and VX80 use v3 features
+                   + (["-vicxfeat2", "255"] if "-vicx" in run["args"] else [])
                    + [a.replace("{basic}", str(prg.parent)) for a in run["args"]]
                    + ["-keybuf", keys])
             if which:

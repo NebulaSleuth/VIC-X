@@ -15,14 +15,22 @@ Directives in a test's header comments:
     ; MON: <file>                   monitor command file for the runs (-moncommands)
     ; PIXEL: <x> <y> <RRGGBB>       after the preceding RUN, the exit screenshot
     ; PIXEL: <x> <y> !<RRGGBB>      pixel must (or must not) have this colour;
-                                    x in C64 pixels (doubled when VIC-X is on)
-    ; HPIXEL: <x> <y> <RRGGBB>      the same with x in hires pixels (VIC-X on,
-                                    two per C64 pixel: X1)
+                                    x in C64 pixels (doubled when the canvas
+                                    has two pixels per C64 pixel: VIC-X on
+                                    with hires layers, X1, switched on)
+    ; HPIXEL: <x> <y> <RRGGBB>      the same with x in hires pixels (that
+                                    canvas)
     ; DIFFER: <x1> <y1> <x2> <y2>   after the preceding RUN, the two screenshot
     ; SAME: <x1> <y1> <x2> <y2>     pixels (as they are in the file) must differ,
                                     or be the same
     ; EXIT: cycle-limit             after the preceding RUN: the run is expected
                                     to end at the cycle limit (result on screen)
+
+The fork's x64sc is VIC-X v2.0 by default: of the CAP_FEAT2 features it has
+the maths unit and the no-badlines bit.  A test of a v3 feature switches the
+v3 features on in its RUN line (-vicxfeat2 255, and -vicxkawari for the
+Kawari front-end).  The v tests (vNN_*.s) are t tests run again with every
+feature on, where the expected capability values differ.
 
 In RUN options, {build} is replaced by the build directory (VICE also runs
 with that as its working directory) and {tests} by this directory.  A RUN that has its own -autostart
@@ -183,6 +191,7 @@ def main():
 
     tests = sorted(HERE.glob("t[0-9][0-9]_*.s")) + sorted(HERE.glob("k[0-9][0-9]_*.s"))   # k: the Kawari front-end
     tests += sorted(HERE.glob("u[0-9][0-9]_*.s"))   # u: the Ultimate's turbo
+    tests += sorted(HERE.glob("v[0-9][0-9]_*.s"))   # v: t tests again with every v3 feature on
     if opts.filters:
         tests = [t for t in tests if any(f in t.stem for f in opts.filters)]
 
@@ -229,8 +238,9 @@ def main():
                     problems.append("no screenshot")
                     break
                 w, _, pixel = png_read(shot)
-                # VIC-X on: the canvas has two pixels per C64 pixel (X1), so
-                # PIXEL x (in C64 pixels) is doubled; HPIXEL x is a hires x
+                # VIC-X on with hires layers (X1): the canvas has two pixels
+                # per C64 pixel, so PIXEL x (in C64 pixels) is doubled; HPIXEL
+                # x is a hires x
                 got = pixel(x if hires else x * (2 if w > 600 else 1), y)
                 ok = (got != rgb) if neg else (got == rgb)
                 if not ok:

@@ -12,7 +12,7 @@
 ; 1 $80.  The background is $D021 (green, 5 in the palette), opaque.  The
 ; run ends two frames in, while the cursor's blink still shows it.
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255 -vicxkawari
 ; HPIXEL: 64 35 FF0000
 ; HPIXEL: 65 35 FF0000
 ; HPIXEL: 72 35 FF0000
