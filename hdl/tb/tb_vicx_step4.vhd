@@ -25,7 +25,8 @@ entity tb_vicx_step4 is
         REU  : boolean := false;    -- REU DMA holds the DMA0 slot (EXT only)
         WX   : natural := 120;      -- first window pixel in the line
         NENT : natural := 128;      -- sprite table entries (CAP_SPR): 128 or 64
-        NLINE : natural := 32       -- sprites a line (CAP_SPRLINE): 32 or 16
+        NLINE : natural := 32;      -- sprites a line (CAP_SPRLINE): 32 or 16
+        LSHARED : boolean := false  -- both layers from the shared engine (vicx_layers)
     );
 end entity;
 
@@ -164,7 +165,7 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => NENT, CAP_SPRLINE => NLINE, CAP_FEAT => x"07",
-                     EXT_VRAM => EXT)
+                     EXT_VRAM => EXT, LAYER_SHARED => LSHARED)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,

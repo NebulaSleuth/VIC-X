@@ -86,6 +86,8 @@ run tb_vicx_step3 -gEXT=true -gHIRES=true
 run tb_vicx_step4 -gEXT=true
 run tb_vicx_step4 -gNENT=64 -gNLINE=16
 run tb_vicx_step4 -gEXT=true -gNENT=64 -gNLINE=16
+# 128 entries with 16 a line: the Commodore 64 Ultimate's sizes since v2.0
+run tb_vicx_step4 -gEXT=true -gNENT=128 -gNLINE=16
 run tb_vicx_wide -gEXT=true
 run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=16
 run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=40
@@ -127,5 +129,7 @@ run tb_vicx_step3 -gLSHARED=true
 run tb_vicx_step3 -gEXT=true -gHIRES=true -gLSHARED=true
 run tb_vicx_v2 -gEXT=true -gGAP=128 -gMAXLAT=40 -gLSHARED=true
 run tb_vicx_wide -gEXT=true -gLSHARED=true
+run tb_vicx_step4 -gEXT=true -gLSHARED=true
+run tb_vicx_step4 -gEXT=true -gNENT=128 -gNLINE=16 -gLSHARED=true
 run tb_vicx_kawari -gGAP=128 -gLSHARED=true
 exit $status
