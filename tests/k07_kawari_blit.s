@@ -13,7 +13,7 @@
 ; XOR into $1000 (all $F0): row 0 $F0 $D3 $B0, row 1 $F0 $5B $30.
 ; Transparent 3 into $1100 (zeros): row 0 $20 $40, row 1 $AB $C0.
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255 -vicxkawari
 
 .include "harness.inc"
 

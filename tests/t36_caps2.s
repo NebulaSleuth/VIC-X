@@ -5,10 +5,14 @@
 ; the v2 and v3 registers' reset values, read-only registers, the registers still
 ; reserved, and the v2 and v3 addresses while locked.
 ;
-; Values in the VICE model: CAP_FEAT2 $FF (X1 hires layers, X2 2-bit bitmaps, X3 text
-; layers, X4 opaque colour 0, X5 pixel blitter, X6 maths unit, X7 port offsets and X8
-; no badlines), CAP_FEAT bit 5 clear (reserved) and bit 6 set (the Kawari
-; front-end, k01), STATUS2 $00.
+; Values in the VICE model with its default feature set, VIC-X v2.0:
+; CAP_FEAT2 $A0 (X6 maths unit and X8 no badlines), CAP_FEAT bits 5
+; (reserved) and 6 (the Kawari front-end) clear, STATUS2 $00, and $FF at the
+; port offset registers, which ignore writes.  With every v3 feature
+; switched on (V3_ALL: v36_caps2.s is this test again, run with
+; -vicxfeat2 255 -vicxkawari) CAP_FEAT2 is $FF (also X1 hires layers, X2
+; 2-bit bitmaps, X3 text layers, X4 opaque colour 0, X5 pixel blitter and X7
+; port offsets) and CAP_FEAT bit 6 is set (k01).
 ;
 ; On hardware (HW_RESULT) CAP_FEAT2 is the build's own: any value passes, as
 ; long as it is read-only.  A build without port offsets or the maths unit
@@ -34,7 +38,18 @@ main:
         lda VICX_CAP_FEAT2
         sta feat2
   .ifndef HW_RESULT
+    .ifdef V3_ALL
         EXPECT_A VICX_FEAT2_HIRES | VICX_FEAT2_BITMAP2 | VICX_FEAT2_TEXT | VICX_FEAT2_OPAQUE0 | VICX_FEAT2_PIXBLIT | VICX_FEAT2_MATH | VICX_FEAT2_PORTOFS | VICX_FEAT2_NOBADL, 4
+        lda VICX_CAP_FEAT
+        and #VICX_FEAT_KAWARI
+        EXPECT_A VICX_FEAT_KAWARI, 24
+    .else
+        EXPECT_A VICX_FEAT2_MATH | VICX_FEAT2_NOBADL, 4
+        lda VICX_CAP_FEAT
+        and #VICX_FEAT_KAWARI
+        EXPECT_A $00, 24
+    .endif
+        lda feat2
   .endif
         eor #$FF
         sta VICX_CAP_FEAT2
@@ -63,6 +78,39 @@ main:
         EXPECT_SAME VICX_MATH_R1, want, 16
         EXPECT_SAME VICX_MATH_R2, want, 17
         EXPECT_SAME VICX_MATH_R3, want, 18
+
+        ; in a build without port offsets their registers ignore writes
+        ; (with them, t37 checks what they do)
+        lda feat2
+        and #VICX_FEAT2_PORTOFS
+        beq :+
+        jmp ofsok
+:
+        lda #$12
+        sta VICX_P0_OFS
+        sta VICX_P0_ODATA
+        sta VICX_P1_OFS
+        sta VICX_P1_ODATA
+        EXPECT VICX_P0_OFS,   $FF, 25
+        EXPECT VICX_P0_ODATA, $FF, 26
+        EXPECT VICX_P1_OFS,   $FF, 27
+        EXPECT VICX_P1_ODATA, $FF, 28
+ofsok:
+        ; and without the maths unit its registers do
+        lda feat2
+        and #VICX_FEAT2_MATH
+        beq :+
+        jmp mathok
+:
+        lda #$12
+        sta VICX_MATH_AL
+        sta VICX_MATH_BH
+        sta VICX_MATH_OP
+        EXPECT VICX_MATH_AL, $FF, 29
+        EXPECT VICX_MATH_BH, $FF, 30
+        EXPECT VICX_MATH_OP, $FF, 31
+        EXPECT VICX_MATH_R0, $FF, 32
+mathok:
 
         ; MATH_R is read-only
         lda #$55

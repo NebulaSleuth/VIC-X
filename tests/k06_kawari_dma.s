@@ -10,7 +10,7 @@
 ; $D019/$D01A bit 4: set at the end, raising $D019 bit 7 with $D01A bit 4,
 ; cleared by writing 1, and stock (reading 1) once relocked.
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255 -vicxkawari
 
 .include "harness.inc"
 

@@ -9,7 +9,7 @@
 ; 0, black, not $D021's blue), the palette comes from the overlay, the
 ; high nibble is the left pixel, and the VIC-II border stays in front.
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255 -vicxkawari
 ; EXIT: cycle-limit
 ; PIXEL: 32 35 FF0000
 ; PIXEL: 33 35 00FF00

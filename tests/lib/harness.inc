@@ -177,20 +177,28 @@ ok:
         jmp *
 .endmacro
 
-; A test of an optional v2 or v3 feature starts with this, unlocked: mask is the
-; feature's CAP_FEAT2 bit.  VICE's model has every feature, so there a clear
-; bit fails with code.  A hardware build (HW_RESULT) may leave features
-; out: the test then ends with SKIP.
+; A test of an optional v2 or v3 feature starts with this, unlocked: mask is
+; the CAP_FEAT2 bits of every feature the test uses.  CAP_FEAT bit 7 is
+; tested first: without it there is no CAP_FEAT2 ($D05C is reserved in v1
+; and reads $FF, which would look like every feature).  In the VICE model
+; the test's RUN line switches its features on, so there a missing one fails
+; with code.  A hardware build (HW_RESULT) may leave features out: the test
+; then ends with SKIP.
 .macro NEED_FEAT2 mask, code
   .ifdef HW_RESULT
-        .local have
+        .local have, none
+        bit VICX_CAP_FEAT
+        bpl none
         lda VICX_CAP_FEAT2
         and #mask
         cmp #mask
         beq have
-        SKIP
+none:   SKIP
 have:
   .else
+        lda VICX_CAP_FEAT
+        and #VICX_FEAT_FEAT2
+        EXPECT_A VICX_FEAT_FEAT2, code
         lda VICX_CAP_FEAT2
         and #mask
         EXPECT_A mask, code

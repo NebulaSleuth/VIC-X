@@ -7,7 +7,7 @@
 ; read 0); VIDEO_MEM_FLAGS reading back without bits 4 and 7; the relock;
 ; no decode at the mirrors; and the two unlocks excluding each other.
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255 -vicxkawari
 
 .include "harness.inc"
 

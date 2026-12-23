@@ -11,7 +11,10 @@
 ; (like the reset button; RAM survives).  The KERNAL then starts phase 2
 ; through the CBM80 vector, which checks the state after the reset.
 ;
-; RUN: -vicx
+; The port offsets are a v3 feature, so the run switches the v3 features on
+; (the test runs in the VICE model only: it needs the monitor).
+;
+; RUN: -vicx -vicxfeat2 255
 ; MON: t06_reset.mon
 
 .include "harness.inc"
@@ -142,7 +145,8 @@ phase2:
         VICX_P0_SET $12345, VICX_STEP_0
         EXPECT VICX_P0_DATA, $5C, 15
 
-        ; v3: offsets, operands, result and flag are all 0 again
+        ; the offsets (v3) and the maths unit's operands, result and flag
+        ; (v2) are all 0 again
         EXPECT VICX_P0_OFS,  $00, 17
         EXPECT VICX_P1_OFS,  $00, 18
         EXPECT VICX_MATH_AL, $00, 19

@@ -20,7 +20,7 @@
 ;   +14 entry $21 red, +15 entry $24 yellow); line 255 puts it back.
 ; HPIXEL x = 64 + hires x; y = window y + 35.
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255
 ; HPIXEL: 64 38 FF0000
 ; HPIXEL: 68 38 808080
 ; HPIXEL: 72 38 808080
@@ -66,7 +66,7 @@ main:
         sta $D021
 
         VICX_UNLOCK_SEQ
-        NEED_FEAT2 VICX_FEAT2_TEXT, 2
+        NEED_FEAT2 VICX_FEAT2_TEXT | VICX_FEAT2_HIRES, 2   ; the 80-column and 640-wide cases are hires
 
         SET_PAL 6,   $80, $80, $80
         SET_PAL $21, $FF, $00, $00

@@ -4,7 +4,7 @@
 ; t09_snapshot - VIC-X state survives a snapshot save and load.
 ;
 ; Run 1 sets up VIC-X state (unlocked, CTRL with the palette remap, port
-; addresses, palette entry 0 = red, a VRAM byte; v3: port offsets and the
+; addresses, palette entry 0 = red, a VRAM byte; v3: port offsets; v2: the
 ; maths unit after a divide by zero), calls a trap at $033C
 ; where a monitor tracepoint saves a snapshot, then checks the state and
 ; exits through the debug cartridge.
@@ -17,7 +17,11 @@
 ; and shows it as the background, and the run ends at the cycle limit with
 ; a screenshot.  The border (colour 0) must show the remapped red.
 ;
-; RUN: -vicx -moncommands {tests}/t09_snapshot.mon
+; Run 1 has every feature switched on (-vicxfeat2 255) and runs 2 and 3
+; start with the default set, so the snapshot must bring the feature set
+; with it: the port offsets are checked after the load.
+;
+; RUN: -vicx -vicxfeat2 255 -moncommands {tests}/t09_snapshot.mon
 ; RUN: -vicx -autostart {build}/t09_snapshot.vsf
 ; EXIT: cycle-limit
 ; PIXEL: 4 4 FF0000

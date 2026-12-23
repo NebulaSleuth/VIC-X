@@ -22,7 +22,7 @@
 ;   (A layer in an extended mode the build does not have draws nothing; the
 ;   VICE model has them all, so tb_vicx_step2 checks that in the HDL.)
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255
 ; HPIXEL: 264 54 FF0000
 ; HPIXEL: 265 54 0000FF
 ; HPIXEL: 264 94 FF0000

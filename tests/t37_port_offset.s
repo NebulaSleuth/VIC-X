@@ -6,7 +6,7 @@
 ; left where they are, Px_DATA ignores the offset, the 18-bit wrap, the
 ; register space, and the two ports' independence.
 ;
-; RUN: -vicx
+; RUN: -vicx -vicxfeat2 255
 
 .include "harness.inc"
 
