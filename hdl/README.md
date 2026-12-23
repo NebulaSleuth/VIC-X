@@ -190,6 +190,14 @@ side; with the REU holding its slot and both layers in heavy modes both
 sides have late pixels, the shared engine about a fifth more. GHDL's
 synthesis takes the file. The MiSTer build has not been run with it.
 
+In a whole machine: the Commodore 64 Ultimate's core 0.2.0 (VIC-X v2.0,
+2026-12-22) has the shared engine with CAP_FEAT2 `$A0` and 128 sprites, 16
+a line, beside both network interfaces, on the XC7A50T: 29,867 of 32,600
+LUTs and all 75 block RAM tiles, worst setup slack +0.043 ns, met by the
+eighth placement directive tried. The sprite table's live copy is in LUT
+RAM there (`vicx_sprites.vhd`, `ram_style`), which costs about 200 LUTs
+and saves four tiles. v2.0's MiSTer core and VICE have two engines.
+
 The Kawari front-end (CAP_FEAT bit 6, v3 step 10; needs X7) measured the
 same way, as the full build with CAP_FEAT `$5F` less `$1F` (Yosys,
 2026-11-30): the `vicx` block grows from 6,637 to 7,769 LUTs and 328 to
