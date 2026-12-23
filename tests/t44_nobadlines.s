@@ -11,8 +11,9 @@
 ; the bit is cleared.
 ;
 ; Graphics: the screen is full of reverse spaces (solid foreground, white).
-; Layer 0 is an opaque 8-bit bitmap of colour 0 behind the VIC-II, palette
-; entry 0 $2040C0, with the VIC-II background transparent (CTRL bit 4).  A
+; Layer 0 is an 8-bit bitmap of colour $20 behind the VIC-II, palette entry
+; $20 $2040C0, with the VIC-II background transparent (CTRL bit 4); it needs
+; no other feature (it was opaque colour 0, X4, until v2.0 was X6 and X8).  A
 ; raster split sets bit 5 from line 150 to line 250:
 ;   line 100  the characters show in front of the layer -> not $2040C0
 ;   line 200  the graphics are background, so the layer shows -> $2040C0
@@ -29,7 +30,7 @@
 
 .include "harness.inc"
 
-BMP8  = $00000                  ; 8-bit bitmap, all colour 0 (stride 160)
+BMP8  = $00000                  ; 8-bit bitmap, all colour $20 (stride 160)
 SPRBLK = 13                     ; VIC-II sprite data at $0340
 SPR_HIDDEN = 180                ; sprite 0 y: lines 181-201
 SPR_SHOWN  = 80                 ; lines 81-101
@@ -112,9 +113,9 @@ main:
         FAIL 6
 :
         ; --- graphics, sprite and collisions -------------------------------
-        SET_PAL 0, $20, $40, $C0
+        SET_PAL $20, $20, $40, $C0
         VICX_P0_SET BMP8, VICX_STEP_1
-        lda #$00
+        lda #$20
         P0_FILL 32000
         VICX_P0_SET VICX_LAYER0, VICX_STEP_1
         ldx #0
@@ -215,7 +216,7 @@ wait_line:
 
 .rodata
 ; layer setup bytes 0-14, as in t39: 8-bit bitmap of colour 0, opaque
-setup:  .byte VICX_LMODE_BITMAP8 | VICX_LMODE_OPAQUE0, $00
+setup:  .byte VICX_LMODE_BITMAP8, $00
         .byte <BMP8, >BMP8, ^BMP8
         .byte 0, 0, 0
         .byte 0, 0, 0, 0
