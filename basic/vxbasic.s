@@ -84,7 +84,7 @@ ERR_NOVX80   = 32
 FIRSTTOK = $CC
 FIRSTFN  = $E5
 LASTFN   = $E9
-VTEXTTOK = $EA                  ; the first v3 token, a statement
+VTEXTTOK = $EA                  ; the first token after v1's, a statement
 LASTTOK  = $EA
 
 VX80    = $9000                 ; VX80's entry points: 80 columns, then 40

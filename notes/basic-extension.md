@@ -205,7 +205,7 @@ time.
 | `VLOAD "name",dev,ds,dst[,skip]` | Loads a file straight into VRAM or XRAM, 256 bytes at a time through $CF00, so pictures bigger than C64 RAM load. Skips the first `skip` bytes, default 2 (a load address); `skip` 0 loads the whole file. KERNAL errors (`FILE NOT FOUND`, `DEVICE NOT PRESENT`) stop the program as for `LOAD`. Decided 2026-11-29: the optional argument rather than a guess. |
 
 Optional blitter operations (expand, remap, scaled, mirror, lists) are left
-for v3. `BLIT` could take an operation code later without breaking v1
+for a later VIC-X BASIC. `BLIT` could take an operation code later without breaking v1
 programs.
 
 ### Functions
