@@ -44,7 +44,7 @@ out=$here/build/yosys/$name
 mkdir -p "$out"
 cd "$out"
 rm -f work-obj08.cf
-ghdl -a --std=08 --workdir=. "$here/vicx_layer.vhd" "$here/vicx_sprites.vhd" "$here/vicx.vhd"
+ghdl -a --std=08 --workdir=. "$here/vicx_layer.vhd" "$here/vicx_layers.vhd" "$here/vicx_sprites.vhd" "$here/vicx.vhd"
 ghdl --synth --std=08 --workdir=. --out=verilog \
     "-gVRAM_BITS=$VRAM_BITS" "-gEXT_VRAM=$EXT_VRAM" "-gCAP_SPR=$CAP_SPR" \
     "-gCAP_SPRLINE=$CAP_SPRLINE" "-gCAP_FEAT=x\"$CAP_FEAT\"" \
