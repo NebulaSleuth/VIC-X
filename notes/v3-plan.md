@@ -676,3 +676,29 @@ character ROM, upper case first).
   `regtest`, `mathtest`, `copyfill` and `dma` (they print `name:PASS`),
   the 80-column driver, and the `ball`, `hires` and `split` demos, with
   screenshots.
+
+## 9. Open items from the v2.0 review (2026-12-22)
+
+Found by the review of the v2.0 release and left for v3, because fixing
+them changes the HDL the v2.0 builds were made and tested from:
+
+- **A tile row across the end of VRAM.** In `S_ROW` of `vicx_layer.vhd`
+  and `vicx_layers.vhd` the offset `o` is an `integer range -32 to 32`
+  taken from a difference of two 17-bit addresses. When an unaligned row
+  runs from `$1FFFF` on to `$00000` the difference is about -131,000: GHDL
+  stops with a range error, and hardware takes the low bits. It is v1's
+  code. `tb_vicx_layers` notes the seed that meets it. Compute the offset
+  as a wrapped 17-bit difference, and add the case to a testbench.
+- **The shared engine and the font load.** `vicx_layer` asks for a new
+  block only when `f_gnt` is 0; `vicx_layers` looks at `waiting` and
+  `req_r` alone. The block's grant is registered, so a request withdrawn
+  at a `frame_start` that comes without `line_start`, during a font load
+  (X3), can be granted on that edge and answered a clock later, when the
+  engine has already asked again. Neither v2.0 build has X3, and after
+  `line_start` the engine is two clocks from its next request, so v2.0 is
+  not affected. Before a build has the shared engine with text layers:
+  add `f_gnt(n) = '0'` to both conditions, and give a testbench a
+  `frame_start` apart from `line_start`.
+- **The Kawari tests k01 to k07 do not skip.** On hardware without the
+  front-end they fail with code 2; they could end with SKIP as the
+  CAP_FEAT2 tests do.
