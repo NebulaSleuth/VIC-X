@@ -12,6 +12,11 @@ here the way the wedge's tokeniser does it, so they LOAD and LIST as if
 typed.  On the disk: LOAD"VXBASIC",8 and RUN, then LOAD"VX80",8 and RUN
 (either order), then LOAD and RUN an example.  80COL needs VX80.
 
+  python disk.py --v2
+
+writes build/vxbasic-v2.d64, the disk of the VIC-X v2.0 downloads: the same
+without VX80 and 80COL, which need the text layer of VIC-X v3.
+
 The tokeniser follows the ROM's CRUNCH with the wedge's rules on top
 (vxbasic.s, ICRNCH): VIC-X's keywords are searched before the ROM's, a '$'
 that does not follow a letter or a digit starts a hex constant whose
@@ -42,6 +47,7 @@ ROM_KEYWORDS = (
     "LEN STR$ VAL ASC CHR$ LEFT$ RIGHT$ MID$ GO").split()
 assert len(ROM_KEYWORDS) == 0xCC - 0x80
 REM, DATA, PRINT = 0x8F, 0x83, 0x99
+V3_ONLY = {"vx80", "80col"}            # need the text layer (X3), not in v2.0
 
 
 def vicx_keywords():
@@ -131,7 +137,7 @@ def tokenise(source):
     return bytes(prg)
 
 
-def build(outdir=BUILD, quiet=False):
+def build(outdir=BUILD, quiet=False, v2=False):
     def load(name, path):
         spec = importlib.util.spec_from_file_location(name, path)
         mod = importlib.util.module_from_spec(spec)
@@ -145,7 +151,9 @@ def build(outdir=BUILD, quiet=False):
         prg = outdir / f"{src.stem}.prg"
         prg.write_bytes(tokenise(src.read_text()))
         files.append((src.stem, prg))
-    d64 = outdir / "vxbasic.d64"
+    if v2:
+        files = [f for f in files if f[0] not in V3_ONLY]
+    d64 = outdir / ("vxbasic-v2.d64" if v2 else "vxbasic.d64")
     cmd = [C1541, "-format", "vic-x basic,vx", "d64", str(d64)]
     for name, path in files:
         cmd += ["-write", str(path), name]
@@ -157,4 +165,4 @@ def build(outdir=BUILD, quiet=False):
 
 
 if __name__ == "__main__":
-    build()
+    build(v2="--v2" in sys.argv[1:])

@@ -27,14 +27,47 @@ load an example:
 
 | Program | What it shows |
 |---------|---------------|
+| `DETECT` | what the machine has, read with `VX()`, and the v2 features |
 | `BITMAP` | a 256-colour bitmap: a palette ramp, boxes and a line (any key ends it) |
 | `SPRITE` | a 16x16 sprite moved across the screen, one step a frame |
 | `FADE` | the palette faded out and back with `PALSAVE` and `PALFADE` |
+| `TILES` | a checkerboard tile map, scrolled with `SCROLL` one step a frame |
+| `MATHS` | the v2 maths unit through `POKE` and `PEEK`: multiply, divide, divide by zero |
+| `NOBADL` | the v2 no-badlines bit, `VCTRL 49`: the same loop timed with and without badlines |
 | `80COL` | `VTEXT 80` and a table in 80 columns (needs VX80) |
+
+    python disk.py --v2
+
+writes `build/vxbasic-v2.d64`, the disk in the VIC-X v2.0 downloads: the
+same without `VX80` and `80COL`, which need the text layer of v3.
 
 `disk.py` tokenises the examples itself, by the wedge's rules: VIC-X
 keywords before the ROM's, `$` hex constants copied as they are. It gives
 the same bytes as the wedge for every line of `tests/basic/b02_tokens.bas`.
+
+## On VIC-X v2.0
+
+Every command works on v2.0 except `VMODE` 5-9, which give
+`?ILLEGAL QUANTITY ERROR` (they need the v3 layer modes), and `VTEXT`,
+which needs VX80 and so the v3 text layer. v2's two features need no new
+keywords: `VX(8)` reads CAP_FEAT2 (160 on v2.0), `VCTRL` takes CTRL bit 5
+(add 32) for no badlines, and the maths unit's registers at
+`53345-53353` are ordinary registers, so `POKE` and `PEEK` reach them
+(`MATHS` shows how).
+
+All three v2.0 downloads carry `vxbasic.prg` and the v2 disk
+(`vxbasic.d64`, from `disk.py --v2`) in a `vicx-basic` folder:
+
+| | How to load it |
+|-|----------------|
+| VICE | `VIC-X BASIC.bat` starts x64sc with VIC-X BASIC installed by the host (`-vicxbasic vxbasic.bin`, after every reset) and the disk in drive 8. Or type `LOAD"VXBASIC",8` and `RUN` with the disk attached. |
+| MiSTer | Mount `vxbasic.d64` on drive 8, then `LOAD"VXBASIC",8` and `RUN`; or load `vxbasic.prg` with the OSD's "Load *.PRG". The v2.0 core has no host install. |
+| Commodore 64 Ultimate | Run `vxbasic.prg` from the menu's file browser, or mount `vxbasic.d64` on drive 8 and `LOAD"VXBASIC",8`, `RUN`. Core 0.2.0 has no host install. |
+
+Install it again after a reset or a `SYS 64738` (except with VICE's host
+install), and load the examples from the disk after it, with
+`LOAD"BITMAP",8` and `RUN`: a menu that resets the machine to run a PRG
+removes the wedge.
 
 ## Memory
 
@@ -51,9 +84,10 @@ descriptor 3 only; port 0 and descriptors 0-2 stay the program's.
 
 A host installs it without the stub by writing `vxbasic.bin` at its load
 address and copying the 12 bytes at `$C000` to `$0300-$030B`, after
-BASIC's cold start. VICE does it with `-vicxbasic vxbasic.bin`, the
-MiSTer core with the OSD's "VIC-X BASIC image" and "VIC-X BASIC: On"
-(notes/v3-plan.md section 1.4); an MGL can load the image too
+BASIC's cold start. VICE does it with `-vicxbasic vxbasic.bin` (resource
+`VICXBasicImage`), the MiSTer core of the v3 line with the OSD's "VIC-X
+BASIC image" and "VIC-X BASIC: On" (notes/v3-plan.md section 1.4; not in
+the v2.0 core); an MGL can load the image too
 (`<file type="f" index="4" .../>`), which also makes it the remembered
 image. It need not touch BASIC's pointers: the tokeniser runs before every
 typed line (the `RUN` of an autostart too), and while BASIC's top is above
