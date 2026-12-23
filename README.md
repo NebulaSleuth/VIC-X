@@ -232,9 +232,13 @@ A build has the CAP_FEAT2 features it was given: a v2.0 build has the
 maths unit and the no-badlines bit, and the other six are v3. On hardware
 each feature test (t37 to t44) ends at once with a green border and SKIP on
 the top line, nothing checked, when the build's CAP_FEAT2 lacks its
-feature, and t36 takes the build's own CAP_FEAT2. The VICE runs switch
-every feature on (`-vicxfeat2 255`), so there a missing one is still a
-failure.
+feature, and t36 takes the build's own CAP_FEAT2. The fork's x64sc is
+VIC-X v2.0 by default (CAP_FEAT2 `$A0`): a test of a v3 feature switches
+the v3 features on in its own `; RUN:` line (`-vicxfeat2 255`, and
+`-vicxkawari` for the Kawari front-end), so in VICE a missing feature is
+still a failure. `v04_id_caps` and `v36_caps2` are t04 and t36 again with
+every feature on, and `t47_v2_only` checks what a v2.0 build does with the
+v3 bits.
 
 `tools/u64screen.py <host> out.png` draws the text screen from memory, with
 no stream; `tools/u64grab.py <host> out.png` grabs one frame from the video
