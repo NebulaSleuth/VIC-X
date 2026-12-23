@@ -2,7 +2,7 @@
 ; Copyright (C) 2026 Michael Hartman
 ;
 ; k07_kawari_blit - Kawari's blitter on the pixel blitter (X5)
-; (notes/v2-plan.md section 8.5), at the 4-bit depth of mode 010 (hires
+; (notes/v3-plan.md section 8.5), at the 4-bit depth of mode 010 (hires
 ; off, so nothing shows): the source set with 32 (width, height, pointer,
 ; x, y, stride), then 64 with the destination and flags.  A 3x2 rectangle
 ; from pixel (1, 1) of a 4-byte-stride source goes to pixel (2, 0) with

@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; k04_kawari_bitmaps - Kawari's bitmap modes on layer 0 (notes/v2-plan.md
+; k04_kawari_bitmaps - Kawari's bitmap modes on layer 0 (notes/v3-plan.md
 ; section 8.4), split mid-frame as Kawari's split demo does: 320x200x16
 ; (mode 010) at the top, 160x200x16 (mode 100, base VIDEO_MODE2 bits 0-1 x
 ; 16 KB) from raster line 141, and 640x200x4 (mode 011, colour group

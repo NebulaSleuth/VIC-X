@@ -10,7 +10,7 @@
 -- With EXT, VRAM is behind a model of the SDRAM controller's VIC-X port that
 -- takes a request only at the start of a VIC-X slot (4 of the 8 slots in
 -- each C64 cycle, 3 with REU DMA running) and answers like the controller.
--- With OPQ the block has v2 opaque colour 0 (X4); three frames set layer
+-- With OPQ the block has v3 opaque colour 0 (X4); three frames set layer
 -- mode bit 4 on the tile layers (both, in either order, then only the back
 -- one), which a build without it must ignore.  With HIRES it has hires
 -- layers (X1): every pixel is checked in both halves, and three frames set
@@ -29,8 +29,8 @@ entity tb_vicx_step3 is
         LSHARED : boolean := false; -- both layers from the shared engine (vicx_layers)
         REU  : boolean := false;    -- REU DMA holds the DMA0 slot (EXT only)
         WX   : natural := 120;      -- first window pixel in the line
-        OPQ  : boolean := false;    -- v2 opaque colour 0 (X4, CAP_FEAT2 bit 3)
-        HIRES : boolean := false    -- v2 hires layers (X1, CAP_FEAT2 bit 0)
+        OPQ  : boolean := false;    -- v3 opaque colour 0 (X4, CAP_FEAT2 bit 3)
+        HIRES : boolean := false    -- v3 hires layers (X1, CAP_FEAT2 bit 0)
     );
 end entity;
 
@@ -287,7 +287,7 @@ begin
         -- layer_line for one pixel
         -- the layer's palette index at window half-pixel hx (window pixel
         -- * 2 + half) on line yy, or -1: transparent.  A lores layer shows
-        -- pixel hx / 2; a hires one (v2, X1: mode bit 7) pixel hx: 4-bit
+        -- pixel hx / 2; a hires one (v3, X1: mode bit 7) pixel hx: 4-bit
         -- bitmaps and 16x16 tiles; 8-bit modes and 8x8 tiles show nothing.
         impure function lay_px(l : set_t; yy, hx : natural) return integer is
             variable mode, m, dw : natural;
@@ -299,7 +299,7 @@ begin
             variable xx  : natural;         -- the layer's x before double width
         begin
             mode := u8(l(0));
-            if (mode / 32) mod 4 /= 0 then          -- v2 extended mode: not built
+            if (mode / 32) mod 4 /= 0 then          -- v3 extended mode: not built
                 return -1;
             end if;
             if HIRES and mode >= 128 then
@@ -310,7 +310,7 @@ begin
             else
                 xx := hx / 2;
             end if;
-            zop := OPQ and (mode / 16) mod 2 = 1;     -- v2 (X4): colour 0 opaque
+            zop := OPQ and (mode / 16) mod 2 = 1;     -- v3 (X4): colour 0 opaque
             m := mode mod 4;
             dw := (mode / 8) mod 2;
             base := (u8(l(4)) mod 2) * 65536 + u8(l(3)) * 256 + u8(l(2));
@@ -381,7 +381,7 @@ begin
             end if;
         end if;
         exp_ok := false;
-        -- the second half of the pixel (v2, X1): taken two clocks later
+        -- the second half of the pixel (v3, X1): taken two clocks later
         if c2 > 0 then
             c2 := c2 - 1;
             if c2 = 0 and checking then
@@ -697,7 +697,7 @@ begin
             report "FAIL: CAP_FEAT $" & hex(v) & ", want $83" severity error;
             errors := errors + 1;
         end if;
-        -- v2: CAP_FEAT2 has X4 only in the OPQ build
+        -- v3: CAP_FEAT2 has X4 only in the OPQ build
         rd(16#D05C#, v);
         if v /= feat2_of(OPQ, HIRES) then
             report "FAIL: CAP_FEAT2 $" & hex(v) & ", want $" & hex(feat2_of(OPQ, HIRES)) severity error;
@@ -753,7 +753,7 @@ begin
         set_layer(1, 16#0D#, 16#03#, 16#0C000#, 16#18000#, 4000, 0);
         frame_check("16x16 tiles 4-bit and 8-bit double width, wrapping");
 
-        -- the same with mode bit 4: opaque colour 0 (v2, X4) with OPQ,
+        -- the same with mode bit 4: opaque colour 0 (v3, X4) with OPQ,
         -- ignored without; layer 0 in front shows bank entry 0s
         set_layer(0, 16#14#, 16#0D#, 16#08000#, 16#10000#, 64 * 16 - 5, 4090);
         set_layer(1, 16#1D#, 16#03#, 16#0C000#, 16#18000#, 4000, 0);
@@ -766,7 +766,7 @@ begin
         set_layer(0, 16#04#, 16#0D#, 16#08000#, 16#10000#, 64 * 16 - 5, 4090);
         frame_check("16x16 tiles, mode bit 4 on the back layer only");
 
-        -- mode bit 7: hires (v2, X1) with HIRES, ignored without.  4-bit
+        -- mode bit 7: hires (v3, X1) with HIRES, ignored without.  4-bit
         -- 16x16 tiles on both layers, scrolled; then double width on layer
         -- 1; then 8x8 tiles and 8-bit (reserved: nothing with HIRES)
         set_layer(0, 16#84#, 16#02#, 16#00000#, 16#02000#, 333, 17);

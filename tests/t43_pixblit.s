@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; t43_pixblit - v2 pixel blitter (X5): PIXCOPY (7) and PIXFILL (8), a
+; t43_pixblit - v3 pixel blitter (X5): PIXCOPY (7) and PIXFILL (8), a
 ; pixel at a time in VRAM, with descriptor bytes +28 (depth, raster
 ; operation, skip), +29 and +30 (first source and destination pixel inside
 ; the first byte).  The leftmost pixel is in a byte's high bits.

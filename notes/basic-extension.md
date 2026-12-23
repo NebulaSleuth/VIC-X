@@ -34,7 +34,7 @@ structured programming). Those can come later on the same token range.
 | Item | Choice |
 |------|--------|
 | File | `VXBASIC.PRG`, built from `basic/vxbasic.s` with ca65/ld65, like the demos |
-| Load | Three routes, all opt-in: the `.prg` (below), a cartridge image, and an install by the host (v2-plan.md section 1.4; it replaces the XRAM install of section 11). `.prg`: `LOAD"VXBASIC",8` then `RUN`. A BASIC stub at $0801 copies the two parts into place, sets the vectors, lowers BASIC's top of memory, prints a banner, then runs `NEW`. Running it again just installs it again. |
+| Load | Three routes, all opt-in: the `.prg` (below), a cartridge image, and an install by the host (v3-plan.md section 1.4; it replaces the XRAM install of section 11). `.prg`: `LOAD"VXBASIC",8` then `RUN`. A BASIC stub at $0801 copies the two parts into place, sets the vectors, lowers BASIC's top of memory, prints a banner, then runs `NEW`. Running it again just installs it again. |
 | Code | Two parts, 5.8 KB in all (section 9). The front end at $C000-$CEFF (3.75 KB): vectors, tokeniser, `LIST`, dispatch, argument parsing, the setup, palette, layer, sprite, memory and blitter commands, and the functions. The back end at $9800-$9FFF (2 KB): `VCLS`, `PLOT`, `LINE`, `BOX`, `SPRITE`, `VX`, the `VMODE` tables and the variables. |
 | Buffer | $CF00-$CFFF: the 256-byte `VLOAD` buffer and scratch for `XPOKE`/`XPEEK`. |
 | Zero page | $FB-$FE (free under BASIC), plus BASIC's own temporaries during a statement. |
@@ -142,7 +142,7 @@ are the descriptor's own codes.
 | 8 | 640x200 bitmap, 1-bit (hires, X1 + X3) | 16,000 bytes |
 | 9 | 320x200 bitmap, 1-bit, foreground entry 1 (X3) | 8,000 bytes |
 
-Presets 5-9 need the v2 features in brackets (`CAP_FEAT2`), and give
+Presets 5-9 need the v3 features in brackets (`CAP_FEAT2`), and give
 `ILLEGAL QUANTITY` without them.
 
 **Decided 2026-11-29:** an optional base, `VMODE m,layer,base`, with the
@@ -201,11 +201,11 @@ time.
 | `BLIT ss,src,ds,dst,len[,h,sstride,dstride[,trans]]` | One DMA job, waited for. Without h it is a linear copy of len bytes. With h it is 2D (len = width). With trans it is a masked copy: bytes equal to trans are skipped. |
 | `BFILL ds,dst,len,v[,h,dstride]` | Fill, linear or 2D. |
 | `VSYNC [n]` | Waits for n frame changes (default 1), using FRAME $D04B. |
-| `VTEXT 80` / `VTEXT 40` | VX80's 80 or 40 columns (section 13), as `SYS 36864` and `SYS 36867`. `?VX80 NOT FOUND ERROR` when VX80 is not at $9000 (it is found by the bytes `VX80` at $9009), `?ILLEGAL QUANTITY ERROR` for any other width. The first v2 token, $EA, a statement after the functions. Built 2026-12-05. |
+| `VTEXT 80` / `VTEXT 40` | VX80's 80 or 40 columns (section 13), as `SYS 36864` and `SYS 36867`. `?VX80 NOT FOUND ERROR` when VX80 is not at $9000 (it is found by the bytes `VX80` at $9009), `?ILLEGAL QUANTITY ERROR` for any other width. The first v3 token, $EA, a statement after the functions. Built 2026-12-05. |
 | `VLOAD "name",dev,ds,dst[,skip]` | Loads a file straight into VRAM or XRAM, 256 bytes at a time through $CF00, so pictures bigger than C64 RAM load. Skips the first `skip` bytes, default 2 (a load address); `skip` 0 loads the whole file. KERNAL errors (`FILE NOT FOUND`, `DEVICE NOT PRESENT`) stop the program as for `LOAD`. Decided 2026-11-29: the optional argument rather than a guess. |
 
 Optional blitter operations (expand, remap, scaled, mirror, lists) are left
-for v2. `BLIT` could take an operation code later without breaking v1
+for v3. `BLIT` could take an operation code later without breaking v1
 programs.
 
 ### Functions
@@ -253,11 +253,11 @@ Statements come first, then functions, so dispatch is a range check.
 | $D8 | VCLS | $E7 | VX (function) |
 | $D9 | PLOT | $E8 | HIT (function) |
 | $DA | LINE | $E9 | VBUSY (function) |
-| | | $EA | VTEXT (v2) |
+| | | $EA | VTEXT (v3) |
 
-Statements are $CC-$E4 (25), functions $E5-$E9 (5), then v2's statements
+Statements are $CC-$E4 (25), functions $E5-$E9 (5), then v3's statements
 from $EA (`VTEXT`, so `IGONE` checks $EA as well), well within $CC-$FE
-(51 tokens), so v2 has about 20 left. `$FF` (pi) is untouched.
+(51 tokens), so v3 has about 20 left. `$FF` (pi) is untouched.
 
 Tokeniser rules, checked against the ROM keyword list:
 
@@ -329,7 +329,7 @@ Effort: about 1-2 weeks for everything above except `VLOAD`, `PALFADE` and
 the drawing commands, which add about a week.
 
 **Measured (2026-11-29):** 5,779 bytes, 3,752 at $C000 and 2,027 at $9800,
-with the v2 presets and depths. The estimate missed by 70%. The largest
+with the v3 presets and depths. The estimate missed by 70%. The largest
 routines are `SPRITE` (351 bytes), `VMODE` (about 330), the filled `BOX`
 (314), `LINE`'s Bresenham (290), `VLOAD` (279), `LAYER` (255), the
 tokeniser (279) and the pixel address for every depth (226).
@@ -361,7 +361,7 @@ The plan was:
 
 ## 11. Built-in install from XRAM
 
-> **Superseded 2026-11-28** (v2-plan.md section 1.4): the host installs
+> **Superseded 2026-11-28** (v3-plan.md section 1.4): the host installs
 > VIC-X BASIC by writing C64 RAM, as the TRX64 core's app does. The XRAM
 > image, the `$42` trigger, CAP_FEAT bit 5 and the status bit below are not
 > in the spec. The section is kept for the record.
@@ -495,7 +495,7 @@ it out. Each is useful to VIC-X programs too, not only to Kawari mode.
 | X1 | **Hires layer width**: a layer at 640 pixels across, two pixels per lores pixel, with its own double-rate pixel path | 640-wide desktops (the GEOS-style demo), fine text | modes 011 and 000 | Layer mode byte bit 7 (reserved today); capability bit "hires layers" |
 | X2 | **2-bit bitmap** layer mode, with a palette bank | Cheap 4-colour screens at 640 pixels | 640x200x4 (mode 011) | Layer mode byte bits 5-6 = 01 (reserved today), an "extended mode" field |
 | X3 | **Text layer mode**: 1-bit 8x8 characters from a character set in VRAM, a screen matrix, and an attribute byte per cell (foreground, background, reverse, underline, blink, alternate set), plus a hardware cursor | 80-column text, status lines and windows over the layers | 80x25 text (mode 000) | Extended mode bits 5-6 = 10; cursor and blink rate in spare layer-setup bytes |
-| X4 | **Opaque colour 0** bit per layer | Full-screen bitmaps that use all 256 colours | Kawari's opaque colour 0 | Layer mode byte bit 4 (done in v2 step 4) |
+| X4 | **Opaque colour 0** bit per layer | Full-screen bitmaps that use all 256 colours | Kawari's opaque colour 0 | Layer mode byte bit 4 (done in v3 step 4) |
 | X5 | **Pixel blitter**: x in pixels for 1/2/4-bit layers (sub-byte shifting), with OR, AND and XOR as well as copy | Cursors, XOR selection boxes, text drawn into 4-bit bitmaps, GEOS-style windows | The Kawari blitter | New DMA operation codes 7-8; capability bits in CAP_BLIT |
 | X6 | **Maths unit**: 16x16 multiply (signed and unsigned), 16/16 divide with remainder and a divide-by-zero flag, in the register space | 3D, rotation, scaling and fixed-point code | Kawari maths | New register-space block; capability bit |
 | X7 | **Port offset**: each port gets an 8-bit offset register; a read or write at "address + offset" leaves the address where it is | Structured data such as sprite table entries without resetting the address | The IDX registers | Two new direct registers, or two in the register space |
@@ -590,7 +590,7 @@ the FPGA nothing. It is delivered the same opt-in ways as VIC-X BASIC.
 | Scrolling and clearing | DMA copy and fill, so no CPU time goes on moving text |
 | Cursor and blink | The text layer's hardware cursor and blink attribute; no IRQ code |
 | Line input | Reads the logical line back from VRAM through a port, as the KERNAL editor does from screen RAM |
-| Switching | `C=` + F1 swaps 40 and 80 columns; with VIC-X BASIC loaded, `VTEXT 80` and `VTEXT 40` do the same (`VTEXT`, the first v2 token, $EA; built 2026-12-05) |
+| Switching | `C=` + F1 swaps 40 and 80 columns; with VIC-X BASIC loaded, `VTEXT 80` and `VTEXT 40` do the same (`VTEXT`, the first v3 token, $EA; built 2026-12-05) |
 | Size | Estimated 2-2.5 KB of code |
 
 ### 13.3 Where it lives
@@ -697,7 +697,7 @@ jumps to the cartridge. The cartridge then:
 The configuration screen runs from ROM bank 2 and returns to BASIC without
 touching the program in memory. Two ways in:
 
-- **The `CART` command** (a v2 VIC-X BASIC token, $EB, after `VTEXT` at $EA), or **`SYS 679`** ($02A7,
+- **The `CART` command** (a v3 VIC-X BASIC token, $EB, after `VTEXT` at $EA), or **`SYS 679`** ($02A7,
   the stub's entry) if VIC-X BASIC isn't installed.
 - **`CTRL` held at reset.**
 
@@ -815,7 +815,7 @@ itself.
 Section 11 (XRAM install):
 
 9. ~~Where to report the install result?~~ Superseded 2026-11-28: the host
-   installs BASIC (v2-plan.md section 1.4), so there is no XRAM image and
+   installs BASIC (v3-plan.md section 1.4), so there is no XRAM image and
    no register; a program checks IGONE (`PEEK(776)`/`PEEK(777)`).
 10. ~~The top 4 KB of XRAM?~~ Superseded with 9.
 
@@ -824,13 +824,13 @@ Section 12 (Kawari compatibility):
 11. ~~Adopt X1-X8 into the spec?~~ Decided 2026-12-05: yes, as optional
     features, each behind its capability bit (CAP_FEAT2, CAP_BLIT bit 5,
     CTRL bit 5 for X8), so v1 software and v1 builds are unaffected.
-12. ~~Order: phase 3 first?~~ Settled by v2-plan.md section 2: X1-X3
+12. ~~Order: phase 3 first?~~ Settled by v3-plan.md section 2: X1-X3
     came before the blitter and the Kawari front-end.
-13. ~~Keep X8?~~ Kept: built in v2 step 10 (CTRL bit 5, CAP_FEAT2 bit 7).
+13. ~~Keep X8?~~ Kept: built in v3 step 10 (CTRL bit 5, CAP_FEAT2 bit 7).
 14. ~~Ask the Kawari author first?~~ Decided 2026-12-05: no. The front-end
     was written from Kawari's documentation and register behaviour, with
     none of its HDL, so it needs no permission. The flashing utilities are
-    kept away by VIC-X itself (v2-plan.md section 8.2).
+    kept away by VIC-X itself (v3-plan.md section 8.2).
 
 Section 13 (80-column editor):
 

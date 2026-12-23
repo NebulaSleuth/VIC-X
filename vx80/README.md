@@ -34,7 +34,7 @@ the two `SYS` calls; without VX80 at `$9000` they stop with
 `?VX80 NOT FOUND ERROR`. VIC-X BASIC finds VX80 by the bytes `VX80` after
 its three `JMP`s (`$9009`).
 
-On a C64 without VIC-X v2 the PRG prints `VX80 1.0: NEEDS VIC-X V2` and
+On a C64 without VIC-X v3 the PRG prints `VX80 1.0: NEEDS VIC-X V3` and
 stays at 40 columns; `SYS 36864` then does nothing.
 
 ## Memory

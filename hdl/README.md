@@ -17,9 +17,9 @@ checked in GHDL against the same behaviour as the VICE fork.
 | `tb/tb_vicx_layers.vhd` | the shared layer engine beside two `vicx_layer` on random lines, every displayed pixel compared |
 | `tb/tb_vicx_wide.vhd` | the wide window: edges per line and per frame, border pixels as background, sprites and layers from the widened corner |
 | `tb/tb_vicx_dma.vhd` | DMA engine testbench: each transfer also run on a reference that follows VICE's `dma_run`, memories compared; also the XRAM window decode |
-| `tb/tb_vicx_v2.vhd` | v2: capabilities, port offsets (X7), the maths unit (X6), CTRL bit 5 and `vic_nobadl` (X8) |
-| `tb/tb_vicx_kawari.vhd` | v2 step 10, the Kawari front-end (CAP_FEAT bit 6), after conformance tests k01-k07: the key and decode, ports, IDX and the overlay, the maths layout, bitmap and text lines captured off `rgb_out`, the palette mapping, `vic_hidegfx`, DMA with the queue and done report, the CPU held for a third start back to back, IDX written during an operation kept at its end, the IRQ bits, the blit; with `-gKW=false` the build without it |
-| `run_sim.sh` | analyse, elaborate and run every testbench in `tb/`; steps 1 and 2 also with external VRAM; the Kawari testbench with and without the front-end, and the v2, DMA, step 2 and wide-window testbenches again with it built (`-gKW=true`); the DMA testbench also without the scaled copy's start fractions (`-gFRAC=false`, with and without the pixel blitter) and a must-fail run that expects them from such a build |
+| `tb/tb_vicx_v2.vhd` | the CAP_FEAT2 builds: capabilities, port offsets (v3, X7), the maths unit (v2, X6), CTRL bit 5 and `vic_nobadl` (v2, X8) |
+| `tb/tb_vicx_kawari.vhd` | v3 (v3-plan step 10), the Kawari front-end (CAP_FEAT bit 6), after conformance tests k01-k07: the key and decode, ports, IDX and the overlay, the maths layout, bitmap and text lines captured off `rgb_out`, the palette mapping, `vic_hidegfx`, DMA with the queue and done report, the CPU held for a third start back to back, IDX written during an operation kept at its end, the IRQ bits, the blit; with `-gKW=false` the build without it |
+| `run_sim.sh` | analyse, elaborate and run every testbench in `tb/`; steps 1 and 2 also with external VRAM; the Kawari testbench with and without the front-end, and the v3, DMA, step 2 and wide-window testbenches again with it built (`-gKW=true`); the DMA testbench also without the scaled copy's start fractions (`-gFRAC=false`, with and without the pixel blitter) and a must-fail run that expects them from such a build |
 | `sdram-vram-plan.md` | VRAM in the MiSTer's SDRAM: design, bandwidth, status |
 | `scaled-start-fraction.md` | spec change: start fractions for the scaled copy (CAP_BLIT bit 6, descriptor +28, +29) |
 | `synth_xc7.sh` | Artix-7 (xc7) resource count for each block with GHDL + Yosys (see "On Artix-7" below) |
@@ -127,13 +127,13 @@ Each part's cost, from the differences between those builds:
 | Sprite engine, 128 entries, 32 a line: more than 64/16 | 784 | 1,198 | 6 | 0 | |
 | DMA engine, XRAM windows and the blitter's operations | 1,876 | 892 | 0.5 | 4 | CAP_FEAT bits 3, 4, CAP_BLIT |
 
-The v2 features (CAP_FEAT2), each measured by leaving it out of the full
-v2 build (`sh hdl/synth_xc7.sh NAME CAP_FEAT2=..`, Yosys, 2026-11-26; the
+The CAP_FEAT2 features (v2: X6 and X8; v3: the other six), each measured by leaving it out of the full
+build (`sh hdl/synth_xc7.sh NAME CAP_FEAT2=..`, Yosys, 2026-11-26; the
 full build with `$69` is 14,028 LUTs with LUT RAM, 6,589 flip-flops, 8
 RAMB36 and 1 RAMB18, 11 DSPs, and with `$00` 13,403 LUTs). Yosys moves a
 few tens of LUTs between nearly equal builds, so small figures are rough:
 
-| v2 feature | LUTs | Flip-flops | Block RAM | DSP | CAP_FEAT2 bit (needs) |
+| Feature | LUTs | Flip-flops | Block RAM | DSP | CAP_FEAT2 bit (needs) |
 |------------|------|------------|-----------|-----|-----------------------|
 | X1 hires layers | -292 | -122 | +2 RAMB36 | 0 | 0 (layers) |
 | X2 2-bit bitmaps (decode, two layers) | 607 | 76 | 0 | 0 | 1 (bitmaps) |
@@ -190,7 +190,7 @@ side; with the REU holding its slot and both layers in heavy modes both
 sides have late pixels, the shared engine about a fifth more. GHDL's
 synthesis takes the file. The MiSTer build has not been run with it.
 
-The Kawari front-end (CAP_FEAT bit 6, v2 step 10; needs X7) measured the
+The Kawari front-end (CAP_FEAT bit 6, v3 step 10; needs X7) measured the
 same way, as the full build with CAP_FEAT `$5F` less `$1F` (Yosys,
 2026-11-30): the `vicx` block grows from 6,637 to 7,769 LUTs and 328 to
 376 LUT RAM (the 256-byte overlay file), 2,721 to 2,990 flip-flops, and 5
@@ -370,7 +370,7 @@ free slot, 4 slots a C64 cycle, 3 while the REU's DMA runs):
   unaligned tile base beside a bitmap layer miss pixels (about 66,000 a
   frame in `tb_vicx_step3 -gEXT=true -gREU=true`). Keep tile data 8-byte
   aligned where the REU may run.
-- Hires layers (v2, X1) are 4-bit bitmaps and 4-bit 16x16 tiles, which fit
+- Hires layers (v3, X1) are 4-bit bitmaps and 4-bit 16x16 tiles, which fit
   even two at once with REU DMA running. 8x8 hires tiles would need a block
   per tile, about 122 a line, and are reserved for that reason.
 - The DMA engine waits while a layer or the sprite engine fetches its

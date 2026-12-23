@@ -2,7 +2,7 @@
 ; Copyright (C) 2026 Michael Hartman
 ;
 ; k02_kawari_ports - the Kawari front-end's ports and overlay
-; (notes/v2-plan.md sections 8.2-8.3): port A and B auto-increment,
+; (notes/v3-plan.md sections 8.2-8.3): port A and B auto-increment,
 ; decrement and none, the wrap at 64 KB, IDX as an offset that the step
 ; leaves alone, both ports reaching the same VMEM (VIC-X VRAM $00000-$0FFFF,
 ; checked through VIC-X afterwards), and the overlay: the magic, version,

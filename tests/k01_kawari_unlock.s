@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; k01_kawari_unlock - the Kawari front-end (notes/v2-plan.md section 8.1):
+; k01_kawari_unlock - the Kawari front-end (notes/v3-plan.md section 8.1):
 ; CAP_FEAT bit 6; $D02F-$D03E stock ($FF) while locked; the "VIC2" key at
 ; $D03F, a wrong byte restarting it; Kawari's detection (write 0 to $D03F,
 ; read 0); VIDEO_MEM_FLAGS reading back without bits 4 and 7; the relock;

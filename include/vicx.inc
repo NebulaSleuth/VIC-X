@@ -52,9 +52,9 @@ VICX_W1_SLOT    = $D059
 VICX_DMA_CMD    = $D05A         ; W start descriptor 0-3; R bit 7 busy
 VICX_CAP_BLIT   = $D05B         ; R optional blitter operations (VICX_BLIT_*)
 ;
-; v2 (spec 0.2 draft).  Present only when CAP_FEAT bit 7 (VICX_FEAT_FEAT2)
+; v2 (spec 0.2) and v3.  Present only when CAP_FEAT bit 7 (VICX_FEAT_FEAT2)
 ; is set; on v1 these read $FF.  Each feature has its CAP_FEAT2 bit.
-VICX_CAP_FEAT2  = $D05C         ; R  v2 feature bits (VICX_FEAT2_*)
+VICX_CAP_FEAT2  = $D05C         ; R  v2 and v3 feature bits (VICX_FEAT2_*)
 VICX_P0_OFS     = $D05D         ; RW port 0 offset, 0-255 (X7)
 VICX_P0_ODATA   = $D05E         ; RW read/write at port 0 address + offset; nothing steps
 VICX_P1_OFS     = $D05F         ; RW port 1 offset (X7)
@@ -91,10 +91,10 @@ VICX_FEAT_BITMAP  = $02
 VICX_FEAT_SPRITES = $04
 VICX_FEAT_BLITTER = $08
 VICX_FEAT_WINDOWS = $10
-VICX_FEAT_KAWARI  = $40         ; v2: Kawari front-end present
+VICX_FEAT_KAWARI  = $40         ; v3: Kawari front-end present
 VICX_FEAT_FEAT2   = $80         ; v2: CAP_FEAT2 ($D05C) is valid
 
-; --- CAP_FEAT2 bits (v2) ------------------------------------------------
+; --- CAP_FEAT2 bits (v2: MATH and NOBADL; v3: the other six) ------------
 VICX_FEAT2_HIRES   = $01        ; X1 hires (640-pixel) layers
 VICX_FEAT2_BITMAP2 = $02        ; X2 2-bit bitmap layers
 VICX_FEAT2_TEXT    = $04        ; X3 text layers
@@ -159,13 +159,13 @@ VICX_L_TILEBASE = 5             ; +5-+7 tile data base in VRAM
 VICX_L_SCROLLX  = 8             ; +8-+9
 VICX_L_SCROLLY  = 10            ; +10-+11
 VICX_L_STRIDE   = 12            ; +12-+13 bitmap bytes per line, bits 0-10 (0-1024; 0 repeats a line)
-VICX_L_PALBANK  = 14            ; +14 palette bank for 4-bit bitmaps (bits 0-3); 2-bit bitmaps (v2, X2): bits 4-5 the group of four in the bank; text (X3): the foreground bank; 1-bit (X3): the foreground entry
-VICX_L_TEXTBG   = 15            ; +15 v2 (X3) text and 1-bit: background entry (0 transparent unless OPAQUE0)
-VICX_L_ATTRBASE = 16            ; +16-+18 v2 (X3) text: attribute base in VRAM, a byte per cell
-VICX_L_CURSX    = 19            ; +19 v2 (X3) text: cursor column
-VICX_L_CURSY    = 20            ; +20 v2 (X3) text: cursor row; 255 = no cursor
-VICX_L_CURSLN   = 21            ; +21 v2 (X3) text: bits 0-2 first line, 3-5 last line, bit 6 blink
-VICX_L_BLINK    = 22            ; +22 v2 (X3) text: blink period in frames (0 holds the phase)
+VICX_L_PALBANK  = 14            ; +14 palette bank for 4-bit bitmaps (bits 0-3); 2-bit bitmaps (v3, X2): bits 4-5 the group of four in the bank; text (X3): the foreground bank; 1-bit (X3): the foreground entry
+VICX_L_TEXTBG   = 15            ; +15 v3 (X3) text and 1-bit: background entry (0 transparent unless OPAQUE0)
+VICX_L_ATTRBASE = 16            ; +16-+18 v3 (X3) text: attribute base in VRAM, a byte per cell
+VICX_L_CURSX    = 19            ; +19 v3 (X3) text: cursor column
+VICX_L_CURSY    = 20            ; +20 v3 (X3) text: cursor row; 255 = no cursor
+VICX_L_CURSLN   = 21            ; +21 v3 (X3) text: bits 0-2 first line, 3-5 last line, bit 6 blink
+VICX_L_BLINK    = 22            ; +22 v3 (X3) text: blink period in frames (0 holds the phase)
 
 VICX_LMODE_TILE4   = $00        ; bits 0-1: mode
 VICX_LMODE_TILE8   = $01
@@ -173,15 +173,15 @@ VICX_LMODE_BITMAP4 = $02
 VICX_LMODE_BITMAP8 = $03
 VICX_LMODE_TILE16  = $04        ; 16x16 tiles
 VICX_LMODE_DOUBLE  = $08        ; double-width pixels (160 across)
-VICX_LMODE_OPAQUE0 = $10        ; v2 (X4): colour 0 drawn, not transparent
-VICX_LMODE_EXT     = $60        ; v2: bits 5-6 extended mode; 00 the mode in bits 0-1 (v1)
-VICX_LMODE_BITMAP2 = $20        ; v2 (X2): 2-bit bitmap, four pixels a byte, left in bits 7-6; bits 0-2 ignored, write 0
-VICX_LMODE_TEXT    = $40        ; v2 (X3): text layer, 8x8 cells; bits 0-2 ignored, write 0
-VICX_LMODE_BITMAP1 = $60        ; v2 (X3): 1-bit bitmap, eight pixels a byte, left in bit 7; bits 0-2 ignored, write 0
-VICX_LMODE_TEXTSWAP = $01       ; v2 (X3) text: the two character sets swapped (decided 2026-11-30)
-VICX_LMODE_HIRES   = $80        ; v2 (X1): 640 across, two pixels per C64 pixel; 4-bit bitmaps, 4-bit 16x16 tiles and the extended modes (8-bit and 8x8 tiles: reserved)
+VICX_LMODE_OPAQUE0 = $10        ; v3 (X4): colour 0 drawn, not transparent
+VICX_LMODE_EXT     = $60        ; v3: bits 5-6 extended mode; 00 the mode in bits 0-1 (v1)
+VICX_LMODE_BITMAP2 = $20        ; v3 (X2): 2-bit bitmap, four pixels a byte, left in bits 7-6; bits 0-2 ignored, write 0
+VICX_LMODE_TEXT    = $40        ; v3 (X3): text layer, 8x8 cells; bits 0-2 ignored, write 0
+VICX_LMODE_BITMAP1 = $60        ; v3 (X3): 1-bit bitmap, eight pixels a byte, left in bit 7; bits 0-2 ignored, write 0
+VICX_LMODE_TEXTSWAP = $01       ; v3 (X3) text: the two character sets swapped (decided 2026-11-30)
+VICX_LMODE_HIRES   = $80        ; v3 (X1): 640 across, two pixels per C64 pixel; 4-bit bitmaps, 4-bit 16x16 tiles and the extended modes (8-bit and 8x8 tiles: reserved)
 
-; Text attribute byte (v2, X3), as in Kawari's text mode
+; Text attribute byte (v3, X3), as in Kawari's text mode
 VICX_ATTR_BLINK   = $10         ; bits 0-3: foreground colour in the +14 bank
 VICX_ATTR_ULINE   = $20         ; underline (line 7 of the cell)
 VICX_ATTR_REVERSE = $40
@@ -250,9 +250,9 @@ VICX_D_FILL     = 18
 VICX_D_TRANS    = 19
 VICX_D_NEXT     = 20            ; next descriptor 0-3, or VICX_DMA_NONE
 ; +28-+30 are per operation: the pixel blitter's (7, 8) or the scaled copy's (6)
-VICX_D_PIXMODE  = 28            ; v2 (X5) PIXCOPY/PIXFILL: depth, raster operation, skip
-VICX_D_SPIX     = 29            ; v2 (X5) source: first pixel inside the first byte
-VICX_D_DPIX     = 30            ; v2 (X5) destination: first pixel inside the first byte
+VICX_D_PIXMODE  = 28            ; v3 (X5) PIXCOPY/PIXFILL: depth, raster operation, skip
+VICX_D_SPIX     = 29            ; v3 (X5) source: first pixel inside the first byte
+VICX_D_DPIX     = 30            ; v3 (X5) destination: first pixel inside the first byte
 VICX_D_YFRAC    = 28            ; scaled copy: first source row's fraction (256ths)
 VICX_D_XFRAC    = 29            ; scaled copy: first source byte's fraction (256ths)
 
@@ -264,7 +264,7 @@ VICX_DMA_EXPAND_MASKED = 4
 VICX_DMA_REMAP    = 5             ; optional: CAP_BLIT bit 1 (table at +21-+23)
 VICX_DMA_SCALED   = 6             ; optional: CAP_BLIT bit 2 (8.8 steps at +24-+27;
                                   ; start fractions at +28, +29 with bit 6)
-VICX_DMA_PIXCOPY  = 7             ; v2 (X5): CAP_BLIT bit 5; VRAM only, +28-+30
+VICX_DMA_PIXCOPY  = 7             ; v3 (X5): CAP_BLIT bit 5; VRAM only, +28-+30
 VICX_DMA_PIXFILL  = 8
 VICX_PIX_1BIT     = $00         ; +28 bits 0-1: depth; the leftmost pixel in the high bits
 VICX_PIX_2BIT     = $01
@@ -294,7 +294,7 @@ VICX_BLIT_REMAP   = $02
 VICX_BLIT_SCALED  = $04
 VICX_BLIT_DIRECTION = $08
 VICX_BLIT_LIST    = $10
-VICX_BLIT_PIXEL   = $20         ; v2 (X5): PIXCOPY and PIXFILL
+VICX_BLIT_PIXEL   = $20         ; v3 (X5): PIXCOPY and PIXFILL
 VICX_BLIT_FRACTION = $40        ; scaled copy start fractions (+28, +29)
 VICX_BLIT_FAULT   = $80         ; the fault bit (IRQ_STAT bit 3) and protected lists
 
@@ -323,7 +323,7 @@ VICX_S_GROUP    = $10           ; multiply by the 4-bit group mask
 VICX_S_8BIT     = $10           ; in VICX_S_ATTR
 VICX_S_DOUBLE   = $20
 
-; --- Kawari front-end (v2, CAP_FEAT bit 6; notes/v2-plan.md section 8) ---
+; --- Kawari front-end (v3, CAP_FEAT bit 6; notes/v3-plan.md section 8) ---
 ; VIC-II Kawari's registers, at $D02F-$D03F only while the front-end is
 ; unlocked ("VIC2" at $D03F).  Names as in Kawari's REGISTERS.md.
 KW_OP1_HI       = $D02F         ; maths operand 1 high / result bits 31-24

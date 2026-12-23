@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; k06_kawari_dma - Kawari's DMA on the VIC-X engine (notes/v2-plan.md
+; k06_kawari_dma - Kawari's DMA on the VIC-X engine (notes/v3-plan.md
 ; section 8.5): fill (value from $D03C), copy forwards and backwards
 ; (port B's address to port A's, overlapping), C64 RAM to VMEM and back in
 ; CIA2's VIC bank (the address's bits 14-15 ignored), the IDX registers

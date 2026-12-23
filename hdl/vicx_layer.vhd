@@ -19,10 +19,10 @@
 -- palette index and whether it is opaque, q_late that its word was not
 -- there yet.  Follows layer_line in the VICE fork (src/vicx/vicx.c).
 --
--- v2 opaque colour 0 (X4, HAS_OPQ, mode bit 4): every pixel the layer
+-- v3 opaque colour 0 (X4, HAS_OPQ, mode bit 4): every pixel the layer
 -- shows is opaque; a 4-bit colour 0 is its bank's entry 0.
 --
--- v2 hires (X1, HAS_HIRES, mode bit 7): x counts half C64 pixels (window
+-- v3 hires (X1, HAS_HIRES, mode bit 7): x counts half C64 pixels (window
 -- pixel * 2 + the half), and a hires layer has a pixel for each, so a
 -- line has up to 768 of them; a lores layer shows the same pixel for both
 -- halves.  Hires is for 4-bit bitmaps, 4-bit 16x16 tiles and the extended
@@ -31,7 +31,7 @@
 -- a VRAM block per tile, more than external VRAM gives in time).  The line
 -- buffer is 128 words with hires, 64 without.
 --
--- Mode bits 5-6 select the v2 extended modes; a layer in an extended mode
+-- Mode bits 5-6 select the v3 extended modes; a layer in an extended mode
 -- this build does not have draws nothing.  01 is the 2-bit bitmap (X2,
 -- HAS_BMP2): four pixels a byte, the left one in bits 7-6, pixel p entry
 -- bank * 16 + group * 4 + p (group: bits 4-5 of +14); a block is 32
@@ -46,7 +46,7 @@
 -- the start of every frame (frame_start) from the tile base if the layer
 -- is in text mode then, while the layer has no line to fetch.  The blink
 -- phase moves on at frame_start (+22).  Mode bit 0 swaps the two character
--- sets (v2-plan.md 8.6): cells without attribute bit 7 take tile base + 2 KB,
+-- sets (v3-plan.md 8.6): cells without attribute bit 7 take tile base + 2 KB,
 -- cells with it the tile base (the Kawari front-end's case bit, $D018 bit
 -- 1).  Follows text_frame and layer_line in the VICE fork.
 
@@ -58,10 +58,10 @@ entity vicx_layer is
     generic (
         HAS_TILES : boolean := true;
         HAS_BMP   : boolean := true;
-        HAS_OPQ   : boolean := false;     -- v2 (X4): opaque colour 0
-        HAS_HIRES : boolean := false;     -- v2 (X1): hires layers
-        HAS_BMP2  : boolean := false;     -- v2 (X2): 2-bit bitmaps
-        HAS_TEXT  : boolean := false      -- v2 (X3): text layers, 1-bit bitmaps
+        HAS_OPQ   : boolean := false;     -- v3 (X4): opaque colour 0
+        HAS_HIRES : boolean := false;     -- v3 (X1): hires layers
+        HAS_BMP2  : boolean := false;     -- v3 (X2): 2-bit bitmaps
+        HAS_TEXT  : boolean := false      -- v3 (X3): text layers, 1-bit bitmaps
     );
     port (
         clk        : in  std_logic;
@@ -117,12 +117,12 @@ architecture rtl of vicx_layer is
     signal l_m8      : std_logic := '0';
     signal l_big     : std_logic := '0';   -- 16x16 tiles
     signal l_dw      : std_logic := '0';
-    signal l_hr      : std_logic := '0';   -- v2 (X1): hires
+    signal l_hr      : std_logic := '0';   -- v3 (X1): hires
     signal l_bank    : std_logic_vector(3 downto 0) := (others => '0');
-    signal l_b2      : std_logic := '0';   -- v2 (X2): 2-bit bitmap
+    signal l_b2      : std_logic := '0';   -- v3 (X2): 2-bit bitmap
     signal l_grp     : std_logic_vector(1 downto 0) := (others => '0');   -- its group
-    signal l_opq     : std_logic := '0';   -- v2 (X4): colour 0 is opaque
-    signal l_b1      : std_logic := '0';   -- v2 (X3): 1-bit bitmap
+    signal l_opq     : std_logic := '0';   -- v3 (X4): colour 0 is opaque
+    signal l_b1      : std_logic := '0';   -- v3 (X3): 1-bit bitmap
     signal l_fg      : std_logic_vector(7 downto 0) := (others => '0');   -- its colours,
     signal l_bg      : std_logic_vector(7 downto 0) := (others => '0');   -- and text's background
     signal l_off     : unsigned(5 downto 0) := (others => '0');    -- display offset

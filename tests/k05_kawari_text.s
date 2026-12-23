@@ -2,7 +2,7 @@
 ; Copyright (C) 2026 Michael Hartman
 ;
 ; k05_kawari_text - Kawari's 80x25 text mode on a hires text layer
-; (notes/v2-plan.md sections 8.4 and 8.6), set up as Kawari's 80-column
+; (notes/v3-plan.md sections 8.4 and 8.6), set up as Kawari's 80-column
 ; driver does (VIDEO_MODE1 16, VIDEO_MODE2 $32: characters at $0000,
 ; matrix $1000, attributes $1800).  Character 1's first line is $80 in the
 ; first set and $FF in the second (+2 KB).  Cell 0 shows character 1 with

@@ -2,8 +2,8 @@
 ; Copyright (C) 2026 Michael Hartman
 ;
 ; t36_caps2 - v2 capability reporting: CAP_FEAT bit 7, CAP_FEAT2, STATUS2,
-; the v2 registers' reset values, read-only registers, the registers still
-; reserved, and the v2 addresses while locked.
+; the v2 and v3 registers' reset values, read-only registers, the registers still
+; reserved, and the v2 and v3 addresses while locked.
 ;
 ; Values in the VICE model: CAP_FEAT2 $FF (X1 hires layers, X2 2-bit bitmaps, X3 text
 ; layers, X4 opaque colour 0, X5 pixel blitter, X6 maths unit, X7 port offsets and X8

@@ -15,7 +15,7 @@
 -- With DMA as well, a VRAM-to-VRAM copy of 128 KB onto itself (the contents
 -- stay the same) runs through every checked frame, so the layer's fetch
 -- competes with the DMA engine for the slots.
--- With OPQ the block has v2 opaque colour 0 (X4); two frames set layer mode
+-- With OPQ the block has v3 opaque colour 0 (X4); two frames set layer mode
 -- bit 4, which a build without it must ignore.  With HIRES it has hires
 -- layers (X1): every pixel is checked in both halves (the second two
 -- clocks after the first), and three frames set mode bit 7.  With BMP2 it
@@ -41,10 +41,10 @@ entity tb_vicx_step2 is
         DMA  : boolean := false;    -- the DMA engine copies VRAM onto itself
                                     -- all through each checked frame (EXT only)
         WX   : natural := 120;      -- first window pixel in the line
-        OPQ  : boolean := false;    -- v2 opaque colour 0 (X4, CAP_FEAT2 bit 3)
-        HIRES : boolean := false;   -- v2 hires layers (X1, CAP_FEAT2 bit 0)
-        BMP2 : boolean := false;    -- v2 2-bit bitmaps (X2, CAP_FEAT2 bit 1)
-        TEXT : boolean := false;    -- v2 text layers, 1-bit bitmaps (X3, CAP_FEAT2 bit 2)
+        OPQ  : boolean := false;    -- v3 opaque colour 0 (X4, CAP_FEAT2 bit 3)
+        HIRES : boolean := false;   -- v3 hires layers (X1, CAP_FEAT2 bit 0)
+        BMP2 : boolean := false;    -- v3 2-bit bitmaps (X2, CAP_FEAT2 bit 1)
+        TEXT : boolean := false;    -- v3 text layers, 1-bit bitmaps (X3, CAP_FEAT2 bit 2)
         KW   : boolean := false     -- the Kawari front-end too (CAP_FEAT bit 6, with X7), locked
     );
 end entity;
@@ -329,7 +329,7 @@ begin
             end if;
         end if;
         exp_ok := false;
-        -- the second half of the pixel (v2, X1): taken two clocks later
+        -- the second half of the pixel (v3, X1): taken two clocks later
         if c2 > 0 then
             c2 := c2 - 1;
             if c2 = 0 and checking then
@@ -381,12 +381,12 @@ begin
                 vexp := stock_of(idx);
             end if;
             exp_lay := false;
-            -- v2 hires (X1): with mode bit 7 a 4-bit layer has a pixel per
+            -- v3 hires (X1): with mode bit 7 a 4-bit layer has a pixel per
             -- half; with an 8-bit mode it draws nothing (reserved)
             hr := HIRES and st(0)(7) = '1';
             for h in 0 to 1 loop
             expv(h) := vexp;
-            -- v2 extended modes (mode bits 5-6): 01 the 2-bit bitmap with
+            -- v3 extended modes (mode bits 5-6): 01 the 2-bit bitmap with
             -- BMP2 (X2, bits 0-2 ignored); the others not built, nothing shown
             b2 := BMP2 and st(0)(6 downto 5) = "01";
             t3 := TEXT and st(0)(6 downto 5) = "10";
@@ -416,7 +416,7 @@ begin
                     o   := cr * stride + cc;
                     ch  := ref_vram((base + o) mod 131072);
                     at  := ref_vram((ab + o) mod 131072);
-                    -- (mode bit 0 swaps the two sets, v2-plan.md 8.6)
+                    -- (mode bit 0 swaps the two sets, v3-plan.md 8.6)
                     g   := font(to_integer(unsigned(at(7 downto 7) xor st(0)(0 downto 0))) * 2048 +
                                 to_integer(unsigned(ch)) * 8 + ly mod 8);
                     if at(5) = '1' and ly mod 8 = 7 then g := x"FF"; end if;
@@ -716,7 +716,7 @@ begin
             report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(FEAT or x"80") severity error;
             errors := errors + 1;
         end if;
-        -- v2: CAP_FEAT2 has X4 only in the OPQ build
+        -- v3: CAP_FEAT2 has X4 only in the OPQ build
         rd(16#D05C#, v);
         if v /= FEAT2 then
             report "FAIL: CAP_FEAT2 $" & hex(v) & ", want $" & hex(FEAT2) severity error;
@@ -786,13 +786,13 @@ begin
         set_layer(16#0A#, 16#1E001#, 16#FFFF#, 16#FA#);
         frame_check("4-bit double width bank 10, stride $7FF");
 
-        -- mode bit 4: opaque colour 0 (v2, X4) with OPQ, ignored without
+        -- mode bit 4: opaque colour 0 (v3, X4) with OPQ, ignored without
         set_layer(16#13#, 16#00123#, 320, 0);
         frame_check("8-bit, mode bit 4");
         set_layer(16#12#, 16#0FFFD#, 160, 5);
         frame_check("4-bit bank 5, mode bit 4");
 
-        -- mode bit 7: hires (v2, X1) with HIRES, ignored without
+        -- mode bit 7: hires (v3, X1) with HIRES, ignored without
         set_layer(16#82#, 16#0FFFD#, 320, 5);
         frame_check("4-bit hires bank 5, stride 320");
         set_layer(16#8A#, 16#1E001#, 16#FFFF#, 16#FA#);
@@ -800,7 +800,7 @@ begin
         set_layer(16#83#, 16#00123#, 320, 0);
         frame_check("8-bit hires: reserved, nothing with HIRES");
 
-        -- mode bits 5-6: v2 extended modes.  01, the 2-bit bitmap (X2),
+        -- mode bits 5-6: v3 extended modes.  01, the 2-bit bitmap (X2),
         -- with BMP2 (bits 0-2 ignored), nothing without; 10 and 11 (X3)
         -- not built, so nothing
         set_layer(16#23#, 16#00123#, 320, 0);

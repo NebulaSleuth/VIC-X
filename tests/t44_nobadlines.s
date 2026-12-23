@@ -2,7 +2,7 @@
 ; Copyright (C) 2026 Michael Hartman
 ;
 ; t44_nobadlines - v2 no badlines (X8): CTRL bit 5 stops the VIC-II's
-; badlines and hides its graphics (v2-plan.md section 1.6).
+; badlines and hides its graphics (v3-plan.md section 1.6).
 ;
 ; CPU time: a loop counts its passes from raster line $40 to line $58, which
 ; holds three badlines ($43, $4B, $53 with YSCROLL 3).  With bit 5 set the

@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; t42_text - v2 text layers and 1-bit bitmaps (X3): layer mode bits 5-6 =
+; t42_text - v3 text layers and 1-bit bitmaps (X3): layer mode bits 5-6 =
 ; 10 make a text layer of 8x8 cells, 11 a 1-bit bitmap.
 ;
 ; Layer 0 is a hires text layer, stride 80 (80 columns), over layer 1's

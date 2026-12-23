@@ -39,10 +39,10 @@ entity vicx_layers is
     generic (
         HAS_TILES : boolean := true;
         HAS_BMP   : boolean := true;
-        HAS_OPQ   : boolean := false;     -- v2 (X4): opaque colour 0
-        HAS_HIRES : boolean := false;     -- v2 (X1): hires layers
-        HAS_BMP2  : boolean := false;     -- v2 (X2): 2-bit bitmaps
-        HAS_TEXT  : boolean := false      -- v2 (X3): text layers, 1-bit bitmaps
+        HAS_OPQ   : boolean := false;     -- v3 (X4): opaque colour 0
+        HAS_HIRES : boolean := false;     -- v3 (X1): hires layers
+        HAS_BMP2  : boolean := false;     -- v3 (X2): 2-bit bitmaps
+        HAS_TEXT  : boolean := false      -- v3 (X3): text layers, 1-bit bitmaps
     );
     port (
         clk         : in  std_logic;
@@ -138,12 +138,12 @@ architecture rtl of vicx_layers is
     signal l_m8      : bit2 := "00";
     signal l_big     : bit2 := "00";       -- 16x16 tiles
     signal l_dw      : bit2 := "00";
-    signal l_hr      : bit2 := "00";       -- v2 (X1): hires
+    signal l_hr      : bit2 := "00";       -- v3 (X1): hires
     signal l_bank    : v4_a := (others => (others => '0'));
-    signal l_b2      : bit2 := "00";       -- v2 (X2): 2-bit bitmap
+    signal l_b2      : bit2 := "00";       -- v3 (X2): 2-bit bitmap
     signal l_grp     : v2_a := (others => (others => '0'));   -- its group
-    signal l_opq     : bit2 := "00";       -- v2 (X4): colour 0 is opaque
-    signal l_b1      : bit2 := "00";       -- v2 (X3): 1-bit bitmap
+    signal l_opq     : bit2 := "00";       -- v3 (X4): colour 0 is opaque
+    signal l_b1      : bit2 := "00";       -- v3 (X3): 1-bit bitmap
     signal l_fg      : v8_a := (others => (others => '0'));   -- its colours,
     signal l_bg      : v8_a := (others => (others => '0'));   -- and text's background
     signal l_off     : u6_a := (others => (others => '0'));   -- display offset

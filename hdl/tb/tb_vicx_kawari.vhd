@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Copyright (C) 2026 Michael Hartman
 --
--- Testbench for VIC-X v2 step 10: the Kawari front-end (CAP_FEAT bit 6,
--- notes/v2-plan.md section 8), with external VRAM and C64 RAM behind a
+-- Testbench for VIC-X v3 step 10: the Kawari front-end (CAP_FEAT bit 6,
+-- notes/v3-plan.md section 8), with external VRAM and C64 RAM behind a
 -- model of the SDRAM controller's VIC-X port and PAL video lines as in
 -- tb_vicx_step2.  Follows the VICE fork (kw_* in src/vicx/vicx.c) and the
 -- conformance tests k01-k07, whose values it reuses:
@@ -1103,7 +1103,7 @@ begin
             fail(integer'image(lates) & " layer pixels late");
         end if;
         if errors = 0 then
-            report "PASS: VIC-X v2 Kawari front-end" severity note;
+            report "PASS: VIC-X v3 Kawari front-end" severity note;
         else
             report integer'image(errors) & " failure(s)" severity note;
         end if;

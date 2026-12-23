@@ -5,7 +5,7 @@
 Kawari's software is built from the vicii-kawari repository's disks/
 folder (default ../vicii-kawari next to this repository, or VICX_KAWARI),
 never in that repository: objects and programs go to tests/build/kawari/.
-See notes/v2-plan.md section 8.8.
+See notes/v3-plan.md section 8.8.
 
 Self-checking tests (cc65): regtest, mathtest, copyfill and dma, run by
 tests/kawari/kmain.c in place of Kawari's menu; a run passes when no test

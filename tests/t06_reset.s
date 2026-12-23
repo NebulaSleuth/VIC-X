@@ -2,7 +2,7 @@
 ; Copyright (C) 2026 Michael Hartman
 ;
 ; t06_reset - a machine reset locks VIC-X and restores its defaults
-; (CTRL, ports, palette entries 0-15, and the v2 port offsets and maths
+; (CTRL, ports, palette entries 0-15, and the v3 port offsets and v2 maths
 ; unit).
 ;
 ; Phase 1 unlocks VIC-X, saves the stock palette, changes CTRL, a port and
@@ -70,7 +70,7 @@ main:
         ; and a byte of VRAM, which survives the reset like RAM
         lda #$5C
         sta VICX_P0_DATA
-        ; v2: port offsets, and the maths unit left after a divide by zero
+        ; v3 and v2: port offsets, and the maths unit left after a divide by zero
         lda #$11
         sta VICX_P0_OFS
         lda #$22
@@ -142,7 +142,7 @@ phase2:
         VICX_P0_SET $12345, VICX_STEP_0
         EXPECT VICX_P0_DATA, $5C, 15
 
-        ; v2: offsets, operands, result and flag are all 0 again
+        ; v3: offsets, operands, result and flag are all 0 again
         EXPECT VICX_P0_OFS,  $00, 17
         EXPECT VICX_P1_OFS,  $00, 18
         EXPECT VICX_MATH_AL, $00, 19

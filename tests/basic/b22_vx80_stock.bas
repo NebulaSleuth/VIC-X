@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Michael Hartman
 #
-# VX80 without VIC-X: it installs, says it needs VIC-X v2, and stays at 40
+# VX80 without VIC-X: it installs, says it needs VIC-X v3, and stays at 40
 # columns; PRINT and SYS 36864 (80 columns) leave the KERNAL's screen
 # working.
 #

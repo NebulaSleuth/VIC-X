@@ -1,12 +1,25 @@
-# VIC-X v2: plan and register allocations
+# VIC-X v3: plan and register allocations
+
+**Naming, 2026-12-22.** Until that day this plan was called v2 and covered
+everything below. Two of its features, the maths unit (X6) and the
+no-badlines bit (X8), were then released as VIC-X v2.0 together with what
+they need: VERSION `$02`, CAP_FEAT bit 7, CAP_FEAT2 and STATUS2
+([v2.md](v2.md)). The rest is v3: hires layers (X1), 2-bit bitmaps (X2),
+text layers (X3), opaque colour 0 (X4), the pixel blitter (X5), port
+offsets (X7) and the Kawari front-end. The register map is unchanged by
+the split, the HDL and the VICE model hold all of it, and a build chooses
+its features with CAP_FEAT2 and CAP_FEAT bit 6. Where this text says v3 it
+may be describing work done under the old name. A v3 release will read
+VERSION `$03`.
 
 Draft 2, 2026-11-25. Register map approved 2026-11-25; steps 1-4 are in
-VICE and the HDL, steps 5-6 (X1) too (section 5); the X1 design is in section 6. Branches: `v2` here (spec notes, tests, the HDL in
-`hdl/`), `vicx-v2` in `vice-vicx` (the emulator) and `vicx-v2` in
+VICE and the HDL, steps 5-6 (X1) too (section 5); the X1 design is in section 6. Branches: `v3` here (spec notes, tests, the HDL in
+`hdl/`), `vicx-v3` in `vice-vicx` (the emulator) and `vicx-v3` in
 `C64X_MiSTer` (the core's integration; the VIC-X HDL itself comes from
-`../VIC-X/hdl`). All three start from the published v1.
+`../VIC-X/hdl`). All three start from the published v1 and were named
+`v2` and `vicx-v2` until 2026-12-22.
 
-v2 adds the optional features X1-X8 from
+The plan adds the optional features X1-X8 from
 [basic-extension.md](basic-extension.md) section 12.3, a BASIC install by
 the host (section 1.4, in place of basic-extension.md's install from XRAM
 in section 11), and later the Kawari front-end (section 12.4). Every addition has a capability bit, so v1 programs and
@@ -21,11 +34,12 @@ use these addresses, they are hard to change.
 ### 1.1 Direct registers
 
 Today `$D05C-$D06E` are reserved and read `$FF` (spec, "Direct registers";
-`tests/t04_id_caps.s` checks this). v2 takes 15 of those 19 bytes.
+`tests/t04_id_caps.s` checks this). The plan takes 15 of those 19 bytes
+(v2.0: CAP_FEAT2, the maths registers and STATUS2, 11 of them).
 
 | Address | Name | R/W | Meaning |
 |---------|------|-----|---------|
-| `$D05C` | CAP_FEAT2 | R | v2 feature bits: 0 hires layers (X1), 1 2-bit bitmap (X2), 2 text layer (X3), 3 opaque colour 0 (X4), 4 pixel blitter (X5), 5 maths unit (X6), 6 port offsets (X7), 7 no-badlines bit (X8) |
+| `$D05C` | CAP_FEAT2 | R | Feature bits (v2: 5 and 7; v3: the rest): 0 hires layers (X1), 1 2-bit bitmap (X2), 2 text layer (X3), 3 opaque colour 0 (X4), 4 pixel blitter (X5), 5 maths unit (X6), 6 port offsets (X7), 7 no-badlines bit (X8) |
 | `$D05D` | P0_OFS | R/W | Port 0 offset, 0-255 (X7) |
 | `$D05E` | P0_ODATA | R/W | Read or write at port 0's address + P0_OFS. Neither the address nor the offset moves |
 | `$D05F` | P1_OFS | R/W | Port 1 offset (X7) |
@@ -56,14 +70,15 @@ Notes:
   a multiply and 18 for a divide, well under one 6510 cycle at 32 MHz.
   Programs should still test bit 7 before reading MATH_R.
 - Px_OFS and the maths registers are cleared by a reset, not by a relock.
-- A build without a v2 feature reads `$FF` at that feature's registers, as
-  reserved registers do. CAP_FEAT2 and STATUS2 exist in every v2 build.
+- A build without a feature reads `$FF` at that feature's registers, as
+  reserved registers do. CAP_FEAT2 and STATUS2 exist in every build from
+  v2 on.
 
 ### 1.2 Existing registers, new bits
 
 | Register | Bit | Meaning |
 |----------|-----|---------|
-| VERSION `$D042` | | `$02` for the v2 spec (major 0, minor 2, as v1 is `$01` for 0.1) |
+| VERSION `$D042` | | `$02` for v2 (spec 0.2: major 0, minor 2, as v1 is `$01` for 0.1). A v3 release will read `$03` |
 | CAP_FEAT `$D047` | 5 | Reserved, reads 0 (was "BASIC image present in XRAM", dropped 2026-11-28, section 1.4) |
 | CAP_FEAT `$D047` | 6 | Kawari front-end present |
 | CAP_FEAT `$D047` | 7 | CAP_FEAT2 is valid. v1 builds read 0 here, so programs check this bit before reading `$D05C`, which reads `$FF` on v1 |
@@ -312,7 +327,7 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 
 ## 5. Progress
 
-| Step | VICE (`vicx-v2`) | HDL (`v2`, `hdl/`) | MiSTer (`vicx-v2`) |
+| Step | VICE (`vicx-v3`) | HDL (`v3`, `hdl/`) | MiSTer (`vicx-v3`) |
 |------|------------------|--------------------|--------------------|
 | 1 caps | done; t04 updated, t36 | done; tb_vicx_step1 updated, tb_vicx_v2 | `CAP_FEAT2 => x"60"`; built, t36-t38 pass on hardware |
 | 2 X7 | done; t37 | done: each port has a second block copy for address + offset (only in builds with X7); tb_vicx_dma runs with offsets on | as above |
@@ -325,14 +340,14 @@ The stock-compatibility suite (`tests/stock-compat.py`) runs at every step.
 | 9 X5 | done; t43, t04 and t36 updated (CAP_FEAT2 $7F, CAP_BLIT $3F) | done: the DMA byte loop steps x in pixels for PIXCOPY/PIXFILL, a second 8-byte cache holds the destination block, descriptors and list entries load bytes 0-30 (HAS_PIX); tb_vicx_dma checks every depth and operation, overlap, mirror, backwards, the wrap, lists and a copy with a layer on, with and without X5 | CAP_FEAT2 `$7F`; fits (90% ALMs, 486 RAM blocks), timing met (0.079 ns HDMI, 0.883 ns clk64, 3.032 ns clk_sys); t43 passes on the MiSTer |
 | 10 X8 | done; t44 new, t04 and t36 updated (CAP_FEAT2 $FF) | done: CTRL bit 5 latched per line and out to the VIC-II as `vic_nobadl` (HAS_NOBADL); tb_vicx_v2 checks the readback, the per-line latch, the lock and reset, with and without X8 | CAP_FEAT2 `$FF`; the VIC-II gates its badline and draws its graphics as `$D021` background; fits (90% ALMs, 486 RAM blocks), timing met with seed 1 (0.383 ns HDMI, 0.990 ns clk64, 3.713 ns clk_sys; seeds 7 and 8 miss HDMI in `ascal` by 0.1 ns); t44, t04, t36 pass on the MiSTer |
 | 11 Kawari | done; k01-k07 new, t04 and t36 updated (CAP_FEAT $DF); `tests/run-kawari.py` runs Kawari's regtest, mathtest (2 expected failures from its own 16-bit constants), copyfill and dma, and checks pixels of its 80-column driver and four demos; the text swap bit added to X3 | done: the front-end in `vicx` (HAS_KAWARI, needs X7): decode, 256-byte overlay, one waiting operation, layer 0 set up on hires lines, `vic_hidegfx` split from `vic_nobadl`; tb_vicx_kawari follows k01-k07, the other testbenches run with it built but locked | CAP_FEAT `$5F`; `$D019/$D01A` bit 4 merged in the core, VIC-II `hidegfx` input; fits (92% ALMs, 487 RAM blocks), timing met (0.358 ns HDMI, 0.589 ns clk64, 2.445 ns clk_sys); k01-k07 pass on the MiSTer (k04 by its pixels), and t01, t03-t05, t07, t08, t29, t36-t44 still do |
-| v1 port: scaled-copy start fractions | done in `vicx-v2` (c531e72f6); t45_fraction new (v1's t36_fraction), t04 allows bit 6 (CAP_BLIT $7F); the headless build the tests use predates it and skips t45 | done (73dc5ea): +28/+29 for operation 6 beside the pixel blitter's +28-+30, CAP_BLIT bit 6, descriptors read to +29 or +30; tb_vicx_dma with and without bit 6, with and without X5, and a must-fail run | built 2026-12-12 (f13b55d): `CAP_BLIT => x"5F"`, seed 2, timing met (+0.526 ns), 92% ALMs, 488 RAM blocks; a run of t04, t34, t35, t43 and t45 on the board is not noted |
-| v1 port: DMA fault bit, protected lists, `port_rdy` and `dma_pend` (merge of `main`, 2026-12-21) | not yet: `vicx-v2` lacks the `dma-fault` branch and the review fixes of `vicx-turbo`; t46_dma_fault new (v1's t37_dma_fault) and passes with nothing checked, t04's check 22 now compares CAP_BLIT bit 5 with CAP_FEAT2 bit 4 (no CAP_BLIT bit is reserved); 69 of 70 runs pass on the headless build, u04's check 16 fails there as it does on any build before 2026-12-19 | done: CAP_BLIT bit 7 (HAS_FAULT) beside the pixel blitter, a protected list checked at the last descriptor byte the build reads (`DSC_LAST`); `port_rdy` stays two bits, each covering a port's copy at its address and the one at address + offset, so a turbo core holds reads of `$D05E`/`$D060` and of the Kawari front-end's VRAM data the same way; `dma_pend`; tb_vicx_dma with and without bit 7 and with X5, tb_vicx_v2 with `PWAIT` (a must-fail run without it); all 59 runs of `run_sim.sh` pass | not yet: `CAP_BLIT => x"5F"` in `vicx-v2`, it needs `x"DF"`; `port_rdy` and `dma_pend` are not wired (the fast CPU is on the v1 `turbo` branch) |
+| v1 port: scaled-copy start fractions | done in `vicx-v3` (c531e72f6); t45_fraction new (v1's t36_fraction), t04 allows bit 6 (CAP_BLIT $7F); the headless build the tests use predates it and skips t45 | done (73dc5ea): +28/+29 for operation 6 beside the pixel blitter's +28-+30, CAP_BLIT bit 6, descriptors read to +29 or +30; tb_vicx_dma with and without bit 6, with and without X5, and a must-fail run | built 2026-12-12 (f13b55d): `CAP_BLIT => x"5F"`, seed 2, timing met (+0.526 ns), 92% ALMs, 488 RAM blocks; a run of t04, t34, t35, t43 and t45 on the board is not noted |
+| v1 port: DMA fault bit, protected lists, `port_rdy` and `dma_pend` (merge of `main`, 2026-12-21) | not yet: `vicx-v3` lacks the `dma-fault` branch and the review fixes of `vicx-turbo`; t46_dma_fault new (v1's t37_dma_fault) and passes with nothing checked, t04's check 22 now compares CAP_BLIT bit 5 with CAP_FEAT2 bit 4 (no CAP_BLIT bit is reserved); 69 of 70 runs pass on the headless build, u04's check 16 fails there as it does on any build before 2026-12-19 | done: CAP_BLIT bit 7 (HAS_FAULT) beside the pixel blitter, a protected list checked at the last descriptor byte the build reads (`DSC_LAST`); `port_rdy` stays two bits, each covering a port's copy at its address and the one at address + offset, so a turbo core holds reads of `$D05E`/`$D060` and of the Kawari front-end's VRAM data the same way; `dma_pend`; tb_vicx_dma with and without bit 7 and with X5, tb_vicx_v2 with `PWAIT` (a must-fail run without it); all 59 runs of `run_sim.sh` pass | not yet: `CAP_BLIT => x"5F"` in `vicx-v3`, it needs `x"DF"`; `port_rdy` and `dma_pend` are not wired (the fast CPU is on the v1 `turbo` branch) |
 | VX80 | done (software): `vx80/`, b20-b22 in `tests/run-basic.py` (`# PRG: vx80`); VIC-X BASIC's `VTEXT 80`/`VTEXT 40` (token $EA, b23-b24); C= F1 and RUN/STOP-RESTORE entered at KEYLOG and $FE66 (b25); Kawari's 80-column driver showed lost fills on the MiSTer, fixed by holding the CPU and keeping IDX bytes written during an operation (section 8.5), in VICE too (it ends the running operation instead of holding) | the CPU hold (`kw_hold` into `cpu_halt`); tb_vicx_kawari checks three fills back to back; IDX bytes written during an operation kept at its end (`kw_iw`), checked too | CPU hold and IDX rule built with SEED 2 (92% ALMs, 488 RAM blocks; 0.443 ns HDMI, 0.754 ns clk64, 3.457 ns clk_sys); VX80's `tests/hw/vx80_check.s` passes; Kawari's regtest, mathtest, copyfill and dma pass, and its 80-column driver, ball, grogu, horse and split run (`tests/hw/run_kawari_mister.py`) |
 
 Mirrored review of 6f31e26 (2026-11-25), fixed after it: views 2-3 left out
 of builds without X7 (Yosys `nodma`: flip-flops back to v1's), CAP_FEAT2
 reads only the bits built, one multiplier instead of two (one DSP fewer),
-`vivado_xc7.sh` small builds without v2, t03 writes a still-reserved
+`vivado_xc7.sh` small builds without v3, t03 writes a still-reserved
 register, comments on the divide-by-zero flag and on checking
 `VICX_FEAT2_MATH` before waiting on busy, and tests for DMA writes into
 the offset copies, undefined reads, a reserved code keeping the flag and
@@ -452,12 +467,12 @@ slack in the core (1.436 ns), and the new `ce_pix` logic sits there.
    mode, 768x544.)
 6. (Decided 2026-11-26: a layer in an extended mode (X2, X3) that the build
    does not have draws nothing, as the reserved hires cases do; X1 and X4
-   bits are ignored instead, which leaves a valid v1 layer. Each v2 feature
+   bits are ignored instead, which leaves a valid v1 layer. Each v3 feature
    stays a build option, gated on what it needs (X1-X4 on layers, X5 on
    DMA), with `$D05C` reporting only what is built. Measured costs are in
    `hdl/README.md`.)
 
-Found in step 6, older than v2: tb_vicx_step3 with the REU holding its
+Found in step 6, older than v3: tb_vicx_step3 with the REU holding its
 slot (`-gREU=true`, never in `run_sim.sh`) has late pixels in two lores
 frames, 8-bit 8x8 tiles at an unaligned tile address (two VRAM blocks a
 tile) beside a bitmap layer: about 66,000 wrong pixels a frame, with or
@@ -475,10 +490,12 @@ scaling as `run-tests.py`.
 
 From the area trial in a stripped TRX64 C64 (its notes are in the
 TRX64-VIC-X repository, `docs/vicx/`, and cover v1 only): after synthesis
-the `main` block is 10,234 LUT in that design and v2's is 10,722, so the
-v2 features then in the tree (maths unit, port offsets, opaque colour 0)
-cost about 490 LUT.  With the same cuts v1 at 64/16 sprites routed and v2
-did not place: on the 50T the target is v1, and v2 is for the XC7A100T.
+the `main` block is 10,234 LUT in that design and v3's is 10,722, so the
+v3 features then in the tree (maths unit, port offsets, opaque colour 0)
+cost about 490 LUT.  With the same cuts v1 at 64/16 sprites routed and v3
+did not place: on the 50T the target is v1, and v3 is for the XC7A100T.
+(Since 2026-12-22 the 50T has v2.0: the maths unit and no badlines fit
+with both layers from the shared engine, `hdl/README.md`.)
 
 ## 8. Kawari front-end design (step 10)
 
@@ -629,7 +646,7 @@ operation through the DMA engine:
 
 ### 8.6 Text layers: swapped character sets
 
-A v2 addition to X3, decided 2026-11-30: in text mode, layer mode byte
+A v3 addition to X3, decided 2026-11-30: in text mode, layer mode byte
 bit 0 (ignored until now) swaps the two character sets: cells without
 attribute bit 7 use tile base + 2 KB, and cells with it the tile base.
 The Kawari front-end sets it from `$D018` bit 1, so Shift+C= switches

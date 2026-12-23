@@ -13,7 +13,7 @@ three configurations and compares them:
 
 Each run must reach the same debug-cart exit code, and the exit screenshots
 must show the same picture in every configuration.  With VIC-X enabled the
-x64sc canvas has two pixels per C64 pixel (v2, hires layers), so the
+x64sc canvas has two pixels per C64 pixel (v3, hires layers), so the
 locked run's screenshot is twice as wide: it must be the other picture with
 every pixel doubled.
 

@@ -119,7 +119,7 @@ DESC3   = (VICX_DMADESC + 96) & $FFFF
         jmp $E386               ; stack, so on to READY, not back to SYS)
 
 banner: .byte "VX80 1.0", 13, 0       ; (upper case: PETSCII letters)
-nov2:   .byte "VX80 1.0: NEEDS VIC-X V2", 13, 0
+nov2:   .byte "VX80 1.0: NEEDS VIC-X V3", 13, 0
 
 ; =======================================================================
 ; VX80 itself, at $9000

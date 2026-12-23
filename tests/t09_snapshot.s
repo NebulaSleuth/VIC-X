@@ -4,7 +4,7 @@
 ; t09_snapshot - VIC-X state survives a snapshot save and load.
 ;
 ; Run 1 sets up VIC-X state (unlocked, CTRL with the palette remap, port
-; addresses, palette entry 0 = red, a VRAM byte; v2: port offsets and the
+; addresses, palette entry 0 = red, a VRAM byte; v3: port offsets and the
 ; maths unit after a divide by zero), calls a trap at $033C
 ; where a monitor tracepoint saves a snapshot, then checks the state and
 ; exits through the debug cartridge.
@@ -58,7 +58,7 @@ main:
         VICX_P0_SET $1ABCD, VICX_STEP_0
         lda #$A5
         sta VICX_P0_DATA
-        ; v2: a byte at $1ABCD + 5 through ODATA; offsets 5 and 3
+        ; v3: a byte at $1ABCD + 5 through ODATA; offsets 5 and 3
         lda #$05
         sta VICX_P0_OFS
         lda #$C3
@@ -99,13 +99,13 @@ main:
         EXPECT VICX_P0_ADDRM, >$12345, 6
         EXPECT VICX_P0_ADDRH, VICX_STEP_160 | VICX_STEP_BACK | $01, 7
         VICX_P0_SET $1ABCD, VICX_STEP_0
-        EXPECT VICX_P0_ODATA, $C3, 12  ; v2: the offset still applies
+        EXPECT VICX_P0_ODATA, $C3, 12  ; v3: the offset still applies
         EXPECT VICX_P0_DATA, $A5, 8
         VICX_P0_SET VICX_PALETTE, VICX_STEP_1
         EXPECT VICX_P0_DATA, $FF, 9
         EXPECT VICX_P0_DATA, $00, 10
         EXPECT VICX_P0_DATA, $00, 11
-        ; v2 state
+        ; v2 and v3 state
         EXPECT VICX_P0_OFS,  $05, 13
         EXPECT VICX_P1_OFS,  $03, 14
         EXPECT VICX_MATH_AL, $34, 15

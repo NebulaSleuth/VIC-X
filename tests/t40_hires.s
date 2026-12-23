@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; t40_hires - v2 hires layers (X1): with layer mode bit 7 a 4-bit layer has
+; t40_hires - v3 hires layers (X1): with layer mode bit 7 a 4-bit layer has
 ; 640 pixels across the 320-pixel window, two per C64 pixel; with double
 ; width it is back to one per C64 pixel; hires with an 8-bit mode is
 ; reserved and draws nothing, and so are hires 8x8 tiles.

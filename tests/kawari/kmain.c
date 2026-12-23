@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Michael Hartman
  *
  * kmain.c - runs some of VIC-II Kawari's own self-checking tests on VIC-X's
- * Kawari front-end (notes/v2-plan.md section 8.8), in place of their menu.
+ * Kawari front-end (notes/v3-plan.md section 8.8), in place of their menu.
  * Built by tests/run-kawari.py with the test files from
  * ../vicii-kawari/disks/util; kt_list.h, written by the runner, holds the
  * T(...) lines for one program.  Prints each test as Kawari's RUN_TEST

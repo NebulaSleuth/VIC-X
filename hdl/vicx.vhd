@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Copyright (C) 2026 Michael Hartman
 --
--- VIC-X: graphics and memory extension for the C64 (spec 0.2, v2 draft)
+-- VIC-X: graphics and memory extension for the C64 (spec 0.2, v2; the v3 features too, each behind its capability bit)
 --
 -- Steps 1 and 2 of the FPGA block: the unlock, the ID and capability
 -- registers, the two data ports with their auto-increment, VRAM, the
@@ -81,7 +81,7 @@
 --   the DMA engine stops adding to the write queue while a port waits for
 --   its block.  A read the core cannot hold (the REU's cycle on a data
 --   port, a byte a C64 cycle) can still miss.
---   With port offsets (v2) a port's bit covers both its copies, the one at
+--   With port offsets (v3) a port's bit covers both its copies, the one at
 --   its address and the one at address + offset: the core holds a read of
 --   $D05E (bit 0) or $D060 (bit 1) the same way, and with the Kawari
 --   front-end unlocked a read of its VRAM data registers, which go
@@ -144,7 +144,8 @@
 --   comes, and it runs from there.  Bit 5 the pixel blitter (CAP_FEAT2 bit
 --   4, below).
 --
--- v2 (CAP_FEAT bit 7, CAP_FEAT2 generic, read at $D05C)
+-- v2 and v3 (CAP_FEAT bit 7, CAP_FEAT2 generic, read at $D05C; v2 is bits
+--   5 and 7, the maths unit and no badlines, and the other six are v3)
 --   CAP_FEAT2 bit 1, 2-bit bitmaps (X2), with bitmaps: layer mode bits
 --   5-6 = 01, four pixels a byte; pixel p is entry bank * 16 + group * 4
 --   + p, the group in bits 4-5 of +14 (vicx_layer).
@@ -180,13 +181,13 @@
 --   CTRL at the start of each line, comes out on vic_nobadl for that line.
 --   The host's VIC-II does the work: no badline condition on the line, and
 --   its character and bitmap pixels drawn as $D021 background, behind its
---   sprites and never colliding with them (v2-plan.md section 1.6).  Set
+--   sprites and never colliding with them (v3-plan.md section 1.6).  Set
 --   the generic bit only where the VIC-II takes vic_nobadl; without it CTRL
 --   bit 5 reads 0.  vic_hidegfx is the same bit, or a Kawari hires line
 --   (below): the VIC-II hides its graphics then, and stops its badlines
 --   only with vic_nobadl.
 --
--- Kawari front-end (CAP_FEAT bit 6, v2-plan.md section 8; needs X7, and
+-- Kawari front-end (CAP_FEAT bit 6, v3-plan.md section 8; needs X7, and
 -- uses the maths unit, the layers, the DMA engine and the pixel blitter as
 -- far as the build has them)
 --   VIC-II Kawari's registers drive the VIC-X engine.  "VIC2" written to
@@ -263,7 +264,7 @@ entity vicx is
         -- optional blitter operations (CAP_BLIT, $D05B): bits 0-4, 6 and 7
         -- (see the DMA engine above); bit 5 follows CAP_FEAT2 bit 4
         CAP_BLIT     : std_logic_vector(7 downto 0) := x"00";
-        -- v2 features (CAP_FEAT2, $D05C); so far bit 0 hires layers (X1),
+        -- v2 and v3 features (CAP_FEAT2, $D05C): bit 0 hires layers (X1),
         -- bit 1 2-bit bitmaps (X2), bit 2 text layers and 1-bit bitmaps
         -- (X3), bit 3 opaque colour 0 (X4), bit 4 pixel blitter (X5), bit 5
         -- maths unit (X6), bit 6 port offsets (X7) and bit 7 no badlines
@@ -314,7 +315,7 @@ entity vicx is
         -- the same as vic_nobadl
         vic_hidegfx  : out std_logic;
 
-        -- v2 Kawari front-end (CAP_FEAT bit 6): its registers are live; the
+        -- v3 Kawari front-end (CAP_FEAT bit 6): its registers are live; the
         -- $D019/$D01A bit 4 state for the core to merge into its reads
         kw_unlocked  : out std_logic;
         kw_irq_flag  : out std_logic;
@@ -373,7 +374,7 @@ architecture rtl of vicx is
     signal port_addr  : addr_array := (others => (others => '0'));
     signal port_step  : step_array := (others => (others => '0'));
     type ofs_array is array (0 to 1) of unsigned(7 downto 0);
-    signal port_ofs   : ofs_array := (others => (others => '0'));    -- v2 (X7)
+    signal port_ofs   : ofs_array := (others => (others => '0'));    -- v3 (X7)
 
     -- v2 maths unit (X6): operands from the CPU, the rest in `maths'
     signal math_a     : std_logic_vector(15 downto 0) := (others => '0');
@@ -392,7 +393,7 @@ architecture rtl of vicx is
     signal mt_k       : natural range 0 to 15 := 0;
     signal mt_qneg, mt_rneg : std_logic := '0';
 
-    -- v2 Kawari front-end (HAS_KAWARI): lock state, its registers, what it
+    -- v3 Kawari front-end (HAS_KAWARI): lock state, its registers, what it
     -- hears of the VIC-II's, and the line's layer 0 setup it makes
     signal kw_unl     : std_logic := '0';                  -- unlocked
     signal kw_seq     : unsigned(1 downto 0) := "00";      -- "VIC2" bytes matched
@@ -506,7 +507,7 @@ architecture rtl of vicx is
 
     -- external VRAM: each port's copy of its 8-byte block, the write queue
     -- and the request engine
-    -- block copies: 0 and 1 for the ports' addresses, 2 and 3 (v2, X7) for
+    -- block copies: 0 and 1 for the ports' addresses, 2 and 3 (v3, X7) for
     -- address + offset
     type blk_data_t is array (0 to 3) of std_logic_vector(63 downto 0);
     type blk_addr_t is array (0 to 3) of unsigned(13 downto 0);
@@ -556,18 +557,18 @@ architecture rtl of vicx is
     -- DMA engine
     constant HAS_DMA  : boolean := EXT_VRAM and CAP_FEAT(3) = '1';
     constant HAS_MATH : boolean := CAP_FEAT2(5) = '1';     -- v2 (X6)
-    constant HAS_OFS  : boolean := CAP_FEAT2(6) = '1';     -- v2 (X7)
-    constant HAS_OPQ  : boolean := CAP_FEAT2(3) = '1'      -- v2 (X4), only
+    constant HAS_OFS  : boolean := CAP_FEAT2(6) = '1';     -- v3 (X7)
+    constant HAS_OPQ  : boolean := CAP_FEAT2(3) = '1'      -- v3 (X4), only
         and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
-    constant HAS_HIRES : boolean := CAP_FEAT2(0) = '1'     -- v2 (X1), only
+    constant HAS_HIRES : boolean := CAP_FEAT2(0) = '1'     -- v3 (X1), only
         and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
-    constant HAS_BMP2 : boolean := CAP_FEAT2(1) = '1'      -- v2 (X2), only
+    constant HAS_BMP2 : boolean := CAP_FEAT2(1) = '1'      -- v3 (X2), only
         and CAP_FEAT(1) = '1';                             -- with bitmaps
-    constant HAS_TEXT : boolean := CAP_FEAT2(2) = '1'      -- v2 (X3), only
+    constant HAS_TEXT : boolean := CAP_FEAT2(2) = '1'      -- v3 (X3), only
         and (CAP_FEAT(0) = '1' or CAP_FEAT(1) = '1');      -- with layers
-    constant HAS_PIX  : boolean := HAS_DMA and CAP_FEAT2(4) = '1';  -- v2 (X5)
+    constant HAS_PIX  : boolean := HAS_DMA and CAP_FEAT2(4) = '1';  -- v3 (X5)
     constant HAS_NOBADL : boolean := CAP_FEAT2(7) = '1';          -- v2 (X8)
-    constant HAS_KAWARI : boolean := CAP_FEAT(6) = '1';           -- v2 Kawari front-end
+    constant HAS_KAWARI : boolean := CAP_FEAT(6) = '1';           -- v3 Kawari front-end
     -- CAP_FEAT2 as read: only the features this build has
     constant FEAT2_CAPS : std_logic_vector(7 downto 0) :=
         (0 => CAP_FEAT2(0) and (CAP_FEAT(0) or CAP_FEAT(1)),
@@ -579,7 +580,7 @@ architecture rtl of vicx is
     -- block copies in use: one per port, and with offsets one more per port
     constant NVIEW    : natural := 2 + 2 * boolean'pos(HAS_OFS);
 
-    -- the address each block copy follows: a port's, or (v2) a port's plus
+    -- the address each block copy follows: a port's, or (v3) a port's plus
     -- its offset.  Without offsets only views 0 and 1 are used (NVIEW).
     -- With the Kawari front-end unlocked (kw) the sum wraps at 64 KB.
     function view_addr(pa : addr_array; po : ofs_array; kw : std_logic; q : natural) return unsigned is
@@ -845,7 +846,7 @@ architecture rtl of vicx is
     signal cur_vf     : std_logic := '0';
     signal cur_rgb    : std_logic_vector(23 downto 0) := (others => '0');
     signal late_r     : std_logic := '0';
-    -- v2 hires (X1): the layers' x counts half pixels; the second half of
+    -- v3 hires (X1): the layers' x counts half pixels; the second half of
     -- each pixel starts two clocks after pix_ce (pix_h)
     signal lay_x      : unsigned(9 downto 0);
     signal half       : std_logic := '0';
@@ -858,7 +859,7 @@ architecture rtl of vicx is
         return off >= 16#40# and off <= 16#6F#;
     end function;
 
-    -- v2 Kawari front-end: its registers, $D02F-$D03F
+    -- v3 Kawari front-end: its registers, $D02F-$D03F
     function in_kw(off : natural) return boolean is
     begin
         return off >= 16#2F# and off <= 16#3F#;
@@ -1194,7 +1195,7 @@ begin
     end generate;
 
     ---------------------------------------------------------------------------
-    -- v2 Kawari front-end: the display.  In Kawari mode a line with
+    -- v3 Kawari front-end: the display.  In Kawari mode a line with
     -- VIDEO_MODE1 bit 4 (hires) is drawn by layer 0 with the setup below in
     -- place of the one in the register space (which is left alone): CTRL
     -- layer 0 on for modes 000, 010, 011 and 100, layer 1 and the sprites
@@ -1726,7 +1727,7 @@ begin
         variable k0, k1  : rqk_t;
         variable u0, u1  : natural range 0 to 2;
         variable needp   : boolean;
-        -- v2 Kawari front-end
+        -- v3 Kawari front-end
         variable kwd     : boolean;                -- a port data access, through Px_ODATA
         variable kf      : std_logic_vector(1 downto 0);   -- the port's function
         variable kla     : unsigned(7 downto 0);   -- an overlay byte
@@ -2264,7 +2265,7 @@ begin
                                             port_step(p) <= cpu_din(7 downto 3) & "000";
                                     end case;
                                 when 16#4F# | 16#53# | 16#5E# | 16#60# =>
-                                    -- Px_DATA, and (v2) Px_ODATA at address + offset
+                                    -- Px_DATA, and (v3) Px_ODATA at address + offset
                                     if off = 16#4F# or off = 16#5E# then p := 0; else p := 1; end if;
                                     a := port_addr(p);
                                     if off >= 16#5E# then
@@ -2472,7 +2473,7 @@ begin
                                      std_logic_vector(port_addr(p)(17 downto 16));
                         end case;
                     when 16#4F# | 16#53# | 16#5E# | 16#60# =>
-                        -- Px_DATA, and (v2) Px_ODATA at address + offset
+                        -- Px_DATA, and (v3) Px_ODATA at address + offset
                         if off = 16#4F# or off = 16#5E# then p := 0; else p := 1; end if;
                         a := port_addr(p);
                         if off >= 16#5E# then
@@ -2519,7 +2520,7 @@ begin
                     when 16#54# to 16#59# => v := win(off - 16#54#);
                     when 16#5A# => v := dm_busy & "0000000";   -- DMA_CMD: bit 7 busy
                     when 16#5B# => v := blit_caps;              -- CAP_BLIT
-                    -- v2
+                    -- v2 and v3
                     when 16#5C# => v := FEAT2_CAPS;
                     when 16#5D# | 16#5F# =>
                         if HAS_OFS then
@@ -3607,7 +3608,7 @@ begin
                 hx <= hx + 1;
             end if;
 
-            -- v2 hires (X1): the second half of the pixel, two clocks on
+            -- v3 hires (X1): the second half of the pixel, two clocks on
             pix_d1 <= pix_ce;
             pix_h  <= pix_d1 and not pix_ce;
             if pix_ce = '1' then

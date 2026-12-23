@@ -53,7 +53,7 @@ A host installs it without the stub by writing `vxbasic.bin` at its load
 address and copying the 12 bytes at `$C000` to `$0300-$030B`, after
 BASIC's cold start. VICE does it with `-vicxbasic vxbasic.bin`, the
 MiSTer core with the OSD's "VIC-X BASIC image" and "VIC-X BASIC: On"
-(notes/v2-plan.md section 1.4); an MGL can load the image too
+(notes/v3-plan.md section 1.4); an MGL can load the image too
 (`<file type="f" index="4" .../>`), which also makes it the remembered
 image. It need not touch BASIC's pointers: the tokeniser runs before every
 typed line (the `RUN` of an autostart too), and while BASIC's top is above

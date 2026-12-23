@@ -29,7 +29,7 @@ use work.vicx_pkg.all;
 
 entity tb_vicx_dma is
     generic (
-        PIX : boolean := false;     -- v2 pixel blitter (X5, CAP_FEAT2 bit 4)
+        PIX : boolean := false;     -- v3 pixel blitter (X5, CAP_FEAT2 bit 4)
         KW  : boolean := false;     -- build the Kawari front-end too (CAP_FEAT bit 6), locked
         FRAC     : boolean := true;     -- the block has CAP_BLIT bit 6
         REF_FRAC : boolean := true;     -- the reference uses +28 and +29
@@ -770,7 +770,7 @@ begin
 
         -- spaces: 0 C64, 1 VRAM, 2 XRAM; +1 = src + 4 * dst, +16 2D, +32 IRQ
         desc(0, 1, 1 * 4, 0, 16#01000#, 1000, fill => 16#5A#);
-        -- the port offset copies (v2) follow DMA writes: fetch blocks the
+        -- the port offset copies (v3) follow DMA writes: fetch blocks the
         -- fill will cover into views 2 and 3 first
         port_set(0, 16#01000#, 0);
         wr(16#D05D#, 16#18#);

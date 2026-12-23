@@ -6,6 +6,13 @@ palette, two tile/bitmap layers, a 128-sprite engine, 128 KB of VRAM, 16 MB
 of XRAM shared with the REU, and a DMA/blitter. A stock program sees no
 difference until it unlocks VIC-X.
 
+The current version is v2.0: v1 with a maths unit and a no-badlines bit,
+on all three platforms ([notes/v2.md](notes/v2.md)). The features planned
+as v3 (hires, text and 2-bit layers, opaque colour 0, a pixel blitter, port
+offsets and a Kawari front-end, [notes/v3-plan.md](notes/v3-plan.md)) are
+in this tree too, each behind its capability bit and switched off in the
+v2.0 builds.
+
 The specification, with every register and worked examples in BASIC and
 assembly, is published at <https://extrastrength.com/vic-x-docs.html>.
 This repository holds everything that is not emulator code:
@@ -221,11 +228,13 @@ snapshots: t01, t03, t04, t05, t07, t08, t29. Screenshots land in
 counts, VRAM, XRAM) within the spec's ranges; it fails with code 07 on a
 build without sprites, where CAP_SPR reads 0.
 
-A hardware build may leave v2 features out. Each v2 feature test (t37 to
-t44) then ends at once with a green border and SKIP on the top line, nothing
-checked, when the build's CAP_FEAT2 lacks its feature, and t36 takes the
-build's own CAP_FEAT2. In VICE, whose model has every feature, a missing one
-is still a failure.
+A build has the CAP_FEAT2 features it was given: a v2.0 build has the
+maths unit and the no-badlines bit, and the other six are v3. On hardware
+each feature test (t37 to t44) ends at once with a green border and SKIP on
+the top line, nothing checked, when the build's CAP_FEAT2 lacks its
+feature, and t36 takes the build's own CAP_FEAT2. The VICE runs switch
+every feature on (`-vicxfeat2 255`), so there a missing one is still a
+failure.
 
 `tools/u64screen.py <host> out.png` draws the text screen from memory, with
 no stream; `tools/u64grab.py <host> out.png` grabs one frame from the video

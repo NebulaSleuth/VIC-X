@@ -329,12 +329,12 @@ begin
         expect(16#D046#, 0, "t04 CAP_SPRLINE");
         expect(16#D047#, 16#80#, "t04 CAP_FEAT (bit 7: CAP_FEAT2 valid)");
         expect(16#D05B#, 16#00#, "t04 CAP_BLIT (none in this build)");
-        expect(16#D05C#, 16#00#, "t04 CAP_FEAT2 (no v2 features in this build)");
+        expect(16#D05C#, 16#00#, "t04 CAP_FEAT2 (no v2 or v3 features in this build)");
         for a in 16#D05D# to 16#D06F# loop
             if a = 16#D06A# then
                 expect(a, 16#00#, "t04 STATUS2");
             else
-                expect(a, 16#FF#, "t04 reserved, or a v2 feature this build leaves out");
+                expect(a, 16#FF#, "t04 reserved, or a v2 or v3 feature this build leaves out");
             end if;
         end loop;
         rd(16#D140#, v, o);

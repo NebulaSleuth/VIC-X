@@ -177,7 +177,7 @@ ok:
         jmp *
 .endmacro
 
-; A test of an optional v2 feature starts with this, unlocked: mask is the
+; A test of an optional v2 or v3 feature starts with this, unlocked: mask is the
 ; feature's CAP_FEAT2 bit.  VICE's model has every feature, so there a clear
 ; bit fails with code.  A hardware build (HW_RESULT) may leave features
 ; out: the test then ends with SKIP.

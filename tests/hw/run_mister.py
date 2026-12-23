@@ -15,7 +15,7 @@ window at (32,34) or (33,34) (the capture moves by a pixel from one
 screenshot to the next), one line up from VICE's 384x272 one; each
 screenshot is judged at whichever of the two fits better.  Not checked:
 border pixels and the top text line, where the harness writes its result.
-With the v2 core's pixel rate at 2x (hires layers, X1) the screenshot is
+With the v3 core's pixel rate at 2x (hires layers, X1) the screenshot is
 764x270: PIXEL x is doubled, HPIXEL x is a hires x (as in VICE's 768-wide
 one), and the window starts zero to two hires pixels further right.
 
@@ -43,7 +43,7 @@ OUT = TESTS / "build" / "mister"
 REMOTE_DIR = "/media/fat/games/C64X/vicx-tests"
 MGL = "/media/fat/vicx-test.mgl"
 SHOTS = "/media/fat/screenshots/C64X"
-# the v2 core: a bare _Computer/C64X loads the newest date, which is v1
+# the v3 core: a bare _Computer/C64X loads the newest date, which is v1
 # (C64X_20261203) since 2026-12-03
 RBF = "_Computer/C64X_20261202"
 
@@ -122,7 +122,7 @@ def check_pixels(name, path, tol=40):
     import importlib
     rt = importlib.import_module("run-tests")
     w, _, pixel = rt.png_read(path)
-    wide = w > 600                      # v2 core: two pixels per C64 pixel
+    wide = w > 600                      # v3 core: two pixels per C64 pixel
     border = tuple(pixel(4, 4)[:3])     # the harness's result colour
     best = None
     for dx in ((1, 2, 0) if wide else (1, 0)):
@@ -179,7 +179,7 @@ def main():
     ap.add_argument("--rbf", default=RBF,
                     help="the core's .rbf as an MGL names it, from /media/fat and without "
                          "the extension; a name without the date picks the newest "
-                         "(default %(default)s, the v2 core)")
+                         "(default %(default)s, the v3 core)")
     ap.add_argument("names", nargs="*")
     args = ap.parse_args()
 

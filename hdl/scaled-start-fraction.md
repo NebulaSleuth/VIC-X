@@ -7,10 +7,10 @@ and its release 0.1.2 (`eth` and `wifi`); in the MiSTer core's `vicx`
 (CAP_BLIT `$5F`, installed as `C64X_20261203.rbf`). The spec page is
 published on the website.
 
-On `v2` (2026-12-12, commit 73dc5ea, the port of 940f3f3): in `vicx.vhd`
+On `v3` (2026-12-12, commit 73dc5ea, the port of 940f3f3): in `vicx.vhd`
 beside the pixel blitter, CAP_BLIT bit 5 and bit 6 both read; the
-conformance test is `t45_fraction` there, as v2's t36 is `t36_caps2`. In
-the VICE fork's `vicx-v2` since c531e72f6. On v2 GHDL runs `tb_vicx_dma`
+conformance test is `t45_fraction` there, as v3's t36 is `t36_caps2`. In
+the VICE fork's `vicx-v3` since c531e72f6. On v3 GHDL runs `tb_vicx_dma`
 with the fractions, with and without the pixel blitter, without them, and
 the must-fail run; VICE's `t45_fraction` passed only on a build that has
 bit 6 (see below).
@@ -71,22 +71,22 @@ block at 4,665 LUTs on `main`, 4,716 on this branch without bit 6 and
 
 ## Why bit 6 and not bit 5
 
-The `v2` branch (and the VICE fork's `vicx-v2`) already uses CAP_BLIT bit
+The `v3` branch (and the VICE fork's `vicx-v3`) already uses CAP_BLIT bit
 5 for the pixel blitter (PIXCOPY and PIXFILL, operations 7 and 8), whose
 mode and pixel offsets are at +28-+30. Bytes +28 and +29 can be shared:
 like the remap table at +21-+23, each operation gives the bytes it uses
-their meaning, and the fraction is for operation 6 alone. On `v2` the
+their meaning, and the fraction is for operation 6 alone. On `v3` the
 descriptor read (`DSC_LAST`) reaches +30 with the pixel blitter, +29 with
 only the fractions, and +27 with neither.
 
 ## Still to do elsewhere
 
-- VICE fork: rebuild the headless `x64sc` from `vicx-v2` (c531e72f6 or
+- VICE fork: rebuild the headless `x64sc` from `vicx-v3` (c531e72f6 or
   later). The build the tests use (`build-headless`, 2026-12-06) predates
   the merge and reads CAP_BLIT `$3F`, so on it `t45_fraction` skips as
   PASS; the v1 build from `vicx-scaled-fraction` (098319b17) runs it for
   real and passes.
-- MiSTer core `vicx-v2`: built on 2026-12-12 with `CAP_BLIT => x"5F"`
+- MiSTer core `vicx-v3`: built on 2026-12-12 with `CAP_BLIT => x"5F"`
   (f13b55d; bit 5 still comes from CAP_FEAT2 bit 4), timing met. Still to
   run on the board: t04, t34, t35, t43 and t45.
-- Vivado: not run for v2; the cost above is v1's.
+- Vivado: not run for v3; the cost above is v1's.

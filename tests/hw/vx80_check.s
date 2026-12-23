@@ -7,7 +7,7 @@
 ; checked in VRAM through port 1 (VX80 puts the port back after each call).
 ; Not a conformance test.
 ;
-;   02  80 columns did not come on (VX80 needs VIC-X v2: X1, X3, X4, X7, X8)
+;   02  80 columns did not come on (VX80 needs VIC-X v3: X1, X3, X4, X7, X8)
 ;   03  printed screen codes
 ;   04  30 lines scroll by DMA: the last one in row 23
 ;   05  ... and the first left on screen (line 6) in row 0

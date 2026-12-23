@@ -2,7 +2,7 @@
 ; Copyright (C) 2026 Michael Hartman
 ;
 ; k03_kawari_maths - Kawari's maths registers on the X6 unit
-; (notes/v2-plan.md section 8.2): operands high byte first at $D02F-$D032,
+; (notes/v3-plan.md section 8.2): operands high byte first at $D02F-$D032,
 ; the operator codes (0 UMULT, 1 UDIV, 2 SMULT, 3 SDIV), the 32-bit product
 ; highest byte first, a divide's remainder in $D02F-$D030 and quotient in
 ; $D031-$D032, the divide-by-zero flag, and a reserved operator doing

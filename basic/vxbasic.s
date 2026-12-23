@@ -84,7 +84,7 @@ ERR_NOVX80   = 32
 FIRSTTOK = $CC
 FIRSTFN  = $E5
 LASTFN   = $E9
-VTEXTTOK = $EA                  ; the first v2 token, a statement
+VTEXTTOK = $EA                  ; the first v3 token, a statement
 LASTTOK  = $EA
 
 VX80    = $9000                 ; VX80's entry points: 80 columns, then 40
@@ -1230,7 +1230,7 @@ vmode:  lda #1
         lda #0
         sta dbpp
 @x:     rts
-@on:    ldx tmp+3               ; v2 presets need their features
+@on:    ldx tmp+3               ; v3 presets need their features
         lda vmfeat,x
         beq @feat
         sta tmp
