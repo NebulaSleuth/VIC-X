@@ -13,7 +13,9 @@ copied back and judged by its border colour.  A test's `; PIXEL:` lines
 checked on the screenshot too: the MiSTer's screenshot is 382x270 with the
 window at (32,34) or (33,34) (the capture moves by a pixel from one
 screenshot to the next), one line up from VICE's 384x272 one; each
-screenshot is judged at whichever of the two fits better.  Not checked:
+screenshot is judged at whichever of the two fits better.  A test that ends
+with a green border and SKIP on the top line (a feature the build lacks) is
+reported as skip, with no pixels checked.  Not checked:
 border pixels and the top text line, where the harness writes its result.
 With the v3 core's pixel rate at 2x (hires layers, X1) the screenshot is
 764x270: PIXEL x is doubled, HPIXEL x is a hires x (as in VICE's 768-wide
@@ -139,6 +141,36 @@ def check_pixels(name, path, tol=40):
     return best
 
 
+# S, K, I, P in the C64's character set, a byte a row
+SKIP_GLYPHS = ((0x3C, 0x66, 0x60, 0x3C, 0x06, 0x66, 0x3C, 0x00),
+               (0x66, 0x6C, 0x78, 0x70, 0x78, 0x6C, 0x66, 0x00),
+               (0x3C, 0x18, 0x18, 0x18, 0x18, 0x18, 0x3C, 0x00),
+               (0x7C, 0x66, 0x66, 0x7C, 0x60, 0x60, 0x60, 0x00))
+
+
+def shows_skip(path):
+    """True when the top line starts with SKIP in white: a test of a feature
+    the build lacks (harness.inc, NEED_FEAT2) ends that way, with a green
+    border and nothing checked."""
+    import importlib
+    rt = importlib.import_module("run-tests")
+    w, _, pixel = rt.png_read(path)
+    wide = w > 600
+    for dx in ((1, 2, 0) if wide else (1, 0)):
+        x0 = (64 if wide else 32) + dx
+        ok = True
+        for c, glyph in enumerate(SKIP_GLYPHS):
+            for row, bits in enumerate(glyph):
+                for col in range(8):
+                    x = x0 + (c * 8 + col) * (2 if wide else 1)
+                    ink = min(pixel(x, 34 + row)[:3]) > 160
+                    if ink != bool(bits & (0x80 >> col)):
+                        ok = False
+        if ok:
+            return True
+    return False
+
+
 def verdict(rgb):
     r, g, b = rgb[:3]
     if g > r + 40 and g > b:
@@ -201,6 +233,8 @@ def main():
             print(f"??    {name}: no screenshot")
             continue
         v = verdict(png_border(local))
+        if v == "pass" and shows_skip(local):
+            v = "skip"          # the build lacks the feature: nothing checked
         bad = check_pixels(name, local) if v == "pass" else []
         if bad:
             v = "PIXEL"
@@ -210,8 +244,9 @@ def main():
             print(f"        pixel {b}")
 
     passed = sum(1 for _, v, _ in results if v == "pass")
-    print(f"\n{passed}/{len(results)} passed (see the screenshots for FAIL codes)")
-    return 0 if passed == len(results) else 1
+    skipped = sum(1 for _, v, _ in results if v == "skip")
+    print(f"\n{passed}/{len(results)} passed, {skipped} skipped (see the screenshots for FAIL codes)")
+    return 0 if passed + skipped == len(results) else 1
 
 
 if __name__ == "__main__":
