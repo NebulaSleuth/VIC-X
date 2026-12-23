@@ -8,14 +8,18 @@ checked in GHDL against the same behaviour as the VICE fork.
 |------|------|
 | `vicx.vhd` | the block; its header describes the bus, video, memory and reset interface |
 | `vicx_layer.vhd` | one tile or bitmap layer for one line at a time (two in the block) |
+| `vicx_layers.vhd` | both layers from one fetch and decode engine, in place of the two `vicx_layer` when the block's `LAYER_SHARED` generic is set (see "The shared layer engine" below) |
 | `vicx_sprites.vhd` | the sprite engine: selection, row fetch, line buffers, collisions |
 | `tb/tb_vicx_step1.vhd` | step 1 testbench (follows conformance tests t01-t08, then a random stress of both ports) |
 | `tb/tb_vicx_step2.vhd` | step 2 testbench: PAL lines of video, every pixel of each frame compared with the spec (t10-t14 cases, raster splits, port traffic) |
 | `tb/tb_vicx_step3.vhd` | step 3: both layers in every mode, the order register, border pixels, splits |
 | `tb/tb_vicx_step4.vhd` | step 4: sprites over two layers, the order with behind sprites, limits, collision list and IRQ after each frame |
+| `tb/tb_vicx_layers.vhd` | the shared layer engine beside two `vicx_layer` on random lines, every displayed pixel compared |
 | `tb/tb_vicx_wide.vhd` | the wide window: edges per line and per frame, border pixels as background, sprites and layers from the widened corner |
 | `tb/tb_vicx_dma.vhd` | DMA engine testbench: each transfer also run on a reference that follows VICE's `dma_run`, memories compared; also the XRAM window decode |
-| `run_sim.sh` | analyse, elaborate and run every testbench in `tb/`; steps 1 and 2 also with external VRAM |
+| `tb/tb_vicx_v2.vhd` | the CAP_FEAT2 builds: capabilities, port offsets (v3, X7), the maths unit (v2, X6), CTRL bit 5 and `vic_nobadl` (v2, X8) |
+| `tb/tb_vicx_kawari.vhd` | v3 (v3-plan step 10), the Kawari front-end (CAP_FEAT bit 6), after conformance tests k01-k07: the key and decode, ports, IDX and the overlay, the maths layout, bitmap and text lines captured off `rgb_out`, the palette mapping, `vic_hidegfx`, DMA with the queue and done report, the CPU held for a third start back to back, IDX written during an operation kept at its end, the IRQ bits, the blit; with `-gKW=false` the build without it |
+| `run_sim.sh` | analyse, elaborate and run every testbench in `tb/`; steps 1 and 2 also with external VRAM; the Kawari testbench with and without the front-end, and the v3, DMA, step 2 and wide-window testbenches again with it built (`-gKW=true`); the DMA testbench also without the scaled copy's start fractions (`-gFRAC=false`, with and without the pixel blitter) and a must-fail run that expects them from such a build |
 | `sdram-vram-plan.md` | VRAM in the MiSTer's SDRAM: design, bandwidth, status |
 | `scaled-start-fraction.md` | spec change: start fractions for the scaled copy (CAP_BLIT bit 6, descriptor +28, +29) |
 | `synth_xc7.sh` | Artix-7 (xc7) resource count for each block with GHDL + Yosys (see "On Artix-7" below) |
@@ -123,6 +127,88 @@ Each part's cost, from the differences between those builds:
 | Sprite engine, 128 entries, 32 a line: more than 64/16 | 784 | 1,198 | 6 | 0 | |
 | DMA engine, XRAM windows and the blitter's operations | 1,876 | 892 | 0.5 | 4 | CAP_FEAT bits 3, 4, CAP_BLIT |
 
+The CAP_FEAT2 features (v2: X6 and X8; v3: the other six), each measured by leaving it out of the full
+build (`sh hdl/synth_xc7.sh NAME CAP_FEAT2=..`, Yosys, 2026-11-26; the
+full build with `$69` is 14,028 LUTs with LUT RAM, 6,589 flip-flops, 8
+RAMB36 and 1 RAMB18, 11 DSPs, and with `$00` 13,403 LUTs). Yosys moves a
+few tens of LUTs between nearly equal builds, so small figures are rough:
+
+| Feature | LUTs | Flip-flops | Block RAM | DSP | CAP_FEAT2 bit (needs) |
+|------------|------|------------|-----------|-----|-----------------------|
+| X1 hires layers | -292 | -122 | +2 RAMB36 | 0 | 0 (layers) |
+| X2 2-bit bitmaps (decode, two layers) | 607 | 76 | 0 | 0 | 1 (bitmaps) |
+| X3 text layers and 1-bit bitmaps (two layers, a font cache each) | 1,062 | 678 | +2 RAMB36 | 0 | 2 (layers) |
+| X4 opaque colour 0 | 37 | 2 | 0 | 0 | 3 (layers) |
+| X5 pixel blitter (PIXCOPY, PIXFILL) | 792 | 120 | 0 | 0 | 4 (the DMA engine) |
+| X6 maths unit | 237 | 125 | 0 | 1 | 5 |
+| X7 port offsets (a second block copy per port) | 425 | 174 | 0 | 0 | 6 |
+| X8 no badlines (CTRL bit 5 out to the VIC-II) | about 0 | 1 | 0 | 0 | 7 (a VIC-II that takes `vic_nobadl`) |
+
+X1 comes out smaller because each layer's line buffer grows from 64 to 128
+words, which moves it from LUT RAM into a block RAM. X2 was measured
+later, as the full build with `$6B` (14,663 LUTs, 6,665 flip-flops) less
+the same with `$69` (14,056 LUTs: the X1-X7 rows above came from a
+`$69` build of 14,028, inside Yosys's noise). X3 is `$6F` (15,737 LUTs,
+7,347 flip-flops) less `$6B` measured again at the same time (14,675 LUTs,
+6,669 flip-flops); its font cache is a 4 KB block RAM per layer, and the
+eight more setup bytes per layer are 128 of its flip-flops. X5 is `$7F`
+(16,879 LUTs, 7,467 flip-flops) less `$6F` measured again at the same time
+(16,087 LUTs, 7,347 flip-flops; Yosys puts a few hundred LUTs more on the
+same `$6F` design than it did at X3); 654 of its LUTs are in the `vicx`
+block, the destination cache and the pixel step. X8 is `$FF` (16,869 LUTs,
+7,468 flip-flops) less `$7F` measured at the same time (16,882 LUTs, 7,467
+flip-flops): one CTRL bit, inside Yosys's noise. The rest of X8 is in the
+host's VIC-II (a gate on its badline condition and on its graphics
+pixels, `video_vicII_656x.vhd` in the MiSTer core), outside these counts. A layer in an extended mode (mode bits 5-6) that the build does not
+have draws nothing.
+
+### The shared layer engine
+
+With `LAYER_SHARED` the block's two layers come from `vicx_layers.vhd`: one
+copy of the fetch and decode logic, which works for one layer in a clock,
+and for each layer its line's setup, its progress, its block caches, its
+line buffer, font cache and display. The pixels are the same
+(`tb/tb_vicx_layers.vhd`); a layer's line starts a clock or two later and
+it waits out the other layer's step when both want the engine. Measured
+in Vivado 2026.2 on the XC7A50T (2026-12-21), all six layer options on:
+
+| Build | LUTs (of which RAM) | Flip-flops | Block RAM | DSP |
+|-------|---------------------|------------|-----------|-----|
+| one `vicx_layer` alone, after optimisation | 2,846 (0) | 901 | 2 RAMB36 | 4 |
+| `vicx_layers` alone (both layers), after optimisation | 3,659 (308) | 1,192 | 4 RAMB36 | 3 |
+| the block, sprites 64/16, CAP_FEAT `$1F`, CAP_FEAT2 `$FF`, routed | 12,195 (274) | 5,880 | 7 RAMB36, 8 RAMB18 | 13 |
+| the same with `LAYER_SHARED`, routed | 10,346 (582) | 5,261 | 7 RAMB36, 8 RAMB18 | 8 |
+
+Slack at 77 MHz out of context: -1.975 ns without (the DMA engine's
+store), -1.275 ns with, where the worst path is now the engine's own: whose
+turn it is, then the decode into a line-buffer word (0.18 ns to spare in
+`vicx_layer`). For 77 MHz the turn would have to be worked out a clock
+ahead; at the C64 Ultimate's 31.5 MHz it has some 10 ns. In the comparison
+testbench with the MiSTer's memory slots the layers' fetch takes about 2 %
+more clocks (the DMA engine waits for it), and no pixel is late on either
+side; with the REU holding its slot and both layers in heavy modes both
+sides have late pixels, the shared engine about a fifth more. GHDL's
+synthesis takes the file. The MiSTer build has not been run with it.
+
+In a whole machine: the Commodore 64 Ultimate's core 0.2.0 (VIC-X v2.0,
+2026-12-22) has the shared engine with CAP_FEAT2 `$A0` and 128 sprites, 16
+a line, beside both network interfaces, on the XC7A50T: 29,867 of 32,600
+LUTs and all 75 block RAM tiles, worst setup slack +0.043 ns, met by the
+eighth placement directive tried. The sprite table's live copy is in LUT
+RAM there (`vicx_sprites.vhd`, `ram_style`), which costs about 200 LUTs
+and saves four tiles. v2.0's MiSTer core and VICE have two engines.
+
+The Kawari front-end (CAP_FEAT bit 6, v3 step 10; needs X7) measured the
+same way, as the full build with CAP_FEAT `$5F` less `$1F` (Yosys,
+2026-11-30): the `vicx` block grows from 6,637 to 7,769 LUTs and 328 to
+376 LUT RAM (the 256-byte overlay file), 2,721 to 2,990 flip-flops, and 5
+to 7 DSPs (the blit's two 8x8 row offsets); the layers and the sprite
+engine move by Yosys's noise only (the whole build 16,612 to 18,125 LUTs
+with LUT RAM). Most of it is the register decode and read mux, the
+descriptor it builds for the DMA engine (with the operation waiting, 65
+flip-flops, and the blit source, 68), and the layer 0 setup muxed in at
+the line latch. The text layers' swapped-sets bit (mode bit 0) is a gate.
+
 Vivado's own per-block report (`util_hier.txt`) moves logic across block
 edges as it optimises, by several hundred LUTs between builds of the same
 block, so the table takes whole-build differences instead. The full build
@@ -188,6 +274,20 @@ mostly block RAM. With 64 entries the table's higher entries are ignored
 (they are still stored in the register space). `run_sim.sh` runs the
 sprite testbench at 64/16 too.
 
+The table's live copy is eight memories of one byte per entry. They are
+kept in LUT RAM (a `ram_style` attribute, which Vivado reads): past 64
+entries Vivado gave each of them half a block RAM tile, eight half tiles
+for a kilobit each. The sprite engine alone on the XC7A50T (Vivado 2026.2,
+after optimisation, 2026-12-21):
+
+| Entries / a line | LUTs (of which RAM) | Block RAM tiles | Tiles before |
+|------------------|---------------------|-----------------|--------------|
+| 64 / 16 | 1,539 (168) | 4 | 4 |
+| 128 / 16 | 2,136 (254) | 5 | 9 |
+| 128 / 32 | 2,812 (254) | 6 | 10 |
+
+(Before, 128/16 was 1,845 LUTs and 128/32 2,609.)
+
 The register space, the palette (`pal_r/g/b`) and each layer's line
 buffer (`pbuf`) are written in the template GHDL's synthesis needs to infer
 RAM (one write enable, an unconditional read). Written otherwise (writes
@@ -221,7 +321,8 @@ remap (bit 1: the table is loaded into a 256-byte block RAM as the
 descriptor starts), scaled copy (bit 2), mirror and backwards (bit 3);
 strides are signed; lists in VRAM (bit 4: each entry fetched through the
 read cache into a fifth descriptor slot); start fractions for the scaled
-copy (bit 6, descriptor +28 and +29, see `scaled-start-fraction.md`);
+copy (bit 6, descriptor +28 and +29, see `scaled-start-fraction.md`;
+the bytes are per operation, the pixel blitter's +28-+30 being its own);
 the DMA fault bit (IRQ_STAT and IRQ_EN bit 3) and protected lists (DMA_CMD
 bit 3), together bit 7, see `dma-fault-protected-lists.md`.
 `tb_vicx_dma` checks them all against VICE's `dma_run` (the fractions
@@ -272,6 +373,14 @@ free slot, 4 slots a C64 cycle, 3 while the REU's DMA runs):
 - While REU DMA runs, two 8x8 8-bit tile layers, or the heaviest sprite
   line (640 8-bit pixels) over two layers, can miss pixels (drawn
   transparent, `lay_late`). Without REU DMA they fit.
+- Tile data at an address that is not a multiple of 8 costs two blocks
+  per tile row instead of one: while REU DMA runs, 8x8 8-bit tiles at an
+  unaligned tile base beside a bitmap layer miss pixels (about 66,000 a
+  frame in `tb_vicx_step3 -gEXT=true -gREU=true`). Keep tile data 8-byte
+  aligned where the REU may run.
+- Hires layers (v3, X1) are 4-bit bitmaps and 4-bit 16x16 tiles, which fit
+  even two at once with REU DMA running. 8x8 hires tiles would need a block
+  per tile, about 122 a line, and are reserved for that reason.
 - The DMA engine waits while a layer or the sprite engine fetches its
   line, so it cannot make them late; it runs in the rest of each line
   and in the border. Measured (`tests/hw/dma_bench.s`, 2026-11-17, before

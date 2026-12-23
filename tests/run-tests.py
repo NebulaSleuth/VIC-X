@@ -14,9 +14,23 @@ Directives in a test's header comments:
     ; RUN: <x64sc options>          one run; repeat the line for more runs
     ; MON: <file>                   monitor command file for the runs (-moncommands)
     ; PIXEL: <x> <y> <RRGGBB>       after the preceding RUN, the exit screenshot
-    ; PIXEL: <x> <y> !<RRGGBB>      pixel must (or must not) have this colour
+    ; PIXEL: <x> <y> !<RRGGBB>      pixel must (or must not) have this colour;
+                                    x in C64 pixels (doubled when the canvas
+                                    has two pixels per C64 pixel: VIC-X on
+                                    with hires layers, X1, switched on)
+    ; HPIXEL: <x> <y> <RRGGBB>      the same with x in hires pixels (that
+                                    canvas)
+    ; DIFFER: <x1> <y1> <x2> <y2>   after the preceding RUN, the two screenshot
+    ; SAME: <x1> <y1> <x2> <y2>     pixels (as they are in the file) must differ,
+                                    or be the same
     ; EXIT: cycle-limit             after the preceding RUN: the run is expected
                                     to end at the cycle limit (result on screen)
+
+The fork's x64sc is VIC-X v2.0 by default: of the CAP_FEAT2 features it has
+the maths unit and the no-badlines bit.  A test of a v3 feature switches the
+v3 features on in its RUN line (-vicxfeat2 255, and -vicxkawari for the
+Kawari front-end).  The v tests (vNN_*.s) are t tests run again with every
+feature on, where the expected capability values differ.
 
 In RUN options, {build} is replaced by the build directory (VICE also runs
 with that as its working directory) and {tests} by this directory.  A RUN that has its own -autostart
@@ -116,28 +130,32 @@ def png_read(path):
 def parse_test(path):
     runs, mon = [], None
     for line in path.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"\s*;\s*(RUN|MON|PIXEL|EXIT):\s*(.*?)\s*$", line)
+        m = re.match(r"\s*;\s*(RUN|MON|H?PIXEL|EXIT|DIFFER|SAME):\s*(.*?)\s*$", line)
         if not m:
             continue
         kind, arg = m.groups()
         if kind == "RUN":
-            runs.append({"args": arg.split(), "pixels": [], "cyclelimit": False})
+            runs.append({"args": arg.split(), "pixels": [], "pairs": [], "cyclelimit": False})
+        elif kind in ("DIFFER", "SAME"):
+            if not runs:
+                raise ValueError(f"{path.name}: {kind} before any RUN")
+            runs[-1]["pairs"].append(tuple(int(v) for v in arg.split()) + (kind == "SAME",))
         elif kind == "EXIT":
             if not runs or arg != "cycle-limit":
                 raise ValueError(f"{path.name}: bad EXIT line")
             runs[-1]["cyclelimit"] = True
         elif kind == "MON":
             mon = path.parent / arg
-        elif kind == "PIXEL":
+        elif kind in ("PIXEL", "HPIXEL"):
             if not runs:
-                raise ValueError(f"{path.name}: PIXEL before any RUN")
+                raise ValueError(f"{path.name}: {kind} before any RUN")
             x, y, col = arg.split()
             neg = col.startswith("!")
             col = col.lstrip("!")
             rgb = tuple(int(col[i:i + 2], 16) for i in (0, 2, 4))
-            runs[-1]["pixels"].append((int(x), int(y), rgb, neg))
+            runs[-1]["pixels"].append((int(x), int(y), rgb, neg, kind == "HPIXEL"))
     if not runs:
-        runs.append({"args": ["-vicx"], "pixels": [], "cyclelimit": False})
+        runs.append({"args": ["-vicx"], "pixels": [], "pairs": [], "cyclelimit": False})
     return runs, mon
 
 
@@ -171,7 +189,9 @@ def main():
     env = dict(os.environ)
     env["PATH"] = opts.dlldir + os.pathsep + env.get("PATH", "")
 
-    tests = sorted(HERE.glob("t[0-9][0-9]_*.s"))
+    tests = sorted(HERE.glob("t[0-9][0-9]_*.s")) + sorted(HERE.glob("k[0-9][0-9]_*.s"))   # k: the Kawari front-end
+    tests += sorted(HERE.glob("u[0-9][0-9]_*.s"))   # u: the Ultimate's turbo
+    tests += sorted(HERE.glob("v[0-9][0-9]_*.s"))   # v: t tests again with every v3 feature on
     if opts.filters:
         tests = [t for t in tests if any(f in t.stem for f in opts.filters)]
 
@@ -187,7 +207,7 @@ def main():
                 shot.unlink()
             cmd = [str(x64sc)] + BASE_ARGS + ["-limitcycles", opts.cycles,
                                               "-directory", str(data)]
-            if run["pixels"]:
+            if run["pixels"] or run["pairs"]:
                 cmd += ["-exitscreenshot", str(shot)]
             if mon:
                 cmd += ["-moncommands", str(mon)]
@@ -213,16 +233,28 @@ def main():
                     problems.append("cycle limit reached (no result written)")
                 else:
                     problems.append(f"check {code} failed")
-            for (x, y, rgb, neg) in run["pixels"]:
+            for (x, y, rgb, neg, hires) in run["pixels"]:
                 if not shot.exists():
                     problems.append("no screenshot")
                     break
-                _, _, pixel = png_read(shot)
-                got = pixel(x, y)
+                w, _, pixel = png_read(shot)
+                # VIC-X on with hires layers (X1): the canvas has two pixels
+                # per C64 pixel, so PIXEL x (in C64 pixels) is doubled; HPIXEL
+                # x is a hires x
+                got = pixel(x if hires else x * (2 if w > 600 else 1), y)
                 ok = (got != rgb) if neg else (got == rgb)
                 if not ok:
                     want = ("not " if neg else "") + "%02X%02X%02X" % rgb
                     problems.append(f"pixel {x},{y} is %02X%02X%02X, want {want}" % got)
+            for (x1, y1, x2, y2, same) in run["pairs"]:
+                if not shot.exists():
+                    problems.append("no screenshot")
+                    break
+                _, _, pixel = png_read(shot)
+                a, c = pixel(x1, y1), pixel(x2, y2)
+                if (a == c) != same:
+                    problems.append(f"pixels {x1},{y1} and {x2},{y2} are %02X%02X%02X and %02X%02X%02X, want "
+                                    % (a + c) + ("the same" if same else "different"))
             if problems:
                 failed += 1
                 print(f"FAIL  {label}: " + "; ".join(problems))

@@ -10,6 +10,11 @@
 -- With EXT, VRAM is behind a model of the SDRAM controller's VIC-X port that
 -- takes a request only at the start of a VIC-X slot (4 of the 8 slots in
 -- each C64 cycle, 3 with REU DMA running) and answers like the controller.
+-- With OPQ the block has v3 opaque colour 0 (X4); three frames set layer
+-- mode bit 4 on the tile layers (both, in either order, then only the back
+-- one), which a build without it must ignore.  With HIRES it has hires
+-- layers (X1): every pixel is checked in both halves, and three frames set
+-- mode bit 7.
 -- Run with hdl/run_sim.sh; prints PASS or the failures and exits 1.
 
 library ieee;
@@ -21,8 +26,11 @@ use work.vicx_pkg.all;
 entity tb_vicx_step3 is
     generic (
         EXT  : boolean := false;    -- VRAM through the vx_* port
+        LSHARED : boolean := false; -- both layers from the shared engine (vicx_layers)
         REU  : boolean := false;    -- REU DMA holds the DMA0 slot (EXT only)
-        WX   : natural := 120       -- first window pixel in the line
+        WX   : natural := 120;      -- first window pixel in the line
+        OPQ  : boolean := false;    -- v3 opaque colour 0 (X4, CAP_FEAT2 bit 3)
+        HIRES : boolean := false    -- v3 hires layers (X1, CAP_FEAT2 bit 0)
     );
 end entity;
 
@@ -31,6 +39,13 @@ architecture sim of tb_vicx_step3 is
     constant LINE_CLK  : natural := 63 * 32;
     constant LINE_PIX  : natural := LINE_CLK / 4;
     constant LINES     : natural := 312;
+    function feat2_of(o, h : boolean) return std_logic_vector is
+        variable v : std_logic_vector(7 downto 0) := x"00";
+    begin
+        if o then v(3) := '1'; end if;
+        if h then v(0) := '1'; end if;
+        return v;
+    end function;
 
     type vram_t is array (0 to 131071) of std_logic_vector(7 downto 0);
     type pal_t  is array (0 to 255) of std_logic_vector(23 downto 0);
@@ -153,7 +168,8 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => x"03",
-                     EXT_VRAM => EXT)
+                     CAP_FEAT2 => feat2_of(OPQ, HIRES), EXT_VRAM => EXT,
+                     LAYER_SHARED => LSHARED)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
@@ -236,6 +252,11 @@ begin
         variable ordr       : std_logic_vector(7 downto 0) := (others => '0');
         variable st         : sets_t := (others => (others => (others => '0')));
         variable exp        : std_logic_vector(23 downto 0);
+        variable exp2       : std_logic_vector(23 downto 0);   -- the pixel's second half
+        variable vexp       : std_logic_vector(23 downto 0);
+        type exp_pair_t is array (0 to 1) of std_logic_vector(23 downto 0);
+        variable expv       : exp_pair_t;
+        variable c2         : natural := 0;     -- clocks to the second half's check
         variable exp_ok     : boolean := false;
         variable exp_lay    : boolean := false;
         variable exp_x      : integer;
@@ -245,7 +266,7 @@ begin
         variable in_win     : boolean;
         variable bg         : std_logic;
         variable err_n, cmp_n, shown_n, late_n : natural := 0;
-        type src_arr is array (0 to 2) of natural;     -- 0 VIC-II, 1 layer 0, 2 layer 1
+        type src_arr is array (0 to 2) of integer;     -- 0 VIC-II, 1 layer 0, 2 layer 1
         variable seq        : src_arr;
         variable pri        : src_arr;
         variable t          : natural;
@@ -264,14 +285,32 @@ begin
         end function;
 
         -- layer_line for one pixel
-        impure function lay_px(l : set_t; yy, xx : natural) return natural is
+        -- the layer's palette index at window half-pixel hx (window pixel
+        -- * 2 + half) on line yy, or -1: transparent.  A lores layer shows
+        -- pixel hx / 2; a hires one (v3, X1: mode bit 7) pixel hx: 4-bit
+        -- bitmaps and 16x16 tiles; 8-bit modes and 8x8 tiles show nothing.
+        impure function lay_px(l : set_t; yy, hx : natural) return integer is
             variable mode, m, dw : natural;
             variable base, stride, row, lx, tsize, tbytes, mapw, maph : natural;
             variable tbase, sx, sy, ly, py, maprow, tx, pxx, entry, r, trow, bank, n : natural;
             variable bpp8 : boolean;
             variable b : natural;
+            variable zop : boolean;         -- this layer: colour 0 opaque
+            variable xx  : natural;         -- the layer's x before double width
         begin
             mode := u8(l(0));
+            if (mode / 32) mod 4 /= 0 then          -- v3 extended mode: not built
+                return -1;
+            end if;
+            if HIRES and mode >= 128 then
+                if mode mod 2 = 1 or mode mod 8 = 0 then    -- 8-bit, 8x8 tiles: reserved
+                    return -1;
+                end if;
+                xx := hx;
+            else
+                xx := hx / 2;
+            end if;
+            zop := OPQ and (mode / 16) mod 2 = 1;     -- v3 (X4): colour 0 opaque
             m := mode mod 4;
             dw := (mode / 8) mod 2;
             base := (u8(l(4)) mod 2) * 65536 + u8(l(3)) * 256 + u8(l(2));
@@ -280,11 +319,13 @@ begin
                 row := base + yy * stride;
                 lx := xx / (2 ** dw);
                 if m = 3 then
-                    return u8(ref_vram((row + lx) mod 131072));
+                    b := u8(ref_vram((row + lx) mod 131072));
+                    if b = 0 and not zop then return -1; end if;
+                    return b;
                 end if;
                 b := u8(ref_vram((row + lx / 2) mod 131072));
                 if lx mod 2 = 0 then n := b / 16; else n := b mod 16; end if;
-                if n = 0 then return 0; end if;
+                if n = 0 and not zop then return -1; end if;
                 return (u8(l(14)) mod 16) * 16 + n;
             end if;
             if (mode / 4) mod 2 = 1 then tsize := 16; else tsize := 8; end if;
@@ -312,11 +353,13 @@ begin
             bank := (entry / 4096) * 16;
             if (entry / 1024) mod 2 = 1 then pxx := tsize - 1 - pxx; end if;
             if bpp8 then
-                return u8(ref_vram((trow + pxx) mod 131072));
+                b := u8(ref_vram((trow + pxx) mod 131072));
+                if b = 0 and not zop then return -1; end if;
+                return b;
             end if;
             b := u8(ref_vram((trow + pxx / 2) mod 131072));
             if pxx mod 2 = 0 then n := b / 16; else n := b mod 16; end if;
-            if n = 0 then return 0; end if;
+            if n = 0 and not zop then return -1; end if;
             return bank + n;
         end function;
     begin
@@ -338,6 +381,20 @@ begin
             end if;
         end if;
         exp_ok := false;
+        -- the second half of the pixel (v3, X1): taken two clocks later
+        if c2 > 0 then
+            c2 := c2 - 1;
+            if c2 = 0 and checking then
+                cmp_n := cmp_n + 1;
+                if rgb_out /= exp2 then
+                    err_n := err_n + 1;
+                    if err_n <= 10 then
+                        report "FAIL: line " & integer'image(exp_ln) & " x " & integer'image(exp_x) &
+                               " (second half): got $" & hex(rgb_out) & ", want $" & hex(exp2) severity error;
+                    end if;
+                end if;
+            end if;
+        end if;
 
         if line_st = '1' then
             ctl  := ref_ctrl;
@@ -361,18 +418,20 @@ begin
         if pix_ce = '1' then
             idx := to_integer(unsigned(vic_idx));
             if ctl(3) = '1' then
-                exp := ref_pal(idx);
+                vexp := ref_pal(idx);
             else
-                exp := stock_of(idx);
+                vexp := stock_of(idx);
             end if;
             exp_lay := false;
+            for h in 0 to 1 loop
+            exp := vexp;
             if vic_win = '1' and vic_border = '0' then
                 y := to_integer(unsigned(raster_y)) - 51;
                 x := px - WX;
                 for n in 0 to 1 loop
-                    lp(n + 1) := 0;
+                    lp(n + 1) := -1;
                     if ctl(n) = '1' then
-                        lp(n + 1) := lay_px(st(n), y, x);
+                        lp(n + 1) := lay_px(st(n), y, 2 * x + h);
                     end if;
                 end loop;
                 done_px := false;
@@ -382,14 +441,19 @@ begin
                             if not (ctl(4) = '1' and vic_bg = '1') then
                                 done_px := true;        -- an opaque VIC-II pixel
                             end if;
-                        elsif lp(seq(k)) /= 0 then
+                        elsif lp(seq(k)) >= 0 then
                             exp := ref_pal(lp(seq(k)));
-                            exp_lay := true;
+                            if h = 0 then exp_lay := true; end if;
                             done_px := true;
                         end if;
                     end if;
                 end loop;
             end if;
+            expv(h) := exp;
+            end loop;
+            exp    := expv(0);
+            exp2   := expv(1);
+            c2     := 3;
             exp_ok := true;
             exp_x  := px - WX;
             exp_ln := to_integer(unsigned(raster_y));
@@ -629,8 +693,14 @@ begin
 
         -- CAP_FEAT
         rd(16#D047#, v);
-        if v /= x"03" then
-            report "FAIL: CAP_FEAT $" & hex(v) & ", want $03" severity error;
+        if v /= x"83" then                -- v2: bit 7, CAP_FEAT2 valid
+            report "FAIL: CAP_FEAT $" & hex(v) & ", want $83" severity error;
+            errors := errors + 1;
+        end if;
+        -- v3: CAP_FEAT2 has X4 only in the OPQ build
+        rd(16#D05C#, v);
+        if v /= feat2_of(OPQ, HIRES) then
+            report "FAIL: CAP_FEAT2 $" & hex(v) & ", want $" & hex(feat2_of(OPQ, HIRES)) severity error;
             errors := errors + 1;
         end if;
 
@@ -682,6 +752,31 @@ begin
         set_layer(0, 16#04#, 16#0D#, 16#08000#, 16#10000#, 64 * 16 - 5, 4090);
         set_layer(1, 16#0D#, 16#03#, 16#0C000#, 16#18000#, 4000, 0);
         frame_check("16x16 tiles 4-bit and 8-bit double width, wrapping");
+
+        -- the same with mode bit 4: opaque colour 0 (v3, X4) with OPQ,
+        -- ignored without; layer 0 in front shows bank entry 0s
+        set_layer(0, 16#14#, 16#0D#, 16#08000#, 16#10000#, 64 * 16 - 5, 4090);
+        set_layer(1, 16#1D#, 16#03#, 16#0C000#, 16#18000#, 4000, 0);
+        frame_check("16x16 tiles, mode bit 4");
+        set_order(16#04#);                  -- layer 1 (8-bit) in front
+        frame_check("16x16 tiles, mode bit 4, layer 1 in front");
+        set_order(16#00#);
+        -- only the back layer opaque: its entry 0s show through the front
+        -- layer's transparent colour 0
+        set_layer(0, 16#04#, 16#0D#, 16#08000#, 16#10000#, 64 * 16 - 5, 4090);
+        frame_check("16x16 tiles, mode bit 4 on the back layer only");
+
+        -- mode bit 7: hires (v3, X1) with HIRES, ignored without.  4-bit
+        -- 16x16 tiles on both layers, scrolled; then double width on layer
+        -- 1; then 8x8 tiles and 8-bit (reserved: nothing with HIRES)
+        set_layer(0, 16#84#, 16#02#, 16#00000#, 16#02000#, 333, 17);
+        set_layer(1, 16#84#, 16#0D#, 16#08000#, 16#10000#, 64 * 16 - 5, 4090);
+        frame_check("hires 4-bit 16x16 tiles on both layers");
+        set_layer(1, 16#8C#, 16#0D#, 16#08000#, 16#10000#, 64 * 16 - 5, 4090);
+        frame_check("hires 4-bit 16x16 tiles, layer 1 double width");
+        set_layer(0, 16#80#, 16#02#, 16#00000#, 16#02000#, 333, 17);
+        set_layer(1, 16#8D#, 16#03#, 16#0C000#, 16#18000#, 4000, 0);
+        frame_check("hires 4-bit 8x8 and 8-bit tiles (nothing with HIRES)");
 
         -- unaligned tile data, and a 4-bit bitmap in bank 3 on layer 1
         set_layer(0, 16#01#, 16#05#, 16#00010#, 16#0A003#, 333, 1234);

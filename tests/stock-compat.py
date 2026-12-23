@@ -5,14 +5,19 @@
 """Check that VIC-X leaves stock VIC-II behaviour unchanged.
 
 Runs the self-checking VICE testprogs listed in stock-compat.txt in up to
-three configurations and compares them:
+four configurations and compares them:
 
     stock    an unmodified x64sc 3.10 build (optional, --stock)
     off      the VIC-X fork with VIC-X disabled (+vicx)
-    locked   the VIC-X fork with VIC-X enabled but locked (-vicx)
+    locked   the VIC-X fork with VIC-X enabled but locked (-vicx): v2.0
+    locked3  the same with every v3 feature switched on
+             (-vicx -vicxfeat2 255 -vicxkawari)
 
 Each run must reach the same debug-cart exit code, and the exit screenshots
-must be byte-identical across the configurations.
+must show the same picture in every configuration.  With VIC-X enabled and
+hires layers (v3, X1) switched on the x64sc canvas has two pixels per C64
+pixel, so the locked3 run's screenshot is twice as wide: it must be the
+other picture with every pixel doubled.
 
 Get the test programs first (needs Subversion; MSYS2 has it in /usr/bin):
     svn export https://svn.code.sf.net/p/vice-emu/code/testprogs/VICII <dir>/VICII
@@ -33,6 +38,19 @@ DEFAULT_X64SC = os.environ.get(
 DEFAULT_DLLDIR = os.environ.get("VICX_DLLDIR", r"C:\msys64\ucrt64\bin")
 
 
+def picture(path):
+    """The screenshot's pixels, one per C64 pixel: a 2x wide one (VIC-X
+    enabled with hires layers) is halved, but only if every pixel pair is equal; otherwise
+    its own pixels, which then cannot match a 1x one."""
+    sys.path.insert(0, str(HERE))
+    rt = __import__("run-tests")
+    w, h, pixel = rt.png_read(path)
+    rows = [[pixel(x, y) for x in range(w)] for y in range(h)]
+    if w > 600 and all(r[x] == r[x + 1] for r in rows for x in range(0, w, 2)):
+        rows = [r[0::2] for r in rows]
+    return hashlib.sha1(repr(rows).encode()).hexdigest()[:12]
+
+
 def run(exe, data, prg, cycles, extra, shot, env):
     cmd = [str(exe), "-default", "-seed", "1", "-debugcart", "-warp",
            "-sounddev", "dummy", "-autostartprgmode", "1",
@@ -46,7 +64,7 @@ def run(exe, data, prg, cycles, extra, shot, env):
         code = p.returncode
     except subprocess.TimeoutExpired:
         code = "timeout"
-    digest = hashlib.sha1(shot.read_bytes()).hexdigest()[:12] if shot.exists() else "-"
+    digest = picture(shot) if shot.exists() else "-"
     return code, digest
 
 
@@ -72,6 +90,7 @@ def main():
         configs.append(("stock", Path(opts.stock), []))
     configs.append(("off", x64sc, ["+vicx"]))
     configs.append(("locked", x64sc, ["-vicx"]))
+    configs.append(("locked3", x64sc, ["-vicx", "-vicxfeat2", "255", "-vicxkawari"]))
 
     bad = total = 0
     for line in (HERE / "stock-compat.txt").read_text().splitlines():

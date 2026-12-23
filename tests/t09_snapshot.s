@@ -4,7 +4,8 @@
 ; t09_snapshot - VIC-X state survives a snapshot save and load.
 ;
 ; Run 1 sets up VIC-X state (unlocked, CTRL with the palette remap, port
-; addresses, palette entry 0 = red, a VRAM byte), calls a trap at $033C
+; addresses, palette entry 0 = red, a VRAM byte; v3: port offsets; v2: the
+; maths unit after a divide by zero), calls a trap at $033C
 ; where a monitor tracepoint saves a snapshot, then checks the state and
 ; exits through the debug cartridge.
 ;
@@ -16,7 +17,11 @@
 ; and shows it as the background, and the run ends at the cycle limit with
 ; a screenshot.  The border (colour 0) must show the remapped red.
 ;
-; RUN: -vicx -moncommands {tests}/t09_snapshot.mon
+; Run 1 has every feature switched on (-vicxfeat2 255) and runs 2 and 3
+; start with the default set, so the snapshot must bring the feature set
+; with it: the port offsets are checked after the load.
+;
+; RUN: -vicx -vicxfeat2 255 -moncommands {tests}/t09_snapshot.mon
 ; RUN: -vicx -autostart {build}/t09_snapshot.vsf
 ; EXIT: cycle-limit
 ; PIXEL: 4 4 FF0000
@@ -57,6 +62,30 @@ main:
         VICX_P0_SET $1ABCD, VICX_STEP_0
         lda #$A5
         sta VICX_P0_DATA
+        ; v3: a byte at $1ABCD + 5 through ODATA; offsets 5 and 3
+        lda #$05
+        sta VICX_P0_OFS
+        lda #$C3
+        sta VICX_P0_ODATA
+        lda #$03
+        sta VICX_P1_OFS
+        ; v2: the maths unit after $1234 / 0 (R = $1234FFFF, flag set)
+        lda #$34
+        sta VICX_MATH_AL
+        lda #$12
+        sta VICX_MATH_AH
+        lda #$00
+        sta VICX_MATH_BL
+        sta VICX_MATH_BH
+        lda #VICX_MATH_DIVU
+        sta VICX_MATH_OP
+:       bit VICX_MATH_OP
+        bmi :-
+        ; then a new B, which the snapshot must keep (it leaves R and the flag)
+        lda #$78
+        sta VICX_MATH_BL
+        lda #$56
+        sta VICX_MATH_BH
         VICX_P0_SET $12345, VICX_STEP_160 | VICX_STEP_BACK
         lda #$67
         sta VICX_P1_ADDRL
@@ -74,11 +103,24 @@ main:
         EXPECT VICX_P0_ADDRM, >$12345, 6
         EXPECT VICX_P0_ADDRH, VICX_STEP_160 | VICX_STEP_BACK | $01, 7
         VICX_P0_SET $1ABCD, VICX_STEP_0
+        EXPECT VICX_P0_ODATA, $C3, 12  ; v3: the offset still applies
         EXPECT VICX_P0_DATA, $A5, 8
         VICX_P0_SET VICX_PALETTE, VICX_STEP_1
         EXPECT VICX_P0_DATA, $FF, 9
         EXPECT VICX_P0_DATA, $00, 10
         EXPECT VICX_P0_DATA, $00, 11
+        ; v2 and v3 state
+        EXPECT VICX_P0_OFS,  $05, 13
+        EXPECT VICX_P1_OFS,  $03, 14
+        EXPECT VICX_MATH_AL, $34, 15
+        EXPECT VICX_MATH_AH, $12, 16
+        EXPECT VICX_MATH_BL, $78, 17
+        EXPECT VICX_MATH_BH, $56, 23
+        EXPECT VICX_MATH_OP, VICX_MATH_DIV0, 18
+        EXPECT VICX_MATH_R0, $FF, 19
+        EXPECT VICX_MATH_R1, $FF, 20
+        EXPECT VICX_MATH_R2, $34, 21
+        EXPECT VICX_MATH_R3, $12, 22
         PASS
 
 ; Show the result: background = colour 6, palette entry 6 = green on pass,

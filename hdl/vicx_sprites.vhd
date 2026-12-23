@@ -291,8 +291,15 @@ begin
     ---------------------------------------------------------------------------
     -- the table
 
+    -- (the live copy is eight memories of N_ENT bytes; past 64 entries
+    -- Vivado would give each half a block RAM tile, eight of them for a
+    -- kilobit each, so they are kept in LUT RAM: about 200 LUTs more at
+    -- 128 entries and four tiles fewer.  Quartus has no such attribute and
+    -- chooses as before.)
     live_mem : for l in 0 to 7 generate
         signal lane : byte_ram := (others => (others => '0'));
+        attribute ram_style : string;
+        attribute ram_style of lane : signal is "distributed";
     begin
         process (clk)
         begin

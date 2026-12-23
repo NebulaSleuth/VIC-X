@@ -1,8 +1,8 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; t37_dma_fault - the DMA fault bit and protected lists (CAP_BLIT bit 7;
-; hdl/dma-fault-protected-lists.md).
+; t46_dma_fault - the DMA fault bit and protected lists (CAP_BLIT bit 7;
+; hdl/dma-fault-protected-lists.md).  From v1, where it is t37_dma_fault.
 ;
 ; IRQ_STAT bit 3 is set by a write to DMA_CMD while the engine is busy (the
 ; write is ignored), and by a protected list (DMA_CMD bits 2 and 3) at an

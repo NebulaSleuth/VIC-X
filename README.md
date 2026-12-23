@@ -6,6 +6,13 @@ palette, two tile/bitmap layers, a 128-sprite engine, 128 KB of VRAM, 16 MB
 of XRAM shared with the REU, and a DMA/blitter. A stock program sees no
 difference until it unlocks VIC-X.
 
+The current version is v2.0: v1 with a maths unit and a no-badlines bit,
+on all three platforms ([notes/v2.md](notes/v2.md)). The features planned
+as v3 (hires, text and 2-bit layers, opaque colour 0, a pixel blitter, port
+offsets and a Kawari front-end, [notes/v3-plan.md](notes/v3-plan.md)) are
+in this tree too, each behind its capability bit and switched off in the
+v2.0 builds.
+
 The specification, with every register and worked examples in BASIC and
 assembly, is published at <https://extrastrength.com/vic-x-docs.html>.
 This repository holds everything that is not emulator code:
@@ -176,6 +183,19 @@ options and environment variables.
 | `t27_windows`      | XRAM windows: CAP_XRAM, paging, REU sharing, priority over ROM, slot rules, code in a window |
 | `t28_dma`          | DMA: fill, copy, masked 2D, chains, busy, IRQ bit, register space, start while busy, length 0 |
 
+The `uNN_*.s` tests are for the fork's model of the C64 Ultimate's turbo and
+REU preload (`vice-vicx/VICX.md`), not for VIC-X:
+
+| Test | What it checks |
+|------|----------------|
+| `u01_turbo_regs` | `$D031`, `$D07A/$D07B` and the mirrors in "U64 Turbo Registers" mode |
+| `u02_turbo_enable_bit` | `$D030`, `$D031` and `$D0BC` in "TurboEnable Bit" mode with SuperCPU detection |
+| `u03_turbo_off` | no turbo registers with Turbo Control off or manual |
+| `u04_turbo_speed` | the hold after a reset, CPU cycles per PHI2 cycle, badline timing, bus cycles and chip register accesses |
+| `u05_turbo_pixels` | colour register writes land on their pixel: four-pixel stripes |
+| `u06_turbo_snapshot` | the turbo state in a snapshot |
+| `u07_reu_preload` | `-reupreload` with `-reupreloadoffset` |
+
 ### On an Ultimate over the network
 
 `tests/hw/` runs programs on a real Ultimate (U64, C64 Ultimate) through
@@ -200,13 +220,25 @@ a green border and PASS, or a red border and FAIL with the code in hex
 The script loads the core fresh with the PRG through a launch file, takes a
 screenshot over SSH, and judges the border. Needs SSH key access as root.
 
-    python tests/hw/run_mister.py [--host 192.168.1.140] [test ...]
+    python tests/hw/run_mister.py [--host 192.168.1.73] [test ...]
 
 The default set is the step 1 tests that need neither VICE's monitor nor
 snapshots: t01, t03, t04, t05, t07, t08, t29. Screenshots land in
 `tests/build/mister/`. On hardware t04 takes the build's own sizes (sprite
 counts, VRAM, XRAM) within the spec's ranges; it fails with code 07 on a
 build without sprites, where CAP_SPR reads 0.
+
+A build has the CAP_FEAT2 features it was given: a v2.0 build has the
+maths unit and the no-badlines bit, and the other six are v3. On hardware
+each feature test (t37 to t44) ends at once with a green border and SKIP on
+the top line, nothing checked, when the build's CAP_FEAT2 lacks its
+feature, and t36 takes the build's own CAP_FEAT2. The fork's x64sc is
+VIC-X v2.0 by default (CAP_FEAT2 `$A0`): a test of a v3 feature switches
+the v3 features on in its own `; RUN:` line (`-vicxfeat2 255`, and
+`-vicxkawari` for the Kawari front-end), so in VICE a missing feature is
+still a failure. `v04_id_caps` and `v36_caps2` are t04 and t36 again with
+every feature on, and `t47_v2_only` checks what a v2.0 build does with the
+v3 bits.
 
 `tools/u64screen.py <host> out.png` draws the text screen from memory, with
 no stream; `tools/u64grab.py <host> out.png` grabs one frame from the video

@@ -2,7 +2,8 @@
 ; Copyright (C) 2026 Michael Hartman
 ;
 ; t06_reset - a machine reset locks VIC-X and restores its defaults
-; (CTRL, ports, palette entries 0-15).
+; (CTRL, ports, palette entries 0-15, and the v3 port offsets and v2 maths
+; unit).
 ;
 ; Phase 1 unlocks VIC-X, saves the stock palette, changes CTRL, a port and
 ; palette entries, puts a CBM80 signature at $8000 and jumps to a trap at
@@ -10,7 +11,10 @@
 ; (like the reset button; RAM survives).  The KERNAL then starts phase 2
 ; through the CBM80 vector, which checks the state after the reset.
 ;
-; RUN: -vicx
+; The port offsets are a v3 feature, so the run switches the v3 features on
+; (the test runs in the VICE model only: it needs the monitor).
+;
+; RUN: -vicx -vicxfeat2 255
 ; MON: t06_reset.mon
 
 .include "harness.inc"
@@ -69,6 +73,28 @@ main:
         ; and a byte of VRAM, which survives the reset like RAM
         lda #$5C
         sta VICX_P0_DATA
+        ; v3 and v2: port offsets, and the maths unit left after a divide by zero
+        lda #$11
+        sta VICX_P0_OFS
+        lda #$22
+        sta VICX_P1_OFS
+        lda #$34
+        sta VICX_MATH_AL
+        lda #$12
+        sta VICX_MATH_AH
+        lda #$00
+        sta VICX_MATH_BL
+        sta VICX_MATH_BH
+        lda #VICX_MATH_DIVU
+        sta VICX_MATH_OP
+:       bit VICX_MATH_OP
+        bmi :-
+        EXPECT VICX_MATH_OP, VICX_MATH_DIV0, 16
+        ; B changed afterwards, so the reset has something to clear
+        lda #$78
+        sta VICX_MATH_BL
+        lda #$56
+        sta VICX_MATH_BH
 
         lda #1
         sta phase1_done
@@ -118,6 +144,21 @@ phase2:
         ; VRAM kept its contents
         VICX_P0_SET $12345, VICX_STEP_0
         EXPECT VICX_P0_DATA, $5C, 15
+
+        ; the offsets (v3) and the maths unit's operands, result and flag
+        ; (v2) are all 0 again
+        EXPECT VICX_P0_OFS,  $00, 17
+        EXPECT VICX_P1_OFS,  $00, 18
+        EXPECT VICX_MATH_AL, $00, 19
+        EXPECT VICX_MATH_AH, $00, 20
+        EXPECT VICX_MATH_BL, $00, 27
+        EXPECT VICX_MATH_BH, $00, 28
+        EXPECT VICX_MATH_OP, $00, 21
+        EXPECT VICX_MATH_R0, $00, 22
+        EXPECT VICX_MATH_R1, $00, 23
+        EXPECT VICX_MATH_R2, $00, 24
+        EXPECT VICX_MATH_R3, $00, 25
+        EXPECT VICX_STATUS2, $00, 26
 
         VICX_LOCK_SEQ
         PASS

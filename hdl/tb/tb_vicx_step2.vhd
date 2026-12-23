@@ -15,6 +15,16 @@
 -- With DMA as well, a VRAM-to-VRAM copy of 128 KB onto itself (the contents
 -- stay the same) runs through every checked frame, so the layer's fetch
 -- competes with the DMA engine for the slots.
+-- With OPQ the block has v3 opaque colour 0 (X4); two frames set layer mode
+-- bit 4, which a build without it must ignore.  With HIRES it has hires
+-- layers (X1): every pixel is checked in both halves (the second two
+-- clocks after the first), and three frames set mode bit 7.  With BMP2 it
+-- has 2-bit bitmaps (X2, extended mode 01); without, those frames show
+-- nothing.  With TEXT it has text layers and 1-bit bitmaps (X3, extended
+-- modes 10 and 11): the model reads the character set at the start of each
+-- frame and moves the blink on as VICE's text_frame does; the characters,
+-- attributes and glyphs come from the pseudo-random VRAM, so every
+-- attribute bit turns up.  Without TEXT those frames show nothing.
 -- Run with hdl/run_sim.sh; prints PASS or the failures and exits 1.
 
 library ieee;
@@ -26,21 +36,41 @@ use work.vicx_pkg.all;
 entity tb_vicx_step2 is
     generic (
         EXT  : boolean := false;    -- VRAM through the vx_* port
+        LSHARED : boolean := false; -- both layers from the shared engine (vicx_layers)
         REU  : boolean := false;    -- REU DMA holds the DMA0 slot (EXT only)
         DMA  : boolean := false;    -- the DMA engine copies VRAM onto itself
                                     -- all through each checked frame (EXT only)
-        WX   : natural := 120       -- first window pixel in the line
+        WX   : natural := 120;      -- first window pixel in the line
+        OPQ  : boolean := false;    -- v3 opaque colour 0 (X4, CAP_FEAT2 bit 3)
+        HIRES : boolean := false;   -- v3 hires layers (X1, CAP_FEAT2 bit 0)
+        BMP2 : boolean := false;    -- v3 2-bit bitmaps (X2, CAP_FEAT2 bit 1)
+        TEXT : boolean := false;    -- v3 text layers, 1-bit bitmaps (X3, CAP_FEAT2 bit 2)
+        KW   : boolean := false     -- the Kawari front-end too (CAP_FEAT bit 6, with X7), locked
     );
 end entity;
 
 architecture sim of tb_vicx_step2 is
 
     constant LINE_CLK  : natural := 63 * 32;
-    function feat_of(d : boolean) return std_logic_vector is
+    function feat_of(d, k : boolean) return std_logic_vector is
+        variable v : std_logic_vector(7 downto 0) := x"02";
     begin
-        if d then return x"0A"; else return x"02"; end if;
+        if d then v(3) := '1'; end if;
+        if k then v(6) := '1'; end if;
+        return v;
     end function;
-    constant FEAT      : std_logic_vector(7 downto 0) := feat_of(DMA and EXT);
+    constant FEAT      : std_logic_vector(7 downto 0) := feat_of(DMA and EXT, KW);
+    function feat2_of(o, h, b2, t : boolean) return std_logic_vector is
+        variable v : std_logic_vector(7 downto 0) := x"00";
+    begin
+        if o then v(3) := '1'; end if;
+        if h then v(0) := '1'; end if;
+        if b2 then v(1) := '1'; end if;
+        if t then v(2) := '1'; end if;
+        if KW then v(6) := '1'; end if;     -- the front-end needs X7
+        return v;
+    end function;
+    constant FEAT2     : std_logic_vector(7 downto 0) := feat2_of(OPQ, HIRES, BMP2, TEXT);
     constant LINE_PIX  : natural := LINE_CLK / 4;
     constant LINES     : natural := 312;
 
@@ -162,7 +192,7 @@ begin
 
     dut : entity work.vicx
         generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => FEAT,
-                     EXT_VRAM => EXT)
+                     CAP_FEAT2 => FEAT2, EXT_VRAM => EXT, LAYER_SHARED => LSHARED)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
@@ -243,6 +273,13 @@ begin
         variable ctl        : std_logic_vector(7 downto 0) := (others => '0');
         variable st         : set_t := (others => (others => '0'));
         variable exp        : std_logic_vector(23 downto 0);
+        variable exp2       : std_logic_vector(23 downto 0);   -- the pixel's second half
+        variable vexp       : std_logic_vector(23 downto 0);
+        type exp_pair_t is array (0 to 1) of std_logic_vector(23 downto 0);
+        variable expv       : exp_pair_t;
+        variable c2         : natural := 0;     -- clocks to the second half's check
+        variable hr         : boolean;
+        variable b2         : boolean;
         variable exp_ok     : boolean := false;
         variable exp_lay    : boolean := false;
         variable exp_x      : integer;
@@ -256,6 +293,16 @@ begin
         variable in_win     : boolean;
         variable bg         : std_logic;
         variable err_n, cmp_n, shown_n, late_n : natural := 0;
+        -- text (X3): the character set read at the frame's start, the blink
+        type font_t is array (0 to 4095) of std_logic_vector(7 downto 0);
+        variable font       : font_t := (others => (others => '0'));
+        variable t3, b1     : boolean;
+        variable bl_p, bl_cnt : natural := 0;
+        variable bl_on      : boolean := true;
+        variable tb, pp     : natural;
+        variable sx, sy, ly, cr, cc, lxs, ab, o : natural;
+        variable ch, at, g  : std_logic_vector(7 downto 0);
+        variable opq0       : boolean;
 
         impure function rnd(m : natural) return natural is
         begin
@@ -282,6 +329,44 @@ begin
             end if;
         end if;
         exp_ok := false;
+        -- the second half of the pixel (v3, X1): taken two clocks later
+        if c2 > 0 then
+            c2 := c2 - 1;
+            if c2 = 0 and checking then
+                cmp_n := cmp_n + 1;
+                if rgb_out /= exp2 then
+                    err_n := err_n + 1;
+                    if err_n <= 10 then
+                        report "FAIL: line " & integer'image(exp_ln) & " x " & integer'image(exp_x) &
+                               " (second half): got $" & hex(rgb_out) & ", want $" & hex(exp2) severity error;
+                    end if;
+                end if;
+            end if;
+        end if;
+
+        -- start of a frame (X3): the character set and the blink, from the
+        -- setup as last written
+        if TEXT and frame_st = '1' then
+            if ref_set(0)(6 downto 5) = "10" then
+                tb := to_integer(unsigned(ref_set(7)(0 downto 0)) & unsigned(ref_set(6)) &
+                                 unsigned(ref_set(5)(7 downto 3)) & "000");
+                for i in 0 to 4095 loop
+                    font(i) := ref_vram((tb + i) mod 131072);
+                end loop;
+            end if;
+            pp := to_integer(unsigned(ref_set(22)));
+            if pp /= 0 and pp /= bl_p then
+                bl_cnt := 0;
+                bl_on  := true;
+            elsif pp /= 0 then
+                bl_cnt := bl_cnt + 1;
+                if bl_cnt >= pp then
+                    bl_cnt := 0;
+                    bl_on  := not bl_on;
+                end if;
+            end if;
+            bl_p := pp;
+        end if;
 
         if line_st = '1' then
             ctl := ref_ctrl;        -- latched with the block
@@ -291,19 +376,81 @@ begin
         if pix_ce = '1' then
             idx := to_integer(unsigned(vic_idx));
             if ctl(3) = '1' then
-                exp := ref_pal(idx);
+                vexp := ref_pal(idx);
             else
-                exp := stock_of(idx);
+                vexp := stock_of(idx);
             end if;
             exp_lay := false;
-            if vic_win = '1' and ctl(0) = '1' and st(0)(1) = '1' then
+            -- v3 hires (X1): with mode bit 7 a 4-bit layer has a pixel per
+            -- half; with an 8-bit mode it draws nothing (reserved)
+            hr := HIRES and st(0)(7) = '1';
+            for h in 0 to 1 loop
+            expv(h) := vexp;
+            -- v3 extended modes (mode bits 5-6): 01 the 2-bit bitmap with
+            -- BMP2 (X2, bits 0-2 ignored); the others not built, nothing shown
+            b2 := BMP2 and st(0)(6 downto 5) = "01";
+            t3 := TEXT and st(0)(6 downto 5) = "10";
+            b1 := TEXT and st(0)(6 downto 5) = "11";
+            opq0 := OPQ and st(0)(4) = '1';
+            if vic_win = '1' and ctl(0) = '1' and
+               (b2 or t3 or b1 or (st(0)(1) = '1' and not (hr and st(0)(0) = '1') and st(0)(6 downto 5) = "00")) then
                 y      := to_integer(unsigned(raster_y)) - 51;
-                lx     := px - WX;
+                if hr then
+                    lx := 2 * (px - WX) + h;
+                else
+                    lx := px - WX;
+                end if;
                 if st(0)(3) = '1' then lx := lx / 2; end if;
                 base   := to_integer(unsigned(st(4)(0 downto 0)) & unsigned(st(3)) & unsigned(st(2)));
                 stride := to_integer(unsigned(st(13)(2 downto 0)) & unsigned(st(12)));
                 row    := base + y * stride;
-                if st(0)(0) = '1' then
+                if t3 then
+                    -- text: cell (column cc, row cr) after scroll
+                    sx  := to_integer(unsigned(st(9)(3 downto 0)) & unsigned(st(8)));
+                    sy  := to_integer(unsigned(st(11)(3 downto 0)) & unsigned(st(10)));
+                    ly  := y + sy;
+                    cr  := ly / 8;
+                    lxs := lx + sx;
+                    cc  := lxs / 8;
+                    ab  := to_integer(unsigned(st(18)(0 downto 0)) & unsigned(st(17)) & unsigned(st(16)));
+                    o   := cr * stride + cc;
+                    ch  := ref_vram((base + o) mod 131072);
+                    at  := ref_vram((ab + o) mod 131072);
+                    -- (mode bit 0 swaps the two sets, v3-plan.md 8.6)
+                    g   := font(to_integer(unsigned(at(7 downto 7) xor st(0)(0 downto 0))) * 2048 +
+                                to_integer(unsigned(ch)) * 8 + ly mod 8);
+                    if at(5) = '1' and ly mod 8 = 7 then g := x"FF"; end if;
+                    if at(4) = '1' and not bl_on then g := x"00"; end if;
+                    if at(6) = '1' then g := not g; end if;
+                    if st(20) /= x"FF" and to_integer(unsigned(st(20))) = cr and
+                       cc = to_integer(unsigned(st(19))) and
+                       to_integer(unsigned(st(21)(2 downto 0))) <= ly mod 8 and
+                       ly mod 8 <= to_integer(unsigned(st(21)(5 downto 3))) and
+                       (bl_on or st(21)(6) = '0') then
+                        g := not g;
+                    end if;
+                    if g(7 - lxs mod 8) = '1' then
+                        li := to_integer(unsigned(st(14)(3 downto 0))) * 16 + to_integer(unsigned(at(3 downto 0)));
+                    else
+                        li := to_integer(unsigned(st(15)));
+                    end if;
+                elsif b1 then
+                    b := ref_vram((row + lx / 8) mod 131072);
+                    if b(7 - lx mod 8) = '1' then
+                        li := to_integer(unsigned(st(14)));
+                    else
+                        li := to_integer(unsigned(st(15)));
+                    end if;
+                elsif b2 then
+                    b := ref_vram((row + lx / 4) mod 131072);
+                    n := to_integer(unsigned(b(7 - 2 * (lx mod 4) downto 6 - 2 * (lx mod 4))));
+                    if n = 0 and not (OPQ and st(0)(4) = '1') then
+                        li := 0;
+                    else
+                        li := to_integer(unsigned(st(14)(3 downto 0))) * 16 +
+                              to_integer(unsigned(st(14)(5 downto 4))) * 4 + n;
+                    end if;
+                elsif st(0)(0) = '1' then
                     li := to_integer(unsigned(ref_vram((row + lx) mod 131072)));
                 else
                     b := ref_vram((row + lx / 2) mod 131072);
@@ -312,17 +459,21 @@ begin
                     else
                         n := to_integer(unsigned(b(3 downto 0)));
                     end if;
-                    if n = 0 then
+                    if n = 0 and not (OPQ and st(0)(4) = '1') then
                         li := 0;
                     else
                         li := to_integer(unsigned(st(14)(3 downto 0))) * 16 + n;
                     end if;
                 end if;
-                if li /= 0 and ctl(4) = '1' and vic_bg = '1' then
-                    exp := ref_pal(li);
-                    exp_lay := true;
+                if (li /= 0 or opq0) and ctl(4) = '1' and vic_bg = '1' then
+                    expv(h) := ref_pal(li);
+                    if h = 0 then exp_lay := true; end if;
                 end if;
             end if;
+            end loop;
+            exp    := expv(0);
+            exp2   := expv(1);
+            c2     := 3;
             exp_ok := true;
             exp_x  := px - WX;
             exp_ln := to_integer(unsigned(raster_y));
@@ -470,6 +621,30 @@ begin
             set_byte(14, bank);
         end procedure;
 
+        -- a text layer (X3): every byte 0-22
+        procedure set_text(mode, base, tbase, sx, sy, stride, bank, bg, abase,
+                           cx, cy, cl, blink : natural) is
+        begin
+            set_layer(mode, base, stride, bank);
+            port_set(1, 16#20805#);
+            set_byte(5, tbase mod 256);
+            set_byte(6, (tbase / 256) mod 256);
+            set_byte(7, tbase / 65536);
+            set_byte(8, sx mod 256);
+            set_byte(9, sx / 256);
+            set_byte(10, sy mod 256);
+            set_byte(11, sy / 256);
+            port_set(1, 16#2080F#);
+            set_byte(15, bg);
+            set_byte(16, abase mod 256);
+            set_byte(17, (abase / 256) mod 256);
+            set_byte(18, abase / 65536);
+            set_byte(19, cx);
+            set_byte(20, cy);
+            set_byte(21, cl);
+            set_byte(22, blink);
+        end procedure;
+
         procedure wait_frame is
         begin
             wait until rising_edge(clk) and frame_st = '1';
@@ -537,8 +712,14 @@ begin
 
         -- CAP_FEAT
         rd(16#D047#, v);
-        if v /= FEAT then
-            report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(FEAT) severity error;
+        if v /= (FEAT or x"80") then      -- v2: bit 7, CAP_FEAT2 valid
+            report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(FEAT or x"80") severity error;
+            errors := errors + 1;
+        end if;
+        -- v3: CAP_FEAT2 has X4 only in the OPQ build
+        rd(16#D05C#, v);
+        if v /= FEAT2 then
+            report "FAIL: CAP_FEAT2 $" & hex(v) & ", want $" & hex(FEAT2) severity error;
             errors := errors + 1;
         end if;
 
@@ -604,6 +785,76 @@ begin
         -- 4-bit double width; stride bits 0-10 only
         set_layer(16#0A#, 16#1E001#, 16#FFFF#, 16#FA#);
         frame_check("4-bit double width bank 10, stride $7FF");
+
+        -- mode bit 4: opaque colour 0 (v3, X4) with OPQ, ignored without
+        set_layer(16#13#, 16#00123#, 320, 0);
+        frame_check("8-bit, mode bit 4");
+        set_layer(16#12#, 16#0FFFD#, 160, 5);
+        frame_check("4-bit bank 5, mode bit 4");
+
+        -- mode bit 7: hires (v3, X1) with HIRES, ignored without
+        set_layer(16#82#, 16#0FFFD#, 320, 5);
+        frame_check("4-bit hires bank 5, stride 320");
+        set_layer(16#8A#, 16#1E001#, 16#FFFF#, 16#FA#);
+        frame_check("4-bit hires double width bank 10");
+        set_layer(16#83#, 16#00123#, 320, 0);
+        frame_check("8-bit hires: reserved, nothing with HIRES");
+
+        -- mode bits 5-6: v3 extended modes.  01, the 2-bit bitmap (X2),
+        -- with BMP2 (bits 0-2 ignored), nothing without; 10 and 11 (X3)
+        -- not built, so nothing
+        set_layer(16#23#, 16#00123#, 320, 0);
+        frame_check("extended mode 01 (2-bit bitmap), bits 0-2 set");
+        set_layer(16#20#, 16#0FFFD#, 80, 16#25#);
+        frame_check("2-bit bank 5 group 2, base $0FFFD, stride 80");
+        set_layer(16#28#, 16#1E001#, 16#FFFF#, 16#FA#);
+        frame_check("2-bit double width bank 10 group 3, stride $7FF");
+        set_layer(16#30#, 16#00123#, 96, 16#1C#);
+        frame_check("2-bit bank 12 group 1, mode bit 4");
+        set_layer(16#A0#, 16#0FFFD#, 160, 16#25#);
+        frame_check("2-bit hires bank 5 group 2, stride 160");
+        set_layer(16#A8#, 16#00123#, 320, 16#37#);
+        frame_check("2-bit hires double width bank 7 group 3");
+        -- 10 and 11: text and the 1-bit bitmap (X3) with TEXT, nothing
+        -- without.  Text: characters, attributes and glyphs from the
+        -- pseudo-random VRAM; the cursor's lines and blink bit; scroll.
+        set_text(16#43#, 16#00123#, 16#08000#, 0, 0, 40, 3, 0, 16#0A001#, 5, 3, 1 + 6 * 8, 0);
+        frame_check("text, stride 40, bits 0-2 set (bit 0: the sets swapped), cursor at 5,3");
+        set_text(16#C0#, 16#0FFF0#, 16#08005#, 13, 5, 80, 16#0C#, 16#47#, 16#14000#, 20, 10, 0 + 7 * 8 + 64, 0);
+        frame_check("text hires, stride 80, scroll 13,5, background $47, blinking cursor");
+        set_text(16#58#, 16#1FF00#, 16#18000#, 4095, 4095, 16#7FF#, 7, 0, 16#00010#, 3, 0, 3 + 3 * 8, 0);
+        frame_check("text double width, mode bit 4, scroll 4095, stride $7FF");
+        set_text(16#C8#, 16#00200#, 16#08000#, 7, 2, 40, 1, 2, 16#02000#, 255, 255, 0, 0);
+        frame_check("text hires double width, background 2, cursor at column 255");
+        -- the blink: +22 = 1 shows, then flips every frame; 0 holds it
+        set_text(16#C0#, 16#00200#, 16#08000#, 0, 0, 80, 5, 0, 16#05000#, 2, 2, 0 + 7 * 8 + 64, 1);
+        frame_check("text blink 1: shown");
+        frame_check("text blink 1, two frames on: shown");
+        port_set(1, 16#20816#);
+        set_byte(22, 0);
+        frame_check("text blink held: hidden");
+        frame_check("text blink still held: hidden");
+        -- the character set read at a frame's start: change it in VRAM
+        -- (the model reads it at the next frame) - the second set's base moves
+        set_text(16#C0#, 16#00200#, 16#09800#, 0, 0, 80, 5, 0, 16#05000#, 2, 2, 0, 0);
+        frame_check("text, character set moved");
+        set_layer(16#60#, 16#00123#, 40, 16#21#);
+        frame_check("1-bit, stride 40, foreground $21, background 0");
+        set_layer(16#E7#, 16#0FFFD#, 80, 16#00#);
+        port_set(1, 16#2080F#);
+        set_byte(15, 16#86#);
+        frame_check("1-bit hires, bits 0-2 set, foreground 0, background $86");
+        set_layer(16#78#, 16#1E001#, 16#FFFF#, 16#FA#);
+        port_set(1, 16#2080F#);
+        set_byte(15, 0);
+        frame_check("1-bit double width, mode bit 4, stride $7FF");
+        set_layer(16#E8#, 16#00007#, 0, 16#33#);
+        frame_check("1-bit hires double width, stride 0");
+        -- clear the text bytes for the frames below
+        port_set(1, 16#2080F#);
+        for i in 15 to 22 loop
+            set_byte(i, 0);
+        end loop;
 
         -- stride 0 (the same row on every line), colour remapping on
         set_layer(16#03#, 16#04567#, 0, 0);

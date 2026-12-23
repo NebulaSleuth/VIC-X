@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 Michael Hartman
 ;
-; t36_fraction - the scaled copy's start fractions (CAP_BLIT bit 6):
+; t45_fraction - the scaled copy's start fractions (CAP_BLIT bit 6):
 ; descriptor +28 (Y) and +29 (X), in 256ths of a source row or byte.
 ; Destination byte x of row r takes source byte (X fraction + x * X step)
 ; >> 8 of source row (Y fraction + r * Y step) >> 8, where x and r count

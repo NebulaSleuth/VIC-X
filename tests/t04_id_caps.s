@@ -4,16 +4,21 @@
 ; t04_id_caps - ID, VERSION, capability registers, CTRL, IRQ_EN, reserved
 ; registers and the frame counter.
 ;
-; Values in the VICE model: VERSION $01 (spec 0.1 draft), CAP_VRAM $10
-; (128 KB), CAP_SPR $80 and CAP_SPRLINE $20 (the target limits), CAP_FEAT $1F
-; (all features since step 5), CAP_BLIT $1F (all the optional blitter operations).  CAP_XRAM is the REU size in MB: 0 here,
-; since this run has no REU (t27 checks it with one).
-;
-; On real hardware (-D HW_RESULT) the capability values are the build's own:
-; there the test only asks that they are ones a build can have (VRAM 8 KB to
-; 128 KB, 1 to 128 table entries, 1 to 32 sprites a line and no more than
-; entries, the three display features), and takes any XRAM size, since the
-; machine may have its REU on.
+; Values in the VICE model with its default feature set, VIC-X v2.0:
+; VERSION $02 (spec 0.2, v2), CAP_VRAM $10 (128 KB), CAP_SPR $80 and
+; CAP_SPRLINE $20 (the target limits), CAP_FEAT $9F (the v1 features and bit
+; 7: CAP_FEAT2 is valid, see t36) and CAP_BLIT $DF (every optional blitter
+; operation of v1: bit 6 the scaled copy's start fractions, see t45, and bit
+; 7 the DMA fault bit and protected lists, see t46).  With every v3 feature
+; switched on (V3_ALL: v04_id_caps.s is this test again, run with
+; -vicxfeat2 255 -vicxkawari) CAP_FEAT is $DF (bit 6 the Kawari front-end,
+; see k01) and CAP_BLIT $FF (bit 5 the v3 pixel blitter, see t43).  CAP_XRAM
+; is $00 since this run has no REU (t27 checks it with one).  On hardware
+; (HW_RESULT) the REU is whatever the core's menu says, so any valid size
+; passes: 0 (none, or 512 KB), 2 or 16.  The other capability values are
+; the build's own there: the test only asks that they are ones a build can
+; have (VRAM 8 KB to 128 KB, 1 to 128 table entries, 1 to 32 sprites a line
+; and no more than entries, the three display features and FEAT2).
 ;
 ; RUN: -vicx
 
@@ -24,16 +29,29 @@ main:
         VICX_UNLOCK_SEQ
         EXPECT VICX_ID0,         $56, 2
         EXPECT VICX_ID1,         $58, 3
-        EXPECT VICX_VERSION,     $01, 4
-.ifdef HW_RESULT
+        EXPECT VICX_VERSION,     $02, 4
         lda VICX_CAP_VRAM
         sta capvram
+  .ifdef HW_RESULT
         bne :+
         FAIL 5
 :       cmp #$11
         bcc :+
         FAIL 5
 :
+        lda VICX_CAP_XRAM
+        beq @xram_ok
+        cmp #2
+        beq @xram_ok
+        cmp #16
+        beq @xram_ok
+        FAIL 6
+@xram_ok:
+  .else
+        EXPECT VICX_CAP_VRAM,    $10, 5
+        EXPECT VICX_CAP_XRAM,    $00, 6
+  .endif
+  .ifdef HW_RESULT
         lda VICX_CAP_SPR
         bne :+
         FAIL 7
@@ -53,17 +71,19 @@ main:
         FAIL 8
 :
         lda VICX_CAP_FEAT
-        and #VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES
-        EXPECT_A VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES, 9
-.else
-        lda VICX_CAP_VRAM
-        sta capvram
-        EXPECT VICX_CAP_VRAM,    $10, 5
-        EXPECT VICX_CAP_XRAM,    $00, 6
+        and #VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_FEAT2
+        EXPECT_A VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_FEAT2, 9
+  .else
         EXPECT VICX_CAP_SPR,     $80, 7
         EXPECT VICX_CAP_SPRLINE, $20, 8
-        EXPECT VICX_CAP_FEAT,    VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS, 9
-.endif
+    .ifdef V3_ALL
+        EXPECT VICX_CAP_FEAT,    VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS | VICX_FEAT_KAWARI | VICX_FEAT_FEAT2, 9
+        EXPECT VICX_CAP_BLIT,    $FF, 23
+    .else
+        EXPECT VICX_CAP_FEAT,    VICX_FEAT_TILES | VICX_FEAT_BITMAP | VICX_FEAT_SPRITES | VICX_FEAT_BLITTER | VICX_FEAT_WINDOWS | VICX_FEAT_FEAT2, 9
+        EXPECT VICX_CAP_BLIT,    $DF, 23
+    .endif
+  .endif
 
         ; ID and capabilities are read-only
         lda #$12
@@ -71,14 +91,21 @@ main:
         sta VICX_VERSION
         sta VICX_CAP_VRAM
         EXPECT VICX_ID0,      $56, 10
-        EXPECT VICX_VERSION,  $01, 11
+        EXPECT VICX_VERSION,  $02, 11
         EXPECT_SAME VICX_CAP_VRAM, capvram, 12
 
-        ; CTRL: reset value 0, bits 0-4 read back, bits 5-7 read 0
+        ; CTRL: reset value 0, bits 0-4 read back, bits 6-7 read 0 (bit 5 is
+        ; the v2 no-badlines bit where built, see t44; it is cleared again
+        ; just below)
         EXPECT VICX_CTRL, $00, 13
         lda #$FF
         sta VICX_CTRL
-        EXPECT VICX_CTRL, $1F, 14
+  .ifndef HW_RESULT
+        EXPECT VICX_CTRL, $3F, 24       ; both sets have the no-badlines bit
+  .endif
+        lda VICX_CTRL
+        and #$DF
+        EXPECT_A $1F, 14
         lda #$00
         sta VICX_CTRL
         EXPECT VICX_CTRL, $00, 15
@@ -106,14 +133,19 @@ en3ok:
         ; DMA_CMD: not busy
         EXPECT VICX_DMA_CMD, $00, 18
 
-        ; CAP_BLIT: bit 5 reads 0 (bits 0-4, 6 and 7 say which optional
-        ; blitter operations the build has)
-        lda VICX_CAP_BLIT
-        and #$20
+        ; CAP_BLIT: no bit is reserved any more (bits 0-4, 6 and 7 say which
+        ; optional blitter operations the build has); bit 5, the v3 pixel
+        ; blitter, reads as CAP_FEAT2 bit 4 does
+        lda VICX_CAP_FEAT2
+        and #VICX_FEAT2_PIXBLIT
+        asl
+        eor VICX_CAP_BLIT
+        and #VICX_BLIT_PIXEL
         EXPECT_A $00, 22
 
-        ; reserved $D05C-$D06E read $FF and ignore writes
-        ldx #$5C
+        ; reserved $D06B-$D06E read $FF and ignore writes ($D05C-$D06A are
+        ; the v2 and v3 registers, checked in t36-t38)
+        ldx #$6B
 @res:   lda #$00
         sta $D000,x
         lda $D000,x

@@ -4,4 +4,6 @@ demos/build/
 tests/hw/build/
 .claude/launch.json
 hdl/build/
+basic/build/
+vx80/build/
 tools/sound/build/

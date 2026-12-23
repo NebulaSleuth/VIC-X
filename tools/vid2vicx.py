@@ -27,7 +27,7 @@ the first clip only.
 Modes:
   lores8   160x100 in 256 colours (one palette for the clip, entries 16-255),
            double-width pixels and every line shown twice: 320x200 on screen
-  bitmap2  320x200 at 2 bits a pixel (v2, X2): four shades of one tint with
+  bitmap2  320x200 at 2 bits a pixel (v3, X2): four shades of one tint with
            a 4x4 ordered dither
 
 Every frame is a DMA list (32-byte descriptors, run from VRAM by one
@@ -48,7 +48,7 @@ index; the first clip starts at $000000, the NTSC cut after it):
            stream frames) per video frame, then a page of silence
 
 Header: +0 "VXVD", +4 frames, +6 layer mode, +7 palette bank, +8 stride,
-+10 the v2 features the mode needs, +11 the index's page and +12 the
++10 the CAP_FEAT2 features the mode needs, +11 the index's page and +12 the
 music's page (both counted from the header's page), +14 MPF, +16 first
 palette entry and +17 entries to load, +18 stream frames a second (0 in
 older images: 50), +20 the page of the NTSC cut's header (0: none).

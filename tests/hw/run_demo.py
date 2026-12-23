@@ -44,7 +44,7 @@ def shot(host, name):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--host", default="192.168.1.140")
+    ap.add_argument("--host", default="192.168.1.73")
     ap.add_argument("--at", type=float, nargs="+", default=[15.0],
                     help="seconds from launch to each screenshot")
     ap.add_argument("--no-reu", action="store_true",

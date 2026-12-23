@@ -7,8 +7,14 @@ Status (2026-12-14): in `main` (`vicx.vhd`, CAP_BLIT generic bit 7,
 (TRX64-VIC-X, and the public package `c64vicx-0.1.3` of the
 TRX64U-MultiCore fork: t37 passes on the board); in the MiSTer core
 (C64_MiSTer `vicx`, C64X_20261214: t37 passes on the MiSTer). The spec
-page on the website has the wording. Not yet in `v2` or in the VICE
-fork's `vicx-v2`. Written after a
+page on the website has the wording. On `v3` since the merge of `main` on
+2026-12-21: in `vicx.vhd` beside the pixel blitter (a protected list's
+check is made at the last descriptor byte the build reads), `tb_vicx_dma`
+with and without bit 7 and with the pixel blitter, and the conformance
+test as `t46_dma_fault` (v3's t37 is `t37_port_offset`). Not yet in the
+VICE fork's `vicx-v3`, where t46 passes with nothing checked, nor in the
+MiSTer core's `vicx-v3` (`CAP_BLIT => x"5F"` there; it needs `x"DF"`).
+Written after a
 game on the C64 Ultimate lost days to two failures that show nothing: a
 start that the engine ignored, and a list that ran on past its end.
 
@@ -157,5 +163,5 @@ two placements of one design differ by.
 
 ## Still to do
 
-- `v2` and the VICE fork's `vicx-v2` (v2's Kawari front-end has its own
+- `v3` and the VICE fork's `vicx-v3` (v3's Kawari front-end has its own
   "dropped while busy" case, which should set the same bit).

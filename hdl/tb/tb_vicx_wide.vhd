@@ -28,13 +28,21 @@ use work.vicx_pkg.all;
 entity tb_vicx_wide is
     generic (
         EXT  : boolean := false;    -- VRAM through the vx_* port
+        LSHARED : boolean := false; -- both layers from the shared engine (vicx_layers)
         REU  : boolean := false;    -- REU DMA holds the DMA0 slot (EXT only)
         WX   : natural := 120;      -- first window pixel in the line
+        KW   : boolean := false;    -- the Kawari front-end too (CAP_FEAT bit 6, with X7), locked
         LINES : natural := 312      -- raster lines in a frame (263: NTSC)
     );
 end entity;
 
 architecture sim of tb_vicx_wide is
+
+    function kw_of(k : boolean; v : std_logic_vector(7 downto 0)) return std_logic_vector is
+    begin
+        if k then return v or x"40"; end if;
+        return v;
+    end function;
 
     constant LINE_CLK  : natural := 63 * 32;
     constant LINE_PIX  : natural := LINE_CLK / 4;
@@ -169,8 +177,9 @@ begin
     end generate;
 
     dut : entity work.vicx
-        generic map (VRAM_BITS => 17, CAP_SPR => 128, CAP_SPRLINE => 32, CAP_FEAT => x"07",
-                     EXT_VRAM => EXT)
+        generic map (VRAM_BITS => 17, CAP_SPR => 128, CAP_SPRLINE => 32, CAP_FEAT => kw_of(KW, x"07"),
+                     CAP_FEAT2 => kw_of(KW, x"00"), EXT_VRAM => EXT,
+                     LAYER_SHARED => LSHARED)
         port map (
             clk => clk, reset => reset,
             vic_cs => vic_cs, cpu_addr => cpu_addr, cpu_din => cpu_din,
@@ -931,8 +940,8 @@ begin
 
         -- CAP_FEAT
         rd(16#D047#, v);
-        if v /= x"07" then
-            report "FAIL: CAP_FEAT $" & hex(v) & ", want $07" severity error;
+        if v /= kw_of(KW, x"87") then      -- v2: bit 7, CAP_FEAT2 valid
+            report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(kw_of(KW, x"87")) severity error;
             errors := errors + 1;
         end if;
 

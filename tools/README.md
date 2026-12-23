@@ -54,7 +54,7 @@ frame there too):
   160x100 (shown with double-width pixels and every line twice) with one
   240-colour palette for the clip (entries 16-255, no dithering, so still
   parts of the picture stay byte-identical); `bitmap2` makes 320x200 at 2
-  bits a pixel (v2 X2), four shades with a 4x4 ordered dither. The top 8
+  bits a pixel (v3 X2), four shades with a 4x4 ordered dither. The top 8
   screen lines are kept black for the demo's text row.
 - Each frame becomes a DMA list: 2D copies of the rectangles that changed
   (bands of 4 or 8 rows, runs merged where a gap costs less than a 32-byte
