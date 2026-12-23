@@ -201,7 +201,7 @@ time.
 | `BLIT ss,src,ds,dst,len[,h,sstride,dstride[,trans]]` | One DMA job, waited for. Without h it is a linear copy of len bytes. With h it is 2D (len = width). With trans it is a masked copy: bytes equal to trans are skipped. |
 | `BFILL ds,dst,len,v[,h,dstride]` | Fill, linear or 2D. |
 | `VSYNC [n]` | Waits for n frame changes (default 1), using FRAME $D04B. |
-| `VTEXT 80` / `VTEXT 40` | VX80's 80 or 40 columns (section 13), as `SYS 36864` and `SYS 36867`. `?VX80 NOT FOUND ERROR` when VX80 is not at $9000 (it is found by the bytes `VX80` at $9009), `?ILLEGAL QUANTITY ERROR` for any other width. The first v3 token, $EA, a statement after the functions. Built 2026-12-05. |
+| `VTEXT 80` / `VTEXT 40` | VX80's 80 or 40 columns (section 13), as `SYS 36864` and `SYS 36867`. `?VX80 NOT FOUND ERROR` when VX80 is not at $9000 (it is found by the bytes `VX80` at $9009), `?ILLEGAL QUANTITY ERROR` for any other width. The first token after v1's, $EA, a statement after the functions. Built 2026-12-05. |
 | `VLOAD "name",dev,ds,dst[,skip]` | Loads a file straight into VRAM or XRAM, 256 bytes at a time through $CF00, so pictures bigger than C64 RAM load. Skips the first `skip` bytes, default 2 (a load address); `skip` 0 loads the whole file. KERNAL errors (`FILE NOT FOUND`, `DEVICE NOT PRESENT`) stop the program as for `LOAD`. Decided 2026-11-29: the optional argument rather than a guess. |
 
 Optional blitter operations (expand, remap, scaled, mirror, lists) are left
@@ -253,11 +253,11 @@ Statements come first, then functions, so dispatch is a range check.
 | $D8 | VCLS | $E7 | VX (function) |
 | $D9 | PLOT | $E8 | HIT (function) |
 | $DA | LINE | $E9 | VBUSY (function) |
-| | | $EA | VTEXT (v3) |
+| | | $EA | VTEXT (after v1) |
 
-Statements are $CC-$E4 (25), functions $E5-$E9 (5), then v3's statements
+Statements are $CC-$E4 (25), functions $E5-$E9 (5), then the later statements
 from $EA (`VTEXT`, so `IGONE` checks $EA as well), well within $CC-$FE
-(51 tokens), so v3 has about 20 left. `$FF` (pi) is untouched.
+(51 tokens), so about 20 are left. `$FF` (pi) is untouched.
 
 Tokeniser rules, checked against the ROM keyword list:
 
@@ -590,7 +590,7 @@ the FPGA nothing. It is delivered the same opt-in ways as VIC-X BASIC.
 | Scrolling and clearing | DMA copy and fill, so no CPU time goes on moving text |
 | Cursor and blink | The text layer's hardware cursor and blink attribute; no IRQ code |
 | Line input | Reads the logical line back from VRAM through a port, as the KERNAL editor does from screen RAM |
-| Switching | `C=` + F1 swaps 40 and 80 columns; with VIC-X BASIC loaded, `VTEXT 80` and `VTEXT 40` do the same (`VTEXT`, the first v3 token, $EA; built 2026-12-05) |
+| Switching | `C=` + F1 swaps 40 and 80 columns; with VIC-X BASIC loaded, `VTEXT 80` and `VTEXT 40` do the same (`VTEXT`, the first token after v1's, $EA; built 2026-12-05) |
 | Size | Estimated 2-2.5 KB of code |
 
 ### 13.3 Where it lives
@@ -697,7 +697,7 @@ jumps to the cartridge. The cartridge then:
 The configuration screen runs from ROM bank 2 and returns to BASIC without
 touching the program in memory. Two ways in:
 
-- **The `CART` command** (a v3 VIC-X BASIC token, $EB, after `VTEXT` at $EA), or **`SYS 679`** ($02A7,
+- **The `CART` command** (a VIC-X BASIC token after v1's, $EB, after `VTEXT` at $EA), or **`SYS 679`** ($02A7,
   the stub's entry) if VIC-X BASIC isn't installed.
 - **`CTRL` held at reset.**
 
@@ -826,7 +826,7 @@ Section 12 (Kawari compatibility):
     CTRL bit 5 for X8), so v1 software and v1 builds are unaffected.
 12. ~~Order: phase 3 first?~~ Settled by v3-plan.md section 2: X1-X3
     came before the blitter and the Kawari front-end.
-13. ~~Keep X8?~~ Kept: built in v3 step 10 (CTRL bit 5, CAP_FEAT2 bit 7).
+13. ~~Keep X8?~~ Kept: built in step 10 of v3-plan.md (CTRL bit 5, CAP_FEAT2 bit 7) and released in VIC-X v2.0.
 14. ~~Ask the Kawari author first?~~ Decided 2026-12-05: no. The front-end
     was written from Kawari's documentation and register behaviour, with
     none of its HDL, so it needs no permission. The flashing utilities are
