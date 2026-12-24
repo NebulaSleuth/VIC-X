@@ -25,6 +25,10 @@
 -- frame and moves the blink on as VICE's text_frame does; the characters,
 -- attributes and glyphs come from the pseudo-random VRAM, so every
 -- attribute bit turns up.  Without TEXT those frames show nothing.
+-- With FLAT it has v2.1's frame latch (CTRL bit 6, CAP_FEAT bit 5): the
+-- model uses a copy of the setup taken at the frame's start and when the
+-- bit is set; frames with splits written while it is set check that, and
+-- a build without it must ignore the bit.
 -- Run with hdl/run_sim.sh; prints PASS or the failures and exits 1.
 
 library ieee;
@@ -45,7 +49,9 @@ entity tb_vicx_step2 is
         HIRES : boolean := false;   -- v3 hires layers (X1, CAP_FEAT2 bit 0)
         BMP2 : boolean := false;    -- v3 2-bit bitmaps (X2, CAP_FEAT2 bit 1)
         TEXT : boolean := false;    -- v3 text layers, 1-bit bitmaps (X3, CAP_FEAT2 bit 2)
-        KW   : boolean := false     -- the Kawari front-end too (CAP_FEAT bit 6, with X7), locked
+        KW   : boolean := false;    -- the Kawari front-end too (CAP_FEAT bit 6, with X7), locked
+        FLAT : boolean := false;    -- v2.1 frame latch (CTRL bit 6, CAP_FEAT bit 5)
+        NOFLAT_DUT : boolean := false  -- the model has FLAT, the block not: must fail
     );
 end entity;
 
@@ -57,9 +63,17 @@ architecture sim of tb_vicx_step2 is
     begin
         if d then v(3) := '1'; end if;
         if k then v(6) := '1'; end if;
+        if FLAT then v(5) := '1'; end if;
         return v;
     end function;
     constant FEAT      : std_logic_vector(7 downto 0) := feat_of(DMA and EXT, KW);
+    function dut_feat_of return std_logic_vector is
+        variable v : std_logic_vector(7 downto 0) := FEAT;
+    begin
+        if NOFLAT_DUT then v(5) := '0'; end if;
+        return v;
+    end function;
+    constant FEAT_DUT  : std_logic_vector(7 downto 0) := dut_feat_of;
     function feat2_of(o, h, b2, t : boolean) return std_logic_vector is
         variable v : std_logic_vector(7 downto 0) := x"00";
     begin
@@ -191,7 +205,8 @@ begin
     end generate;
 
     dut : entity work.vicx
-        generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0, CAP_FEAT => FEAT,
+        generic map (VRAM_BITS => 17, CAP_SPR => 0, CAP_SPRLINE => 0,
+                     CAP_FEAT => FEAT_DUT,
                      CAP_FEAT2 => FEAT2, EXT_VRAM => EXT, LAYER_SHARED => LSHARED)
         port map (
             clk => clk, reset => reset,
@@ -272,6 +287,8 @@ begin
         variable s1         : natural := 12345;
         variable ctl        : std_logic_vector(7 downto 0) := (others => '0');
         variable st         : set_t := (others => (others => '0'));
+        variable fst        : set_t := (others => (others => '0'));  -- v2.1: the frame's copy
+        variable fl_d       : std_logic := '0';
         variable exp        : std_logic_vector(23 downto 0);
         variable exp2       : std_logic_vector(23 downto 0);   -- the pixel's second half
         variable vexp       : std_logic_vector(23 downto 0);
@@ -368,10 +385,20 @@ begin
             bl_p := pp;
         end if;
 
+        -- v2.1 frame latch: the copy at the frame's start and when the bit
+        -- is set; the line takes the live setup in those clocks
+        if FLAT and (frame_st = '1' or (ref_ctrl(6) = '1' and fl_d = '0')) then
+            fst := ref_set;
+        end if;
         if line_st = '1' then
             ctl := ref_ctrl;        -- latched with the block
-            st  := ref_set;
+            if FLAT and ref_ctrl(6) = '1' and fl_d = '1' and frame_st = '0' then
+                st := fst;
+            else
+                st := ref_set;
+            end if;
         end if;
+        fl_d := ref_ctrl(6);
 
         if pix_ce = '1' then
             idx := to_integer(unsigned(vic_idx));
@@ -585,7 +612,7 @@ begin
             vic_cs   <= '1';
             cpu_wr   <= '1';
             wait until rising_edge(clk);
-            ref_ctrl <= std_logic_vector(to_unsigned(val mod 32, 8));
+            ref_ctrl <= std_logic_vector(to_unsigned(val mod 32 + 64 * ((val / 64) mod 2) * boolean'pos(FLAT), 8));
             cpu_wr   <= '0';
             vic_cs   <= '0';
             idle(7);
@@ -712,8 +739,8 @@ begin
 
         -- CAP_FEAT
         rd(16#D047#, v);
-        if v /= (FEAT or x"80") then      -- v2: bit 7, CAP_FEAT2 valid
-            report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(FEAT or x"80") severity error;
+        if v /= (FEAT_DUT or x"80") then  -- v2: bit 7, CAP_FEAT2 valid; the DUT's own bits
+            report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(FEAT_DUT or x"80") severity error;
             errors := errors + 1;
         end if;
         -- v3: CAP_FEAT2 has X4 only in the OPQ build
@@ -913,6 +940,42 @@ begin
             set_layer(16#03# + 8 * (k mod 2), 16#00100# * k + k, 320 + k, 0);
         end loop;
         traffic(50);
+        wait_frame;
+
+        -- v2.1 frame latch: splits written with CTRL bit 6 set show from the
+        -- next frame; clearing the bit brings the live setup back from the
+        -- next line, and setting it again takes a copy then.  A build
+        -- without it ignores the bit, and the splits show where written.
+        set_layer(16#03#, 16#00000#, 320, 0);
+        set_ctrl(16#51#);
+        wait_frame;
+        dma_start;
+        wait_line(100);
+        idle(700);
+        port_set(1, 16#20802#);
+        set_byte(2, 16#40#);
+        set_byte(3, 16#9C#);                -- base $09C40
+        traffic(40);
+        wait_line(150);
+        idle(1500);
+        port_set(1, 16#20800#);
+        set_byte(0, 16#02#);                -- 4-bit
+        wait_line(170);
+        idle(300);
+        set_ctrl(16#11#);                   -- the live setup from the next line
+        wait_line(200);
+        idle(900);
+        set_ctrl(16#51#);                   -- a copy now
+        port_set(1, 16#2080C#);
+        set_byte(12, 16#20#);
+        set_byte(13, 16#03#);               -- stride 800
+        traffic(60);
+        wait_frame;
+        port_set(1, 16#20800#);
+        set_byte(0, 16#03#);                -- 8-bit again, from the next frame
+        wait_frame;
+        wait_frame;
+        set_ctrl(16#11#);
         wait_frame;
 
         checking <= false;

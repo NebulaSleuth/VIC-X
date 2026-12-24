@@ -110,6 +110,20 @@ typed line (the `RUN` of an autostart too), and while BASIC's top is above
   behind the text.
 - `VTEXT 80` and `VTEXT 40` switch VX80 (`vx80/`) between 80 and 40
   columns when it is loaded at `$9000`, else `?VX80 NOT FOUND ERROR`.
+- VIC-X takes a layer's scroll and setup line by line, so a change made
+  while the picture is drawn tears it there. BASIC is slow: `SCROLL n,x,y`
+  writes about 130 raster lines after it starts (VICE and the C64
+  Ultimate, 1 MHz), more than the border after `VSYNC` leaves. On v2.1 set
+  the frame latch, CTRL bit 6 (`VCTRL PEEK(53320) OR 64`, where
+  `VX(5) AND 32`): the setup written after `VSYNC` then shows from the next
+  frame, all at once. On v2.0 start `SCROLL` when raster line 128 begins
+  (`WAIT R,128,128:WAIT R,128` with `R=53266`), and on PAL wait on to line
+  192 (`WAIT R,64`): its writes then land in the border, once a frame.
+  `WAIT R,128` alone returns at once on lines 128-255, so the writes drift
+  into the picture. `TILES` does both.
+- A VIC-X keyword straight after `THEN` gives `?SYNTAX ERROR`: the ROM's
+  `IF` runs that statement without the wedge. Put a colon first:
+  `IF A THEN:VCLS`.
 - Tokens `$CC-$EA` clash with other extensions (Simons' BASIC, Final
   Cartridge III), so don't load it alongside them.
 

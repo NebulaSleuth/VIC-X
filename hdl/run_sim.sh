@@ -35,6 +35,20 @@ run_fail() {
     fi
 }
 # a run that must fail on port reads that found no data ready, and on nothing else
+# a run that must fail on its pixels, and on nothing else
+run_fail_pixels() {
+    echo "== (must fail: pixels) $*"
+    if out=$($GHDL -r $FLAGS "$@" --assert-level=failure 2>&1); then
+        echo "FAIL: it passed"
+        status=1
+    else
+        case "$out" in
+            *"FAIL: CAP"*) echo "FAIL: it failed on a capability register, not only on pixels"; status=1 ;;
+            *"FAIL: line "*) ;;
+            *) echo "FAIL: it failed, but not on pixels"; status=1 ;;
+        esac
+    fi
+}
 run_fail_miss() {
     echo "== (must fail: port reads miss) $*"
     if out=$($GHDL -r $FLAGS "$@" --assert-level=failure 2>&1); then
@@ -78,6 +92,11 @@ run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=t
 run tb_vicx_step2 -gTEXT=true
 run tb_vicx_step2 -gEXT=true -gTEXT=true -gHIRES=true -gOPQ=true
 run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true -gTEXT=true
+# v2.1 frame latch
+run tb_vicx_v2 -gFLAT=true
+run tb_vicx_step2 -gFLAT=true
+run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gFLAT=true
+run_fail_pixels tb_vicx_step2 -gFLAT=true -gNOFLAT_DUT=true
 run tb_vicx_step3 -gEXT=true
 run tb_vicx_step3 -gOPQ=true
 run tb_vicx_step3 -gEXT=true -gOPQ=true
@@ -123,6 +142,7 @@ run tb_vicx_layers -gODD=true -gMAXLATE=1000000 -gSEED=4
 run tb_vicx_step2 -gLSHARED=true
 run tb_vicx_step2 -gEXT=true -gLSHARED=true
 run tb_vicx_step2 -gEXT=true -gREU=true -gLSHARED=true
+run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gLSHARED=true -gFLAT=true
 run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true -gTEXT=true -gLSHARED=true
 run tb_vicx_step2 -gEXT=true -gREU=true -gDMA=true -gWX=40 -gHIRES=true -gBMP2=true -gOPQ=true -gTEXT=true -gKW=true -gLSHARED=true
 run tb_vicx_step3 -gLSHARED=true

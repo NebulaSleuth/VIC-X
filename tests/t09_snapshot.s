@@ -19,7 +19,9 @@
 ;
 ; Run 1 has every feature switched on (-vicxfeat2 255) and runs 2 and 3
 ; start with the default set, so the snapshot must bring the feature set
-; with it: the port offsets are checked after the load.
+; with it: the port offsets are checked after the load.  Run 4 starts
+; without the v2.1 frame latch: the snapshot turns it on, and CTRL bit 6
+; (set in run 1) must still be there.
 ;
 ; RUN: -vicx -vicxfeat2 255 -moncommands {tests}/t09_snapshot.mon
 ; RUN: -vicx -autostart {build}/t09_snapshot.vsf
@@ -27,6 +29,10 @@
 ; PIXEL: 4 4 FF0000
 ; PIXEL: 192 150 00FF00
 ; RUN: +vicx -autostart {build}/t09_snapshot.vsf
+; EXIT: cycle-limit
+; PIXEL: 4 4 FF0000
+; PIXEL: 192 150 00FF00
+; RUN: -vicx +vicxframelatch -autostart {build}/t09_snapshot.vsf
 ; EXIT: cycle-limit
 ; PIXEL: 4 4 FF0000
 ; PIXEL: 192 150 00FF00
@@ -89,7 +95,7 @@ main:
         VICX_P0_SET $12345, VICX_STEP_160 | VICX_STEP_BACK
         lda #$67
         sta VICX_P1_ADDRL
-        lda #VICX_CTRL_PALMAP | VICX_CTRL_BGTRANS
+        lda #VICX_CTRL_PALMAP | VICX_CTRL_BGTRANS | VICX_CTRL_FLATCH
         sta VICX_CTRL
 
         jsr TRAP                        ; run 1: snapshot saved here
@@ -97,7 +103,7 @@ main:
 
         ; --- checks (runs 2 and 3 resume here) ----------------------------
         EXPECT VICX_ID0, $56, 2         ; still unlocked
-        EXPECT VICX_CTRL, VICX_CTRL_PALMAP | VICX_CTRL_BGTRANS, 3
+        EXPECT VICX_CTRL, VICX_CTRL_PALMAP | VICX_CTRL_BGTRANS | VICX_CTRL_FLATCH, 3
         EXPECT VICX_P1_ADDRL, $67, 4
         EXPECT VICX_P0_ADDRL, <$12345, 5
         EXPECT VICX_P0_ADDRM, >$12345, 6

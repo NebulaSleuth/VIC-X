@@ -11,7 +11,7 @@ checked in GHDL against the same behaviour as the VICE fork.
 | `vicx_layers.vhd` | both layers from one fetch and decode engine, in place of the two `vicx_layer` when the block's `LAYER_SHARED` generic is set (see "The shared layer engine" below) |
 | `vicx_sprites.vhd` | the sprite engine: selection, row fetch, line buffers, collisions |
 | `tb/tb_vicx_step1.vhd` | step 1 testbench (follows conformance tests t01-t08, then a random stress of both ports) |
-| `tb/tb_vicx_step2.vhd` | step 2 testbench: PAL lines of video, every pixel of each frame compared with the spec (t10-t14 cases, raster splits, port traffic) |
+| `tb/tb_vicx_step2.vhd` | step 2 testbench: PAL lines of video, every pixel of each frame compared with the spec (t10-t14 cases, raster splits, port traffic; with `-gFLAT=true` the v2.1 frame latch) |
 | `tb/tb_vicx_step3.vhd` | step 3: both layers in every mode, the order register, border pixels, splits |
 | `tb/tb_vicx_step4.vhd` | step 4: sprites over two layers, the order with behind sprites, limits, collision list and IRQ after each frame |
 | `tb/tb_vicx_layers.vhd` | the shared layer engine beside two `vicx_layer` on random lines, every displayed pixel compared |
