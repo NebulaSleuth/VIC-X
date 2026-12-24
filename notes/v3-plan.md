@@ -79,7 +79,7 @@ Notes:
 | Register | Bit | Meaning |
 |----------|-----|---------|
 | VERSION `$D042` | | `$02` for v2 (spec 0.2: major 0, minor 2, as v1 is `$01` for 0.1). A v3 release will read `$03` |
-| CAP_FEAT `$D047` | 5 | Reserved, reads 0 (was "BASIC image present in XRAM", dropped 2026-11-28, section 1.4) |
+| CAP_FEAT `$D047` | 5 | The v2.1 frame latch, CTRL bit 6 (notes/v2.md). Was "BASIC image present in XRAM", dropped 2026-11-28, section 1.4 |
 | CAP_FEAT `$D047` | 6 | Kawari front-end present |
 | CAP_FEAT `$D047` | 7 | CAP_FEAT2 is valid. v1 builds read 0 here, so programs check this bit before reading `$D05C`, which reads `$FF` on v1 |
 | CTRL `$D048` | 5 | No badlines (X8): the VIC-II's character and bitmap graphics are hidden and its badlines stop (section 1.6). Reads 0 in builds without X8 |

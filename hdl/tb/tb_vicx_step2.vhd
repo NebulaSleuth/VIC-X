@@ -739,8 +739,8 @@ begin
 
         -- CAP_FEAT
         rd(16#D047#, v);
-        if v /= (FEAT or x"80") then      -- v2: bit 7, CAP_FEAT2 valid
-            report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(FEAT or x"80") severity error;
+        if v /= (FEAT_DUT or x"80") then  -- v2: bit 7, CAP_FEAT2 valid; the DUT's own bits
+            report "FAIL: CAP_FEAT $" & hex(v) & ", want $" & hex(FEAT_DUT or x"80") severity error;
             errors := errors + 1;
         end if;
         -- v3: CAP_FEAT2 has X4 only in the OPQ build

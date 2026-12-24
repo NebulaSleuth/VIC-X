@@ -10,6 +10,8 @@
 64 if (vx(5) and 32)=0 then 70
 65 vctrl peek(53320) or 64
 66 for x=0 to 511:vsync:scroll 0,x,x/2:next:goto 80
-70 rem v2.0: start at raster 128, so scroll writes in the border
-75 for x=0 to 511:wait 53266,128:scroll 0,x,x/2:next
+70 rem v2.0: start scroll when line 128 begins (192 on pal), once a
+71 rem frame: it writes about 130 lines later, in the border
+72 r=53266:w=128-64*(peek(678)and1)
+75 for x=0 to 511:wait r,128,128:wait r,128:wait r,w:scroll 0,x,x/2:next
 80 vxoff

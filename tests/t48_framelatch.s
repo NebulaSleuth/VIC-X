@@ -18,7 +18,7 @@
 ; Screenshot y = line - 16.  Background $D021 = black.
 ;
 ; Checks: CAP_FEAT bit 5 against VICE's -vicxframelatch; CTRL bit 6 reads
-; back as written when CAP_FEAT bit 5 is set, else 0 (FAIL 1).
+; back as written when CAP_FEAT bit 5 is set, else 0 (FAIL 2).
 ;
 ; RUN: -vicx
 ; PIXEL: 100 35 0000FF
@@ -56,7 +56,7 @@ main:
         and #VICX_CTRL_FLATCH
         cmp expect
         beq :+
-        FAIL 1
+        FAIL 2
 :       lda #0
         sta VICX_CTRL
 
