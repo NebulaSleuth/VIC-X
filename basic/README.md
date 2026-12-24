@@ -110,6 +110,12 @@ typed line (the `RUN` of an autostart too), and while BASIC's top is above
   behind the text.
 - `VTEXT 80` and `VTEXT 40` switch VX80 (`vx80/`) between 80 and 40
   columns when it is loaded at `$9000`, else `?VX80 NOT FOUND ERROR`.
+- VIC-X takes a layer's scroll and setup line by line, so a change made
+  while the picture is drawn tears it there. BASIC is slow: `SCROLL n,x,y`
+  takes about 70 raster lines from start to its writes (measured on the
+  C64 Ultimate, 1 MHz), more than the border after `VSYNC` leaves. Start
+  it at raster line 128 instead, as `TILES` does (`WAIT 53266,128`); its
+  writes then fall in the bottom border, on PAL and NTSC.
 - Tokens `$CC-$EA` clash with other extensions (Simons' BASIC, Final
   Cartridge III), so don't load it alongside them.
 
