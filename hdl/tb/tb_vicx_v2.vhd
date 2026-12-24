@@ -25,6 +25,7 @@ entity tb_vicx_v2 is
         SEED   : positive := 1;
         NOBADL : boolean := true;   -- build X8 (CAP_FEAT2 bit 7)
         KW     : boolean := false;  -- build the Kawari front-end too (CAP_FEAT bit 6), locked
+        FLAT   : boolean := false;  -- build v2.1's frame latch (CAP_FEAT bit 5, CTRL bit 6)
         PWAIT  : boolean := false   -- the CPU holds a read of a data port while port_rdy is low (a turbo CPU's core)
     );
 end entity;
@@ -57,8 +58,8 @@ architecture sim of tb_vicx_v2 is
         if nb then return x"FF"; else return x"7F"; end if;
     end function;
     constant FEAT2_RD : natural := 16#60# + 16#80# * boolean'pos(NOBADL);
-    constant CTRL_RD  : natural := 16#1F# + 16#20# * boolean'pos(NOBADL);
-    constant FEAT_KW  : natural := 16#40# * boolean'pos(KW);
+    constant CTRL_RD  : natural := 16#1F# + 16#20# * boolean'pos(NOBADL) + 16#40# * boolean'pos(FLAT);
+    constant FEAT_KW  : natural := 16#40# * boolean'pos(KW) + 16#20# * boolean'pos(FLAT);
 
     signal done      : boolean := false;
 
@@ -344,7 +345,7 @@ begin
             fail("t44 vic_nobadl after reset");
         end if;
         wr(16#D048#, 16#FF#);
-        expect(16#D048#, CTRL_RD, "t44 CTRL bits 0-5");
+        expect(16#D048#, CTRL_RD, "t44 CTRL bits 0-5, and bit 6 with FLAT (t48)");
         idle(20);
         if nobadl_o /= '0' then
             fail("t44 vic_nobadl before the line start");

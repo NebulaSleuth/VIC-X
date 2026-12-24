@@ -186,6 +186,11 @@
 --   bit 5 reads 0.  vic_hidegfx is the same bit, or a Kawari hires line
 --   (below): the VIC-II hides its graphics then, and stops its badlines
 --   only with vic_nobadl.
+-- v2.1 frame latch (CAP_FEAT bit 5, notes/v2.md): CTRL bit 6.  While it is
+--   set the layers take f_set, a copy of both setups made at frame_start
+--   and in the clock after the bit is set, instead of the live setup at
+--   each line_start; CTRL, the palette, the order and the wide window stay
+--   per line.  Without the generic bit CTRL bit 6 reads 0.
 --
 -- Kawari front-end (CAP_FEAT bit 6, v3-plan.md section 8; needs X7, and
 -- uses the maths unit, the layers, the DMA engine and the pixel blitter as
@@ -367,6 +372,8 @@ architecture rtl of vicx is
 
     -- direct registers
     signal ctrl       : std_logic_vector(5 downto 0) := (others => '0');   -- bit 5 only with X8
+    signal flat       : std_logic := '0';  -- v2.1: CTRL bit 6, the frame latch (only with HAS_FLAT)
+    signal flat_d     : std_logic := '0';  -- flat a clock ago: the copy is taken when it rises
     signal irq_en     : std_logic_vector(3 downto 0) := (others => '0');     -- bit 3: with HAS_FAULT
     signal irq_stat   : std_logic_vector(3 downto 0) := (others => '0');
     signal frame      : unsigned(7 downto 0) := (others => '0');
@@ -569,6 +576,7 @@ architecture rtl of vicx is
     constant HAS_PIX  : boolean := HAS_DMA and CAP_FEAT2(4) = '1';  -- v3 (X5)
     constant HAS_NOBADL : boolean := CAP_FEAT2(7) = '1';          -- v2 (X8)
     constant HAS_KAWARI : boolean := CAP_FEAT(6) = '1';           -- v3 Kawari front-end
+    constant HAS_FLAT : boolean := CAP_FEAT(5) = '1';             -- v2.1 frame latch
     -- CAP_FEAT2 as read: only the features this build has
     constant FEAT2_CAPS : std_logic_vector(7 downto 0) :=
         (0 => CAP_FEAT2(0) and (CAP_FEAT(0) or CAP_FEAT(1)),
@@ -740,6 +748,8 @@ architecture rtl of vicx is
     type lset_t is array (0 to 1) of std_logic_vector(183 downto 0);
     signal l_set      : lset_t := (others => (others => '0'));
     signal lay_set    : lset_t;          -- what the layers take (Kawari: its own layer 0)
+    signal f_set      : lset_t := (others => (others => '0'));  -- v2.1: the setup for the frame
+    signal s_set      : lset_t;          -- the setup the layers use: f_set or l_set
     signal s_order    : std_logic_vector(7 downto 0) := (others => '0');
     signal ord_eff    : std_logic_vector(7 downto 0);   -- the order a line latches
     constant HAS_TILES : boolean := CAP_FEAT(0) = '1';
@@ -1233,8 +1243,26 @@ begin
     -- a Kawari port's address after a data access (one adder per port)
     kw_nxt(0) <= kw_stepped(port_addr(0), kw_fl(1 downto 0));
     kw_nxt(1) <= kw_stepped(port_addr(1), kw_fl(3 downto 2));
-    lay_set(0) <= kw_set when kw_lay = '1' else l_set(0);
-    lay_set(1) <= l_set(1);
+    -- v2.1 frame latch (CTRL bit 6): the layers take a copy of their setup
+    -- made at frame_start and in the clock after the bit is set, not the
+    -- live one.  In those clocks they take the live setup, which is what the
+    -- copy becomes, so line 0 and the line the bit is set on are not a
+    -- frame behind.
+    flat_copy : process (clk)
+    begin
+        if rising_edge(clk) then
+            if HAS_FLAT then
+                flat_d <= flat;
+                if frame_start = '1' or (flat = '1' and flat_d = '0') then
+                    f_set <= l_set;
+                end if;
+            end if;
+        end if;
+    end process;
+    s_set <= f_set when HAS_FLAT and flat = '1' and flat_d = '1' and frame_start = '0' else l_set;
+
+    lay_set(0) <= kw_set when kw_lay = '1' else s_set(0);
+    lay_set(1) <= s_set(1);
 
     -- the layer 0 setup for the mode (VICE's kw_make_layer); bytes the mode
     -- does not use are 0
@@ -2249,6 +2277,9 @@ begin
                                     if HAS_NOBADL then
                                         ctrl(5) <= cpu_din(5);
                                     end if;
+                                    if HAS_FLAT then
+                                        flat <= cpu_din(6);
+                                    end if;
                                 when 16#49# =>
                                     irq_en(2 downto 0) <= cpu_din(2 downto 0);
                                     if HAS_FAULT then
@@ -2459,7 +2490,7 @@ begin
                     when 16#45# => v := std_logic_vector(to_unsigned(CAP_SPR, 8));
                     when 16#46# => v := std_logic_vector(to_unsigned(CAP_SPRLINE, 8));
                     when 16#47# => v := '1' & CAP_FEAT(6 downto 0);   -- bit 7: CAP_FEAT2 valid
-                    when 16#48# => v := "00" & ctrl;
+                    when 16#48# => v := '0' & flat & ctrl;
                     when 16#49# => v := "0000" & irq_en;
                     when 16#4A# => v := "0000" & irq_stat;
                     when 16#4B# => v := std_logic_vector(frame);
@@ -3481,6 +3512,7 @@ begin
                 unlocked  <= '0';
                 seq       <= 0;
                 ctrl      <= (others => '0');
+                flat      <= '0';
                 irq_en    <= (others => '0');
                 irq_stat  <= (others => '0');
                 frame     <= (others => '0');
