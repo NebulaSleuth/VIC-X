@@ -84,6 +84,7 @@ VICX_CTRL_SPR    = $04          ; sprite engine on
 VICX_CTRL_PALMAP = $08          ; VIC-II colours through palette entries 0-15
 VICX_CTRL_BGTRANS = $10         ; VIC-II background colour transparent
 VICX_CTRL_NOBADL = $20          ; v2 (X8): VIC-II graphics hidden, no badlines
+VICX_CTRL_FLATCH = $40          ; v2.1: layer setup latched per frame, not per line
 
 ; --- CAP_FEAT bits ------------------------------------------------------
 VICX_FEAT_TILES   = $01
@@ -91,6 +92,7 @@ VICX_FEAT_BITMAP  = $02
 VICX_FEAT_SPRITES = $04
 VICX_FEAT_BLITTER = $08
 VICX_FEAT_WINDOWS = $10
+VICX_FEAT_FLATCH  = $20         ; v2.1: CTRL bit 6, the frame latch
 VICX_FEAT_KAWARI  = $40         ; v3: Kawari front-end present
 VICX_FEAT_FEAT2   = $80         ; v2: CAP_FEAT2 ($D05C) is valid
 

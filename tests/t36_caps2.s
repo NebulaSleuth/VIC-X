@@ -5,9 +5,9 @@
 ; the v2 and v3 registers' reset values, read-only registers, the registers still
 ; reserved, and the v2 and v3 addresses while locked.
 ;
-; Values in the VICE model with its default feature set, VIC-X v2.0:
-; CAP_FEAT2 $A0 (X6 maths unit and X8 no badlines), CAP_FEAT bits 5
-; (reserved) and 6 (the Kawari front-end) clear, STATUS2 $00, and $FF at the
+; Values in the VICE model with its default feature set, VIC-X v2.1:
+; CAP_FEAT2 $A0 (X6 maths unit and X8 no badlines), CAP_FEAT bit 5 set
+; (v2.1's frame latch, t48) and bit 6 (the Kawari front-end) clear, STATUS2 $00, and $FF at the
 ; port offset registers, which ignore writes.  With every v3 feature
 ; switched on (V3_ALL: v36_caps2.s is this test again, run with
 ; -vicxfeat2 255 -vicxkawari) CAP_FEAT2 is $FF (also X1 hires layers, X2
@@ -26,13 +26,16 @@
 main:
         VICX_UNLOCK_SEQ
 
-        ; CAP_FEAT bit 7: CAP_FEAT2 is valid; bit 5 (reserved) clear
+        ; CAP_FEAT bit 7: CAP_FEAT2 is valid; bit 5 the v2.1 frame latch
+        ; (t48), set in VICE's default set, either on hardware
         lda VICX_CAP_FEAT
         and #VICX_FEAT_FEAT2
         EXPECT_A VICX_FEAT_FEAT2, 2
+  .ifndef HW_RESULT
         lda VICX_CAP_FEAT
-        and #$20
-        EXPECT_A $00, 3
+        and #VICX_FEAT_FLATCH
+        EXPECT_A VICX_FEAT_FLATCH, 3
+  .endif
 
         ; CAP_FEAT2, read-only (every bit written the other way)
         lda VICX_CAP_FEAT2

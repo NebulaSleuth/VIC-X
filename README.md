@@ -59,7 +59,8 @@ Step 2:
   and the border, sprites and other VIC-II pixels stay in front
 - bitmap colour 0 is transparent (the `$D021` colour shows through)
 - CTRL and the layer setup are latched at the start of each raster line, so
-  raster splits work
+  raster splits work (v2.1: with CTRL bit 6 the layer setup is latched once
+  a frame instead, [notes/v2.md](notes/v2.md#v21-the-frame-latch))
 - CAP_FEAT reports bit 1 (bitmap)
 
 Step 3:

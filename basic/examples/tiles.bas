@@ -5,6 +5,11 @@
 50 for c=0 to 63 step 2:tile 0,c,0,1:tile 0,c+1,0,2:next
 55 for c=0 to 63 step 2:tile 0,c,1,2:tile 0,c+1,1,1:next
 60 for r=2 to 30 step 2:blit 1,0,1,r*128,256:next
-65 rem start at raster 128: basic's scroll then writes in the border
-70 for x=0 to 511:wait 53266,128:scroll 0,x,x/2:next
+62 rem v2.1 latches the layer setup per frame (ctrl bit 6), so a scroll
+63 rem written after vsync shows from the next frame, all at once
+64 if (vx(5) and 32)=0 then 70
+65 vctrl peek(53320) or 64
+66 for x=0 to 511:vsync:scroll 0,x,x/2:next:goto 80
+70 rem v2.0: start at raster 128, so scroll writes in the border
+75 for x=0 to 511:wait 53266,128:scroll 0,x,x/2:next
 80 vxoff
